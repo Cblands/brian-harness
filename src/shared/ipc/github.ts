@@ -15,6 +15,12 @@ export const githubRequests = {
       pollMinutes: z.number().int().min(0).max(60),
       maxDiffChars: z.number().int().min(5_000).max(1_000_000),
       inlineDiffChars: z.number().int().min(1_000).max(1_000_000),
+      followUp: z.object({
+        enabled: z.boolean(),
+        quietMinutes: z.number().int().min(0).max(240),
+        dailyCap: z.number().int().min(1).max(100),
+        reReviewLines: z.number().int().min(10).max(100_000),
+      }),
       reviewMode: z.enum(['agent', 'diff']),
       reviewEffort: z.enum(['default', 'low', 'medium', 'high', 'xhigh', 'max']),
       includeBots: z.boolean(),

@@ -16,6 +16,7 @@ const KIND_LABEL: Record<JobKind, string> = {
   pipeline_stage: 'Pipeline stage',
   investigation: 'Alert investigation',
   alert_fix: 'Alert fix',
+  review_followup: 'Review follow-up',
 };
 
 const FINISHED_SHOWN = 50;

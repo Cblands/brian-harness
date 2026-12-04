@@ -225,3 +225,7 @@ const threadBody = (t: RawThread) => ({
 export function toThread(t: RawThread): ReviewThread {
   return { id: t.id, ...threadBody(t) };
 }
+
+export function toThreadWithState(t: RawThread): ReviewThread & { isResolved: boolean } {
+  return { id: t.id, isResolved: t.isResolved, ...threadBody(t) };
+}

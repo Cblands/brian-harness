@@ -24,6 +24,7 @@ import { runbooksRequests, type RunbooksResponses } from './runbooks';
 import { settingsRequests, type SettingsPushes, type SettingsResponses } from './settings';
 import { setupRequests, type SetupResponses } from './setup';
 import { skillsRequests, type SkillsPushes, type SkillsResponses } from './skills';
+import { threadsRequests, type ThreadsResponses } from './threads';
 import { usageRequests, type UsagePushes, type UsageResponses } from './usage';
 
 /**
@@ -56,6 +57,7 @@ export const requestSchemas = {
   ...settingsRequests,
   ...setupRequests,
   ...skillsRequests,
+  ...threadsRequests,
   ...usageRequests,
 } as const;
 
@@ -89,6 +91,7 @@ export interface InvokeResponses
     SettingsResponses,
     SetupResponses,
     SkillsResponses,
+    ThreadsResponses,
     UsageResponses {}
 
 export type InvokeResponse<C extends InvokeChannel> = InvokeResponses[C];
@@ -132,6 +135,7 @@ type _ContractChecks = Distinct<
       Area<typeof settingsRequests, SettingsResponses>,
       Area<typeof setupRequests, SetupResponses>,
       Area<typeof skillsRequests, SkillsResponses>,
+      Area<typeof threadsRequests, ThreadsResponses>,
       Area<typeof usageRequests, UsageResponses>,
     ]
   >

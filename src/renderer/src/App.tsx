@@ -13,6 +13,7 @@ import { SearchView } from './views/Search';
 import { SettingsView } from './views/Settings';
 import { MetricsView } from './views/Metrics';
 import { PrCommentReviewView } from './views/PrCommentReview';
+import { PrThreadsView } from './views/PrThreads';
 import { ConflictResolutionView } from './views/ConflictResolution';
 import { NoteView } from './views/Note';
 import { ProcessesView } from './views/Processes';
@@ -93,7 +94,12 @@ function Shell() {
             key={n.view}
             className={
               view.view === n.view ||
-              (n.view === 'prs' && (view.view === 'prReview' || view.view === 'prCommentReview' || view.view === 'conflictResolution' || view.view === 'note'))
+              (n.view === 'prs' &&
+                (view.view === 'prReview' ||
+                  view.view === 'prCommentReview' ||
+                  view.view === 'prThreads' ||
+                  view.view === 'conflictResolution' ||
+                  view.view === 'note'))
                 ? 'active'
                 : ''
             }
@@ -131,6 +137,7 @@ function Shell() {
         {view.view === 'prs' && <PrsView focusId={view.prId} />}
         {view.view === 'prReview' && <PrReviewView reviewId={view.reviewId} />}
         {view.view === 'prCommentReview' && <PrCommentReviewView id={view.id} />}
+        {view.view === 'prThreads' && <PrThreadsView prId={view.prId} />}
         {view.view === 'conflictResolution' && <ConflictResolutionView id={view.id} />}
         {view.view === 'note' && <NoteView id={view.id} />}
         {view.view === 'processes' && <ProcessesView focusId={view.focusId} />}

@@ -5,7 +5,7 @@ import type { NavTarget } from './types';
  * rewrite its output with what the chat established, as a new output next to the old one (local
  * only: nothing is posted or written outside Brian).
  */
-export const DISCUSSION_KINDS = ['investigation', 'pr_review', 'comment_review', 'pipeline_note', 'fix_plan', 'note'] as const;
+export const DISCUSSION_KINDS = ['investigation', 'pr_review', 'comment_review', 'pipeline_note', 'fix_plan', 'note', 'thread'] as const;
 export type DiscussionKind = (typeof DISCUSSION_KINDS)[number];
 
 export interface DiscussionVersion {

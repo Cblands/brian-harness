@@ -25,6 +25,7 @@ import { runbooksHandlers } from './runbooks';
 import { settingsHandlers } from './settings';
 import { setupHandlers } from './setup';
 import { skillsHandlers } from './skills';
+import { threadsHandlers } from './threads';
 import { usageHandlers } from './usage';
 
 export type { HandlerDeps, Handlers } from './deps';
@@ -61,6 +62,7 @@ export function createHandlers(d: HandlerDeps): Handlers {
     ...settingsHandlers(d),
     ...setupHandlers(d, h),
     ...skillsHandlers(d),
+    ...threadsHandlers(d),
     ...usageHandlers(d),
   };
 }

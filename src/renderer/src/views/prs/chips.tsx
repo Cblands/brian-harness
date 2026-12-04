@@ -1,5 +1,6 @@
 import type { PrListItem } from '@shared/types';
 import { mergeBadge } from '@shared/mergeBadge';
+import { useData } from '../../stores/data';
 import { startConflicts } from './actions';
 import { ReviewChip } from './ReviewChip';
 
@@ -27,5 +28,27 @@ export function Badges({ p, mine }: { p: PrListItem; mine: boolean }) {
           </span>
         ))}
     </span>
+  );
+}
+
+/** Review follow-up on a PR I reviewed: threads that need me, all settled (ready to approve), or followed. */
+export function FollowUpChip({ prId, f }: { prId: string; f: NonNullable<PrListItem['followUp']> }) {
+  const { navigate } = useData();
+  const label = f.needsYou ? `💬 ${f.needsYou}` : f.ready ? '✓ ready to approve' : '💬 followed';
+  const title = f.needsYou
+    ? `${f.needsYou} thread${f.needsYou === 1 ? '' : 's'} from your review need you`
+    : f.ready
+      ? 'Every thread from your review is settled'
+      : `${f.tracked} thread${f.tracked === 1 ? '' : 's'} from your review, waiting on the author`;
+  return (
+    <button
+      className={`chip${f.needsYou ? ' warn' : f.ready ? ' ok' : ''}`}
+      style={{ marginLeft: 4, cursor: 'pointer' }}
+      title={title}
+      data-testid="followup-chip"
+      onClick={() => navigate({ view: 'prThreads', prId })}
+    >
+      {label}
+    </button>
   );
 }

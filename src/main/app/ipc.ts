@@ -4,6 +4,7 @@ import type { Orchestrator } from '../chat/orchestrator';
 import type { Discussions } from '../discussions/discussions';
 import type { GitHubWrites } from '../github/actions';
 import type { GhClient } from '../github/client';
+import type { ReviewThreads } from '../github/reviewThreads';
 import type { Inbox } from '../inbox/inbox';
 import { createHandlers } from '../ipc/handlers';
 import { registerIpc } from '../ipc/register';
@@ -39,6 +40,7 @@ export interface IpcDeps {
   gh: GhClient;
   prs: GitHubWiring;
   proposals: Proposals;
+  reviewThreads: ReviewThreads;
   githubWrites: GitHubWrites;
   rescheduleGitHub(): void;
   agents: AgentsWiring;
@@ -51,8 +53,24 @@ export interface IpcDeps {
 export function wireIpc(d: IpcDeps): void {
   const { db, repos, registry, secrets, ctx, tracker, adminKeys, push, changed } = d.core;
   const { openMain } = d.windows;
-  const { inbox, accounts, usageSync, orchestrator, jobs, tools, mcp, skills, catalog, gh, proposals, githubWrites, rescheduleGitHub, pipeline, discussions } =
-    d;
+  const {
+    inbox,
+    accounts,
+    usageSync,
+    orchestrator,
+    jobs,
+    tools,
+    mcp,
+    skills,
+    catalog,
+    gh,
+    proposals,
+    reviewThreads,
+    githubWrites,
+    rescheduleGitHub,
+    pipeline,
+    discussions,
+  } = d;
   const { github, reviewer, commentReviewer, conflictResolver } = d.prs;
   const { agentRunner, agentScheduler, agentsChanged } = d.agents;
   const { oncall, onCallMonitor, onCallWrites, oncallExtras, rescheduleOnCall, runbooks, investigator, fixerRef } = d.oncall;
@@ -119,6 +137,7 @@ export function wireIpc(d: IpcDeps): void {
       runbooks,
       investigator,
       discussions,
+      reviewThreads,
       fixer: {
         plan: (id: string) => fixerRef.current!.plan(id, 'manual').fix,
         openPrs: (fixId: string, only: string[] | null) => fixerRef.current!.openPrs(fixId, only).fix,

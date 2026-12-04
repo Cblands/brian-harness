@@ -16,6 +16,7 @@ import type { GhClient } from '../../github/client';
 import type { CommentReviewer } from '../../github/commentReviews';
 import type { ConflictResolver } from '../../github/conflicts';
 import type { GitHubPrMonitor } from '../../github/monitor';
+import type { ReviewThreads } from '../../github/reviewThreads';
 import type { PrReviewer } from '../../github/reviews';
 import type { Inbox } from '../../inbox/inbox';
 import type { Jobs } from '../../jobs/jobs';
@@ -80,6 +81,7 @@ export interface HandlerDeps {
   onCallWrites: OnCallWrites;
   runbooks: Runbooks;
   investigator: Investigator;
+  reviewThreads: ReviewThreads;
   discussions: Pick<Discussions, 'open' | 'find' | 'forConversation' | 'updateFindings' | 'beforeTurn'>;
   fixer: { plan(alertId: string): AlertFix; openPrs(fixId: string, only: string[] | null): AlertFix };
   pickFiles(filters: { name: string; extensions: string[] }[]): Promise<string[]>;

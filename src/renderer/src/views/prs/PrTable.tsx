@@ -1,7 +1,7 @@
 import type { PrListItem } from '@shared/types';
 import { api, formatRelative } from '../../api';
 import { StarButton } from '../../components/Star';
-import { Badges } from './chips';
+import { Badges, FollowUpChip } from './chips';
 import { MyActions } from './MyActions';
 import { TeamActions } from './TeamActions';
 import type { WriteLevels } from './shared';
@@ -84,6 +84,7 @@ export function PrTable({
             </td>
             <td>
               <Badges p={p} mine={mine} />
+              {p.followUp && <FollowUpChip prId={p.id} f={p.followUp} />}
             </td>
             <td className="num small">
               {p.unresolvedThreads === null ? (

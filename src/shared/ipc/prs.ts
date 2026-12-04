@@ -15,7 +15,7 @@ export const prsRequests = {
     reviewId: id,
     event: z.enum(['COMMENT', 'APPROVE', 'REQUEST_CHANGES', 'PENDING']),
     body: z.string().max(60_000),
-    comments: z.array(z.object({ id: z.string().min(1).max(20), body: z.string().max(60_000) })).max(200),
+    comments: z.array(z.object({ id: z.string().min(1).max(20), body: z.string().max(60_000), replyTo: id.optional() })).max(200),
   }),
   /** The user opened the PR on GitHub: resolves its open inbox items. */
   'prs:seen': z.object({ prId: z.string().min(1).max(300) }),

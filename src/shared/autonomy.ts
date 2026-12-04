@@ -33,6 +33,19 @@ export function minLevel(a: AutonomyLevel, b: AutonomyLevel): AutonomyLevel {
 export const TASK_KINDS = [
   { kind: 'github.pr_review_post', integration: 'github', label: 'Post a review on a teammate’s PR', def: 'observe' },
   { kind: 'github.comment_actions', integration: 'github', label: 'Reply to and resolve review threads on my PR', def: 'observe' },
+  { kind: 'github.thread_reply', integration: 'github', label: 'Reply in threads from reviews I posted on teammates’ PRs', def: 'act_with_approval' },
+  {
+    kind: 'github.thread_resolve',
+    integration: 'github',
+    label: 'Resolve threads from reviews I posted once Brian verified the fix in the code (on its own at Act and report)',
+    def: 'act_and_report',
+  },
+  {
+    kind: 'github.pr_approve',
+    integration: 'github',
+    label: 'Approve a teammate’s PR with no comment (the end of a review follow-up)',
+    def: 'act_with_approval',
+  },
   { kind: 'github.merge', integration: 'github', label: 'Merge my PR', def: 'observe' },
   { kind: 'github.close', integration: 'github', label: 'Close my PR', def: 'observe' },
   { kind: 'github.push', integration: 'github', label: 'Push a local commit (conflict resolution, pipeline fixes) to my PR branch', def: 'observe' },

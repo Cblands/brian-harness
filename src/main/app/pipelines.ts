@@ -13,7 +13,7 @@ import type { Inbox } from '../inbox/inbox';
 import type { NotificationCenter } from '../inbox/notifications';
 import type { Jobs } from '../jobs/jobs';
 import { PipelineEngine } from '../pipeline/engine';
-import { registerPipelineTools } from '../pipeline/tools';
+import { registerPipelineTools, type StageCheckout } from '../pipeline/tools';
 import { resolveShellPath } from '../platform/shellEnv';
 import type { ToolRegistry } from '../tools/registry';
 import type { Core, Ref } from './context';
@@ -49,17 +49,21 @@ export function wireWorktreeAgent(d: { core: Core; gh: GhClient; orchestrator: O
 export function wirePipelineTools(d: {
   tools: ToolRegistry;
   worktreeAgent: WorktreeAgent;
+  /** Checkouts of review follow-up checks (see wireReviewThreads). */
+  threadCheckouts: Map<string, StageCheckout>;
   discussionsRef: Ref<Discussions>;
   pipelineRef: Ref<PipelineEngine>;
 }): void {
-  const { tools, worktreeAgent, discussionsRef, pipelineRef } = d;
+  const { tools, worktreeAgent, threadCheckouts, discussionsRef, pipelineRef } = d;
 
   registerPipelineTools(tools, {
     // A discussion's turns run with runId discussion:<id>; pipeline stages with their stage run id.
     checkout: (id) =>
       id.startsWith('discussion:')
         ? (discussionsRef.current?.checkoutFor(id.slice('discussion:'.length)) ?? null)
-        : (pipelineRef.current?.checkoutFor(id) ?? null),
+        : id.startsWith('threads:')
+          ? (threadCheckouts.get(id.slice('threads:'.length)) ?? null)
+          : (pipelineRef.current?.checkoutFor(id) ?? null),
     shellPath: resolveShellPath,
     runCommand: (cwd, command, opts) => worktreeAgent.runCommand(cwd, command, opts),
   });

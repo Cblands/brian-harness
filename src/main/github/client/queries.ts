@@ -74,6 +74,16 @@ export const THREADS_QUERY = `query($id: ID!) {
   } }
 }`;
 
+export const PR_THREADS_QUERY = `query($id: ID!) {
+  node(id: $id) { ... on PullRequest {
+    headRefOid state
+    reviewThreads(first: 100) { nodes {
+      id isResolved isOutdated path line originalLine
+      comments(first: 50) { nodes { author { login } body createdAt url diffHunk } }
+    } }
+  } }
+}`;
+
 export const REPLY_MUTATION = `mutation($threadId: ID!, $body: String!) {
   addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $threadId, body: $body }) { comment { url } }
 }`;

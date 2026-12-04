@@ -337,6 +337,7 @@ describe('GitHubPrMonitor', () => {
       localRepos: {},
       maxDiffChars: 200000,
       inlineDiffChars: 20000,
+      followUp: { enabled: true, quietMinutes: 10, dailyCap: 8, reReviewLines: 300 },
       reviewMode: 'agent',
       reviewEffort: 'high',
       includeBots: false,

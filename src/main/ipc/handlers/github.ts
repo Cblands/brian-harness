@@ -19,6 +19,12 @@ export function githubHandlers(d: HandlerDeps) {
       if (r.pollMinutes !== undefined) repos.settings.set('github_poll_minutes', String(r.pollMinutes));
       if (r.maxDiffChars !== undefined) repos.settings.set('github_max_diff_chars', String(r.maxDiffChars));
       if (r.inlineDiffChars !== undefined) repos.settings.set('github_inline_diff_chars', String(r.inlineDiffChars));
+      if (r.followUp !== undefined) {
+        repos.settings.set('github_followup_enabled', r.followUp.enabled ? '1' : '0');
+        repos.settings.set('github_followup_quiet_minutes', String(r.followUp.quietMinutes));
+        repos.settings.set('github_followup_daily_cap', String(r.followUp.dailyCap));
+        repos.settings.set('github_followup_rereview_lines', String(r.followUp.reReviewLines));
+      }
       if (r.reviewMode !== undefined) repos.settings.set('github_review_mode', r.reviewMode);
       if (r.reviewEffort !== undefined) repos.settings.set('github_review_effort', r.reviewEffort);
       if (r.autoTeammates !== undefined) repos.settings.set('github_auto_teammates', r.autoTeammates ? '1' : '0');

@@ -121,6 +121,19 @@ function DraftPanel({ review, pr, autonomy, onPosted }: { review: PrReviewInfo; 
   const [body, setBody] = useState(draft?.body ?? '');
   const [comments, setComments] = useState<Record<string, CommentDraft>>({});
   const [busy, setBusy] = useState(false);
+  // Comments that repeat an open thread from an earlier review: posted as a reply there unless overridden.
+  const [dups, setDups] = useState<Record<string, { threadId: string; path: string | null; line: number | null; body: string }>>({});
+  const [asNew, setAsNew] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    setAsNew({});
+    if (review.postedAt || !review.draft) return setDups({});
+    api
+      .invoke('threads:duplicates', { reviewId: review.id })
+      .then(setDups)
+      .catch(() => setDups({}));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- checks again only for another review or once it is posted
+  }, [review.id, review.postedAt]);
+
   useEffect(() => {
     setEvent(review.draft?.event ?? 'COMMENT');
     setBody(review.draft?.body ?? '');
@@ -134,6 +147,9 @@ function DraftPanel({ review, pr, autonomy, onPosted }: { review: PrReviewInfo; 
         <span style={{ color: 'var(--ok)' }}>
           ✓ Posted to GitHub as {EVENT_LABEL[review.postedEvent ?? 'COMMENT'].toLowerCase()} {formatRelative(review.postedAt)}
         </span>
+        <button className="link" onClick={() => useData.getState().navigate({ view: 'prThreads', prId: review.prId })}>
+          Follow-up threads →
+        </button>
         {review.postedUrl && (
           <a href={review.postedUrl} target="_blank" rel="noreferrer">
             Open on GitHub ↗
@@ -168,7 +184,7 @@ function DraftPanel({ review, pr, autonomy, onPosted }: { review: PrReviewInfo; 
         reviewId: review.id,
         event,
         body,
-        comments: selected.map((c) => ({ id: c.id, body: comments[c.id]!.body })),
+        comments: selected.map((c) => ({ id: c.id, body: comments[c.id]!.body, ...(dups[c.id] && !asNew[c.id] ? { replyTo: dups[c.id]!.threadId } : {}) })),
       })
       .then((r) => {
         notify(
@@ -249,6 +265,22 @@ function DraftPanel({ review, pr, autonomy, onPosted }: { review: PrReviewInfo; 
                   {note && <span className="muted">{note}</span>}
                 </span>
                 <textarea rows={3} disabled={busy} value={d.body} onChange={(e) => set(c.id, { body: e.target.value })} />
+                {dups[c.id] && (
+                  <span className="row wrap small" data-testid="dup-note">
+                    <span className="muted">
+                      ↳ Matches the open thread on{' '}
+                      <code>
+                        {dups[c.id]!.path}
+                        {dups[c.id]!.line ? `:${dups[c.id]!.line}` : ''}
+                      </code>
+                      : {asNew[c.id] ? 'will be posted as a new comment' : 'will be posted as a reply there instead'}
+                    </span>
+                    <label className="row">
+                      <input type="checkbox" disabled={busy} checked={!!asNew[c.id]} onChange={(e) => setAsNew((x) => ({ ...x, [c.id]: e.target.checked }))} />{' '}
+                      Post as a new comment
+                    </label>
+                  </span>
+                )}
               </span>
             </label>
           </div>

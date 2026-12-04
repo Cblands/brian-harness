@@ -20,6 +20,7 @@ export function wireShutdown(d: {
   usageSync: UsageSync;
   expiryTimer: Interval;
   discussionSweep: Interval;
+  clearThreadsTimer(): void;
   discussions: Discussions;
   agentScheduler: AgentScheduler;
   pipeline: PipelineEngine;
@@ -37,6 +38,7 @@ export function wireShutdown(d: {
     usageSync.stop();
     clearInterval(expiryTimer);
     clearInterval(discussionSweep);
+    d.clearThreadsTimer();
     void discussions.sweep(true);
     agentScheduler.stop();
     // Before jobs are cancelled: interrupted pipeline runs resume on the next launch.

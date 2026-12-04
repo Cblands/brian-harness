@@ -9,6 +9,7 @@ import { ConflictResolver } from '../github/conflicts';
 import { GitHubPrMonitor, readGitHubSettings } from '../github/monitor';
 import { PrActions } from '../github/prActions';
 import { PrReviewer } from '../github/reviews';
+import type { ReviewThreads } from '../github/reviewThreads';
 import type { NotificationCenter } from '../inbox/notifications';
 import type { Jobs } from '../jobs/jobs';
 import type { PipelineEngine } from '../pipeline/engine';
@@ -48,9 +49,18 @@ function wirePrMonitor(d: { core: Core; gh: GhClient; bus: EventBus; notifier: N
 }
 
 /** Reviews of whole PRs and of single comments. */
-function wireReviews(d: { core: Core; gh: GhClient; github: GitHubPrMonitor; orchestrator: Orchestrator; notifier: NotificationCenter; jobs: Jobs }) {
+function wireReviews(d: {
+  core: Core;
+  gh: GhClient;
+  github: GitHubPrMonitor;
+  orchestrator: Orchestrator;
+  notifier: NotificationCenter;
+  jobs: Jobs;
+  /** Review follow-up is created after the proposals it writes through; the reviewer reaches it by ref. */
+  threadsRef: Ref<ReviewThreads>;
+}) {
   const { repos, tracker, registry, userDataDir, changed } = d.core;
-  const { gh, github, orchestrator, notifier, jobs } = d;
+  const { gh, github, orchestrator, notifier, jobs, threadsRef } = d;
 
   const reviewer = new PrReviewer({
     repos,
@@ -59,6 +69,10 @@ function wireReviews(d: { core: Core; gh: GhClient; github: GitHubPrMonitor; orc
     notifier,
     tracker,
     jobs,
+    threads: {
+      track: (reviewId, comments) => threadsRef.current?.track(reviewId, comments),
+      performReplies: (items, ctx) => threadsRef.current!.performReplies(items, ctx),
+    },
     onChanged: () => changed('prs'),
     agent: {
       claude: registry.get('claude-cli') as ClaudeCliBackend,
@@ -140,6 +154,7 @@ export function wireGitHub(d: {
   orchestrator: Orchestrator;
   jobs: Jobs;
   pipelineRef: Ref<PipelineEngine>;
+  threadsRef: Ref<ReviewThreads>;
 }) {
   const { github } = wirePrMonitor(d);
   const { reviewer, commentReviewer } = wireReviews({ ...d, github });
@@ -152,14 +167,21 @@ export function wireGitHub(d: {
 export type GitHubWiring = ReturnType<typeof wireGitHub>;
 
 /** The proposal executors for GitHub writes, and the writes service that goes through them. */
-export function wireGitHubWrites(d: { core: Core; prs: GitHubWiring; proposals: Proposals; pipelineRef: Ref<PipelineEngine> }): GitHubWrites {
+export function wireGitHubWrites(d: {
+  core: Core;
+  prs: GitHubWiring;
+  proposals: Proposals;
+  reviewThreads: ReviewThreads;
+  pipelineRef: Ref<PipelineEngine>;
+}): GitHubWrites {
   const { repos } = d.core;
   const { reviewer, commentReviewer, conflictResolver, prActions } = d.prs;
-  const { proposals, pipelineRef } = d;
+  const { proposals, reviewThreads, pipelineRef } = d;
 
   const githubDeps = {
     repos,
     reviewer,
+    threads: reviewThreads,
     commentReviewer,
     conflictResolver,
     prActions,
@@ -174,16 +196,25 @@ export function wireGitHubWrites(d: { core: Core; prs: GitHubWiring; proposals: 
   return githubWrites;
 }
 
-/** (Re)schedules the PR poll. */
-export function wireGitHubPolling(d: { core: Core; monitors: MonitorScheduler; github: GitHubPrMonitor }) {
+/** (Re)schedules the PR poll and, on the same interval, the review follow-up poll. */
+export function wireGitHubPolling(d: { core: Core; monitors: MonitorScheduler; github: GitHubPrMonitor; reviewThreads: ReviewThreads }) {
   const { repos } = d.core;
-  const { monitors, github } = d;
+  const { monitors, github, reviewThreads } = d;
 
+  // Review follow-up polls its PRs on the GitHub poll's interval.
+  let threadsTimer: ReturnType<typeof setInterval> | null = null;
   const rescheduleGitHub = () => {
     monitors.schedule(github, readGitHubSettings(repos).pollMinutes);
+    if (threadsTimer) clearInterval(threadsTimer);
+    const minutes = readGitHubSettings(repos).pollMinutes;
+    threadsTimer = minutes > 0 ? setInterval(() => void reviewThreads.poll(), minutes * 60_000) : null;
   };
 
   return {
     rescheduleGitHub,
+    /** Shutdown: stops the follow-up poll. */
+    clearThreadsTimer: () => {
+      if (threadsTimer) clearInterval(threadsTimer);
+    },
   };
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { DraftReviewComment, PrRow, ReviewDraft } from '@shared/types';
+import type { TrackedThread } from '@shared/reviewThreads';
 import type { GhPrDetails } from './client';
 import { fetchDiffSection, fileTier, numberDiff, splitDiff, type DiffLineMap } from './diff';
 
@@ -20,6 +21,8 @@ export function buildReviewPrompt(
     agent?: { baseRef: string; mergeBase: string | null };
     /** How the model reads a file's diff (with <path>); over `inlineMax` the diff is not inlined. */
     fetch?: { how: string; inlineMax: number };
+    /** Threads still open from earlier reviews of this PR (not to be repeated). */
+    openThreads?: Parameters<typeof openThreadsSection>[0];
   } = {},
 ): { prompt: string; truncated: boolean; notReviewed: string[] } {
   const chunks = splitDiff(diff);
@@ -63,9 +66,11 @@ export function buildReviewPrompt(
     '## Diff',
   ];
   const agent = opts.agent;
+  const already = openThreadsSection(opts.openThreads ?? []);
   if (fetchMode) {
     lines.push(fetchDiffSection(diff, opts.fetch!.how));
     if (agent) lines.push('', agentReviewInstructions(agent.baseRef, agent.mergeBase));
+    if (already) lines.push('', already);
     lines.push('', REVIEW_DRAFT_INSTRUCTIONS);
     return { prompt: lines.join('\n'), truncated: false, notReviewed: [] };
   }
@@ -87,6 +92,7 @@ export function buildReviewPrompt(
   lines.push('Each diff line starts with its line number in the new file (`L<n>` for removed lines, numbered in the old file). Cite those numbers.', '');
   lines.push('```diff', included.map((c) => numberDiff(c.text.trimEnd())).join('\n'), '```');
   if (agent) lines.push('', agentReviewInstructions(agent.baseRef, agent.mergeBase));
+  if (already) lines.push('', already);
   lines.push('', REVIEW_DRAFT_INSTRUCTIONS);
   return { prompt: lines.join('\n'), truncated, notReviewed };
 }
@@ -99,6 +105,19 @@ export function agentReviewInstructions(baseRef: string, mergeBase: string | nul
     'Use it to confirm or rule out every suspicion before writing it down: read changed files in full, and the callers, definitions, types, config and tests outside the diff (Read, Grep, Glob, `git log`, `git show`, `git blame`, `git diff`).',
     'Answer your own questions from the code where you can: a question the code answers becomes a confirmed finding or is dropped. Ask the author only what the code cannot tell you.',
     'Do not modify files. Do not run builds, tests or package managers. Line numbers in findings and comments are line numbers in the checked-out files (for removed lines, the `L` numbers in the diff).',
+  ].join('\n');
+}
+
+/** The new review's view of threads still open from earlier reviews: don't repeat them. */
+export function openThreadsSection(open: Pick<TrackedThread, 'path' | 'line' | 'body' | 'state' | 'verdict' | 'note'>[]): string {
+  if (!open.length) return '';
+  return [
+    '## Already raised on this PR (open threads from my earlier review)',
+    'Do not repeat these as new comments. If one still applies unchanged, leave it out (the thread is followed already). If it changed (worse, partly fixed, moved), mention it in the overall comment as a follow-up on that thread. A problem that was fixed and is broken again is a regression: say so and point to the thread.',
+    ...open.map(
+      (t) =>
+        `- \`${t.path ?? 'general'}${t.line ? `:${t.line}` : ''}\` (${t.state === 'needs_you' ? 'needs my reply' : 'waiting on the author'}${t.verdict ? `, last check: ${t.verdict.replace('_', ' ')}` : ''}): ${t.body.replace(/\s+/g, ' ').slice(0, 300)}`,
+    ),
   ].join('\n');
 }
 

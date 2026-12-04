@@ -7,6 +7,8 @@ export type NavTarget =
   | { view: 'prs'; prId?: string }
   | { view: 'prReview'; reviewId: string }
   | { view: 'prCommentReview'; id: string }
+  /** Review follow-up: the threads from my posted reviews on one PR. */
+  | { view: 'prThreads'; prId: string }
   | { view: 'conflictResolution'; id: string }
   /** A brain note (pipeline reports, validations…). */
   | { view: 'note'; id: string }

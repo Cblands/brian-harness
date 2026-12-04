@@ -52,6 +52,8 @@ export interface PrListItem extends PrRow {
   unseen: number;
   /** Unresolved review threads (null until first checked). */
   unresolvedThreads: number | null;
+  /** Review follow-up: threads from my posted reviews that need me, and how many are followed. */
+  followUp: { needsYou: number; tracked: number; ready: boolean } | null;
   latestCommentReview: Pick<PrCommentReview, 'id' | 'status' | 'createdAt' | 'errorText'> | null;
   latestConflictResolution: Pick<ConflictResolution, 'id' | 'status' | 'createdAt' | 'errorText' | 'progress'> | null;
   /** My PRs: the latest pipeline run. */
@@ -69,6 +71,8 @@ export interface GitHubSettings {
   maxDiffChars: number;
   /** Diffs up to this long go into review prompts whole; longer ones are read per file with a tool. */
   inlineDiffChars: number;
+  /** Review follow-up: the threads from reviews I post are followed (replies, new commits). */
+  followUp: import('../reviewThreads').ReviewFollowUpSettings;
   /**
    * 'agent': reviews run Claude Code in a read-only checkout of the PR head (needs a Claude
    * subscription account; others fall back to diff). 'diff': one turn over the diff only.

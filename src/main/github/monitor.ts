@@ -24,6 +24,12 @@ export function readGitHubSettings(repos: Repos): GitHubSettings {
     pollMinutes: Number(repos.settings.get('github_poll_minutes') ?? 3) || 0,
     maxDiffChars: Number(repos.settings.get('github_max_diff_chars') ?? 200000) || 200000,
     inlineDiffChars: Number(repos.settings.get('github_inline_diff_chars') ?? 20000) || 20000,
+    followUp: {
+      enabled: repos.settings.get('github_followup_enabled') !== '0',
+      quietMinutes: Number(repos.settings.get('github_followup_quiet_minutes') ?? 10),
+      dailyCap: Number(repos.settings.get('github_followup_daily_cap') ?? 8) || 8,
+      reReviewLines: Number(repos.settings.get('github_followup_rereview_lines') ?? 300) || 300,
+    },
     reviewMode: repos.settings.get('github_review_mode') === 'diff' ? 'diff' : 'agent',
     reviewEffort: ((REVIEW_EFFORTS as readonly string[]).includes(repos.settings.get('github_review_effort') ?? '')
       ? repos.settings.get('github_review_effort')

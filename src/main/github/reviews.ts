@@ -9,17 +9,18 @@ import { effortArg, logTurnResult, logTurnStart } from './jobLog';
 import type { GhClient, GhPrDetails, GhReviewPayload } from './client';
 import { readGitHubSettings } from './monitor';
 import type { ExecCtx } from '../autonomy/proposals';
+import type { ReviewThreads } from './reviewThreads';
 import { diffLineMap, type DiffLineMap } from './diff';
 import { startPrJob } from './prJob';
 import { reviewAgentTurn, type ReviewAgentDeps } from './reviewAgent';
-import { buildReviewPayload, type ReviewPostSelection } from './reviewPayload';
+import { buildReviewPayload, postedComments, type ReviewPostSelection } from './reviewPayload';
 import { buildReviewPrompt, parseReviewDraft } from './reviewPrompt';
 
 // The pieces live next to this file (diff utilities, the prompt and draft parsing, the GitHub payload, the agent run); importers use this file.
 export { DEFAULT_INLINE_DIFF_CHARS, diffIndex, diffLineMap, fileTier, numberDiff, numberedFileDiffs, type DiffLineMap } from './diff';
 export { REVIEW_AGENT_ALLOWED, REVIEW_AGENT_TOOLS, type ReviewAgentDeps } from './reviewAgent';
-export { buildReviewPayload, type ReviewPostSelection } from './reviewPayload';
-export { buildReviewPrompt, parseReviewDraft } from './reviewPrompt';
+export { buildReviewPayload, postedComments, type ReviewPostSelection } from './reviewPayload';
+export { buildReviewPrompt, openThreadsSection, parseReviewDraft } from './reviewPrompt';
 
 export const REVIEW_PERSONA_KEY = 'code-review-engineer';
 
@@ -47,6 +48,8 @@ export class PrReviewer {
       onChanged(): void;
       /** Enables agent mode; without it every review is diff-only. */
       agent?: ReviewAgentDeps;
+      /** Review follow-up: posted comments become tracked threads; repeats are posted as replies. */
+      threads?: Pick<ReviewThreads, 'track' | 'performReplies'>;
     },
   ) {}
 
@@ -132,6 +135,7 @@ export class PrReviewer {
         how: `the \`pr_diff\` tool with {"id": "${pr.id}", "path": "<path>"} (a list of paths reads several at once)`,
         inlineMax: settings.inlineDiffChars,
       },
+      openThreads: repos.reviewThreads.open(pr.id),
     });
     if (fetch) job.log(`Diff is ${diff.length.toLocaleString('en-US')} characters: not inlined; the model reads each file's diff with pr_diff`);
     if (truncated) job.log(`Over the ${settings.maxDiffChars.toLocaleString('en-US')}-character cap; not sent: ${notReviewed.join(', ')}`, 'warn');
@@ -194,6 +198,7 @@ export class PrReviewer {
       const { prompt, truncated, notReviewed } = buildReviewPrompt(pr, details, diff, settings.maxDiffChars, {
         agent: { baseRef: pr.baseRef ?? 'main', mergeBase: checkout.mergeBase },
         fetch: { how: `\`git diff ${from} HEAD -- <path>\``, inlineMax: settings.inlineDiffChars },
+        openThreads: repos.reviewThreads.open(pr.id),
       });
       if (diff.length > settings.inlineDiffChars)
         job.log(`Diff is ${diff.length.toLocaleString('en-US')} characters: not inlined; the agent reads each file's diff from the checkout`);
@@ -318,7 +323,8 @@ export class PrReviewer {
     if (pr.isMine) throw new Error('GitHub does not allow reviewing your own PR');
     const payload = buildReviewPayload(review.draft, sel, review.headSha);
     // An approval may be bare (GitHub allows it); anything else needs something to say.
-    if (!payload.body && !payload.comments.length && sel.event !== 'APPROVE')
+    const replies = sel.comments.filter((c) => c.replyTo && c.body.trim());
+    if (!payload.body && !payload.comments.length && !replies.length && sel.event !== 'APPROVE')
       throw new Error('Nothing to post: add an overall comment or keep at least one comment');
     if (sel.event === 'REQUEST_CHANGES' && !payload.body) throw new Error('Requesting changes needs an overall comment');
     return { review, pr, payload };
@@ -341,6 +347,16 @@ export class PrReviewer {
       const { url } = await gh.createReview(pr.repo, pr.number, payload);
       repos.audit.record({ ...audit, result: 'ok', detail: url });
       repos.prReviews.update(reviewId, { postedAt: Date.now(), postedUrl: url ?? pr.url, postedEvent: sel.event });
+      // Follow-up: the new comments become tracked threads; repeats of open threads are replies there.
+      const review = repos.prReviews.get(reviewId)!;
+      if (this.deps.threads && review.draft) {
+        this.deps.threads.track(reviewId, postedComments(review.draft, sel));
+        const replies = sel.comments.filter((c) => c.replyTo && c.body.trim()).map((c) => ({ id: c.replyTo!, body: c.body }));
+        if (replies.length)
+          await this.deps.threads
+            .performReplies(replies, ctx)
+            .catch((e: unknown) => ctx.job.log(`Replies in open threads failed: ${e instanceof Error ? e.message : String(e)}`, 'warn'));
+      }
       this.deps.tracker.track('pr_review_posted', {
         refKind: 'pr',
         refId: pr.id,

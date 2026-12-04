@@ -4,6 +4,7 @@ import { EventBus } from './agents/events';
 import type { Proposals } from './autonomy/proposals';
 import type { Discussions } from './discussions/discussions';
 import { GhClient } from './github/client';
+import type { ReviewThreads } from './github/reviewThreads';
 import type { Investigator } from './oncall/investigator';
 import type { PipelineEngine } from './pipeline/engine';
 import { MonitorScheduler } from './platform/monitors';
@@ -23,6 +24,7 @@ import { wireShutdown } from './app/lifecycle';
 import { wireMcpBridge, wireMcpClients } from './app/mcp';
 import { wireOnCall } from './app/oncall';
 import { wirePipelineTools, wirePipelines, wireWorktreeAgent } from './app/pipelines';
+import { wireReviewThreads } from './app/reviewThreads';
 import { wireSkills } from './app/skills';
 import { installTestHooks } from './app/testHooks';
 import { wireBuiltinTools, wireToolRegistry } from './app/tools';
@@ -67,14 +69,17 @@ app.whenReady().then(() => {
   const gh = new GhClient(resolveShellPath);
   // Monitors publish what they see here; agents and pipelines subscribe.
   const bus = new EventBus();
-  const prs = wireGitHub({ core, gh, bus, notifier, orchestrator, jobs, pipelineRef });
+  // Review follow-up is created after the proposals it writes through; the reviewer reaches it by ref.
+  const threadsRef: Ref<ReviewThreads> = { current: null };
+  const prs = wireGitHub({ core, gh, bus, notifier, orchestrator, jobs, pipelineRef, threadsRef });
   const proposals = wireProposals({ core, jobs, notifier, inbox, proposalsRef, pipelineRef });
-  const githubWrites = wireGitHubWrites({ core, prs, proposals, pipelineRef });
+  const { reviewThreads, threadCheckouts } = wireReviewThreads({ core, gh, proposals, jobs, orchestrator, inbox, threadsRef });
+  const githubWrites = wireGitHubWrites({ core, prs, proposals, reviewThreads, pipelineRef });
   wireBuiltinTools({ core, tools, proposals, gh });
   const worktreeAgent = wireWorktreeAgent({ core, gh, orchestrator });
   // The repo tools are registered before discussions exist; they find a discussion's checkout by ref.
   const discussionsRef: Ref<Discussions> = { current: null };
-  wirePipelineTools({ tools, worktreeAgent, discussionsRef, pipelineRef });
+  wirePipelineTools({ tools, worktreeAgent, threadCheckouts, discussionsRef, pipelineRef });
   const mcp = wireMcpClients({ core, tools, notifier, inbox });
   const expiryTimer = scheduleProposalExpiry({ proposals });
 
@@ -99,7 +104,7 @@ app.whenReady().then(() => {
     pipelineRef,
   });
   const monitors = new MonitorScheduler();
-  const { rescheduleGitHub } = wireGitHubPolling({ core, monitors, github: prs.github });
+  const { rescheduleGitHub, clearThreadsTimer } = wireGitHubPolling({ core, monitors, github: prs.github, reviewThreads });
 
   // ---- On-call, discussions ----
   const oncall = wireOnCall({
@@ -122,6 +127,7 @@ app.whenReady().then(() => {
     orchestrator,
     reviewer: prs.reviewer,
     commentReviewer: prs.commentReviewer,
+    reviewThreads,
     investigator: oncall.investigator,
     fixerRef: oncall.fixerRef,
     worktreeAgent,
@@ -154,6 +160,7 @@ app.whenReady().then(() => {
     gh,
     prs,
     proposals,
+    reviewThreads,
     githubWrites,
     rescheduleGitHub,
     agents,
@@ -181,6 +188,7 @@ app.whenReady().then(() => {
     usageSync,
     expiryTimer,
     discussionSweep,
+    clearThreadsTimer,
     discussions,
     agentScheduler: agents.agentScheduler,
     pipeline,

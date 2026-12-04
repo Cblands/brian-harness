@@ -5,6 +5,7 @@ import type { CommentReviewer } from './commentReviews';
 import type { ConflictResolver } from './conflicts';
 import type { PrActions } from './prActions';
 import type { PrReviewer } from './reviews';
+import type { ReviewThreads } from './reviewThreads';
 import type { PipelineEngine } from '../pipeline/engine';
 import type { ProposeResult, Proposals } from '../autonomy/proposals';
 import { OBSERVE_MESSAGE } from '../autonomy/autonomy';
@@ -13,7 +14,7 @@ const reviewPost = z.object({
   reviewId: z.string().min(1),
   event: z.enum(['COMMENT', 'APPROVE', 'REQUEST_CHANGES', 'PENDING']),
   body: z.string(),
-  comments: z.array(z.object({ id: z.string().min(1), body: z.string() })),
+  comments: z.array(z.object({ id: z.string().min(1), body: z.string(), replyTo: z.string().min(1).optional() })),
 });
 const commentActions = z.object({
   reviewId: z.string().min(1),
@@ -30,6 +31,8 @@ export interface GitHubWriteDeps {
   commentReviewer: Pick<CommentReviewer, 'validatePerform' | 'perform'>;
   conflictResolver: Pick<ConflictResolver, 'validatePush' | 'push'>;
   prActions: Pick<PrActions, 'ownPr' | 'merge' | 'close'>;
+  /** Review follow-up (threads from reviews I posted). */
+  threads?: Pick<ReviewThreads, 'performReplies' | 'performResolve' | 'performApprove'>;
   /** Pipeline fix commits are pushed by the same github.push kind. */
   pipeline?: Pick<PipelineEngine, 'push'> & { prIdOfStageRun(id: string): string | null };
 }
@@ -69,6 +72,46 @@ export function registerGitHubExecutors(p: Proposals, d: GitHubWriteDeps): void 
       return x ? `${x.ok} comment action(s) posted${x.failed ? `, ${x.failed} failed` : ''}` : 'Comment actions posted';
     },
   });
+  if (d.threads) {
+    const threads = d.threads;
+    const prOfThread = (id: string | undefined) => (id ? (d.repos.reviewThreads.get(id)?.prId ?? null) : null);
+    p.register({
+      taskKind: 'github.thread_reply',
+      integration: 'github',
+      schema: z.object({ items: z.array(z.object({ id: z.string().min(1), body: z.string().min(1) })).min(1) }),
+      prId: (a) => prOfThread(a.items[0]?.id),
+      target: (a) => {
+        const prId = prOfThread(a.items[0]?.id);
+        return prId ? { view: 'prThreads', prId } : null;
+      },
+      run: (a, ctx) => threads.performReplies(a.items, ctx),
+      describe: (_a, r) =>
+        `Posted ${(r as { posted?: number } | null)?.posted ?? 0} review thread repl${(r as { posted?: number } | null)?.posted === 1 ? 'y' : 'ies'}`,
+    });
+    p.register({
+      taskKind: 'github.thread_resolve',
+      integration: 'github',
+      schema: z.object({ ids: z.array(z.string().min(1)).min(1), by: z.enum(['brian', 'me']) }),
+      prId: (a) => prOfThread(a.ids[0]),
+      target: (a) => {
+        const prId = prOfThread(a.ids[0]);
+        return prId ? { view: 'prThreads', prId } : null;
+      },
+      run: (a, ctx) => threads.performResolve(a.ids, a.by, ctx),
+      describe: (_a, r) => `Resolved ${(r as { resolved?: number } | null)?.resolved ?? 0} review thread(s)`,
+      // Shown on the Threads page; a resolve needs no Inbox report.
+      report: () => {},
+    });
+    p.register({
+      taskKind: 'github.pr_approve',
+      integration: 'github',
+      schema: prOnly,
+      prId: (a) => a.prId,
+      target: (a) => ({ view: 'prThreads', prId: a.prId }),
+      run: (a, ctx) => threads.performApprove(a.prId, ctx),
+      describe: (a) => `Approved ${a.prId}`,
+    });
+  }
   p.register({
     taskKind: 'github.push',
     integration: 'github',

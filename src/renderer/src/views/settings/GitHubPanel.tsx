@@ -152,6 +152,56 @@ export function GitHubPanel() {
           Small diffs go into the prompt whole (cheaper than tool calls). Larger ones are not sent: the model gets the list of changed files and reads each
           file&apos;s diff itself (git in a checkout, or the pr_diff tool).
         </span>
+        <div className="stack small" data-testid="followup-settings">
+          <label className="row">
+            <input type="checkbox" checked={g.followUp.enabled} onChange={(e) => void save({ followUp: { ...g.followUp, enabled: e.target.checked } })} />
+            <strong>Follow up on reviews I post</strong>
+          </label>
+          <span className="muted">
+            Every comment Brian posts for you becomes a followed thread. When the author replies or pushes, Brian checks the code: verified fixes are resolved
+            (Autonomy › resolve threads), anything else lands on the PR&apos;s Threads page with a drafted reply for you to post. One Inbox row per PR.
+          </span>
+          {g.followUp.enabled && (
+            <div className="row wrap">
+              <label className="row" title="A check waits until the author has stopped pushing for this long">
+                Check once pushing stops for
+                <input
+                  type="number"
+                  min={0}
+                  max={240}
+                  value={g.followUp.quietMinutes}
+                  onChange={(e) => void save({ followUp: { ...g.followUp, quietMinutes: Math.max(0, Number(e.target.value) || 0) } })}
+                  style={{ width: 56 }}
+                />
+                min
+              </label>
+              <label className="row">
+                At most
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={g.followUp.dailyCap}
+                  onChange={(e) => void save({ followUp: { ...g.followUp, dailyCap: Math.max(1, Number(e.target.value) || 1) } })}
+                  style={{ width: 56 }}
+                />
+                checks per PR a day
+              </label>
+              <label className="row" title="Lines changed outside your threads since your review that make Brian suggest a fresh review">
+                Suggest a re-review after
+                <input
+                  type="number"
+                  min={10}
+                  max={100000}
+                  value={g.followUp.reReviewLines}
+                  onChange={(e) => void save({ followUp: { ...g.followUp, reReviewLines: Math.max(10, Number(e.target.value) || 10) } })}
+                  style={{ width: 72 }}
+                />
+                changed lines
+              </label>
+            </div>
+          )}
+        </div>
         <div className="row wrap small">
           <label className="row">
             Review mode

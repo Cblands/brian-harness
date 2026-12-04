@@ -434,6 +434,25 @@ table.prs a:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.card.focused {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.thread-msgs {
+  gap: 6px;
+}
+.thread-msg {
+  border-left: 2px solid var(--border);
+  padding-left: 8px;
+}
+.thread-msg p {
+  margin: 2px 0;
+}
+.brian-line {
+  background: var(--bg-hover);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
 .discussion-bar {
   padding: 8px 16px;
   border-bottom: 1px solid var(--border);

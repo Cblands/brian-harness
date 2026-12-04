@@ -17,6 +17,7 @@ import { parseInvestigation, INVESTIGATOR_PERSONA_KEY, type Investigator } from 
 import { parseFixPlan, type Fixer } from '../oncall/fixer';
 import { PIPELINE_TOOLS, type StageCheckout } from '../pipeline/tools';
 import type { ToolBudget } from '../tools/registry';
+import type { ReviewThreads } from '../github/reviewThreads';
 import type { WorktreeAgent } from '../code/worktreeAgent';
 import type { Runbooks } from '../oncall/runbooks';
 import type { OnCallSettings } from '@shared/oncall';
@@ -120,6 +121,8 @@ export interface DiscussionsDeps {
   commentReviewer: Pick<CommentReviewer, 'createFromDiscussion'>;
   investigator: Pick<Investigator, 'toolNames'>;
   fixer: Pick<Fixer, 'candidates'>;
+  /** Review follow-up: Update findings on a thread discussion rewrites its draft reply. */
+  threads?: Pick<ReviewThreads, 'setDraft'>;
   worktree: Pick<WorktreeAgent, 'detachedWorktree' | 'remove'>;
   runbooks: Pick<Runbooks, 'forAlert'>;
   oncallSettings(): OnCallSettings;
@@ -153,6 +156,7 @@ export class Discussions {
       pipeline_note: this.pipelineNoteAdapter(),
       fix_plan: this.fixPlanAdapter(),
       note: this.noteAdapter(),
+      thread: this.threadAdapter(),
     };
   }
 
@@ -774,6 +778,67 @@ export class Discussions {
         });
         repos.alertFixes.update(next.id, { status: plan.fixable ? 'planned' : 'no_fix', plan, noteId: note.id });
         return { refId: next.id, title: note.title, target: { view: 'oncall', alertId: alert.id }, at: this.now() };
+      },
+    };
+  }
+
+  /** A thread from a review I posted: talk it through; Update findings rewrites the reply to post. */
+  private threadAdapter(): Adapter {
+    const { repos } = this.deps;
+    const get = (id: string) => {
+      const t = repos.reviewThreads.get(id);
+      if (!t) throw new Error('Unknown thread');
+      const pr = this.prOf(t.prId);
+      return { t, pr, review: repos.prReviews.get(t.reviewId) };
+    };
+    return {
+      meta: (id) => {
+        const { t, pr, review } = get(id);
+        return {
+          title: `Thread on ${pr.repo}#${pr.number} ${t.path ?? ''}${t.line ? `:${t.line}` : ''}`,
+          personaId: this.personaId(REVIEW_PERSONA_KEY),
+          accountId: review?.accountId ?? null,
+          providerId: this.providerOf(review?.accountId ?? null),
+          modelId: review?.modelId ?? null,
+          target: { view: 'prThreads', prId: t.prId },
+        };
+      },
+      seed: async (id) => {
+        const { t, pr, review } = get(id);
+        const convo = t.comments
+          .map((c) => `- ${c.author ?? 'unknown'} (${new Date(c.createdAt).toISOString().slice(0, 16)}): ${c.body.replace(/\s+/g, ' ').slice(0, 1500)}`)
+          .join('\n');
+        return {
+          prompt: opening({
+            what: `a review thread you started for me on PR ${prLine(pr)} (id for tools: ${pr.id}), at ${t.path ?? 'the PR'}${t.line ? `:${t.line}` : ''}`,
+            noteId: review?.noteId ?? null,
+            facts: [
+              `The thread so far:\n${convo}`,
+              t.verdict ? `The last check found: ${t.verdict.replace('_', ' ')}${t.note ? ` (${t.note})` : ''}.` : '',
+              t.draft ? `The reply drafted so far:\n> ${t.draft.replace(/\n/g, '\n> ')}` : '',
+            ].filter(Boolean),
+            tools: [...CODE_HOWTO, '`pr_comments` for every open thread on the PR'],
+          }),
+        };
+      },
+      tools: (id) => this.codeTools(repos.codeRepos.bySlug(get(id).pr.repo)?.testCommand ?? null, ['pr_comments']),
+      checkout: (id, dir) => this.prCheckout(get(id).t.prId)(id, dir),
+      head: (id) => repos.prs.get(get(id).t.prId)?.headSha ?? null,
+      contract: () =>
+        'Format: only the reply to post in this thread, inside one ```brian-reply block (plain text in my voice, no greeting or sign-off). If no reply should be posted, put NONE in the block.',
+      update: async (id, text) => {
+        const { t, pr } = get(id);
+        const m = [...text.matchAll(/```brian-reply[^\n]*\n([\s\S]*?)```/g)].at(-1);
+        const reply = (m?.[1] ?? '').trim();
+        if (!m) throw new Error('The update had no brian-reply block');
+        if (!this.deps.threads) throw new Error('Review follow-up is not available');
+        this.deps.threads.setDraft(t.id, /^none$/i.test(reply) ? null : reply);
+        return {
+          refId: t.id,
+          title: /^none$/i.test(reply) ? `No reply on ${pr.repo}#${pr.number}` : `New draft reply on ${pr.repo}#${pr.number}`,
+          target: { view: 'prThreads', prId: t.prId },
+          at: this.now(),
+        };
       },
     };
   }

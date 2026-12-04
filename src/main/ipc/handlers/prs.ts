@@ -34,6 +34,7 @@ export function prsHandlers(d: HandlerDeps, h: Helpers) {
       const threadCounts = repos.prs.threadCounts();
       const runs = repos.pipelineRuns.latestByPr();
       return repos.prs.listOpen().map((pr): PrListItem => {
+        const tracked = repos.reviewThreads.forPr(pr.id);
         const reviews = repos.prReviews.forPr(pr.id);
         const latestDone = reviews.find((r) => r.status === 'done') ?? null;
         return {
@@ -43,6 +44,13 @@ export function prsHandlers(d: HandlerDeps, h: Helpers) {
           reviewOutdated: !!latestDone && !!pr.headSha && latestDone.headSha !== pr.headSha,
           unseen: unseen.get(pr.id) ?? 0,
           unresolvedThreads: threadCounts.get(pr.id)?.unresolved ?? null,
+          followUp: tracked.length
+            ? {
+                needsYou: tracked.filter((t) => t.state === 'needs_you').length,
+                tracked: tracked.length,
+                ready: tracked.every((t) => t.state === 'resolved' || t.state === 'skipped'),
+              }
+            : null,
           latestCommentReview: (() => {
             const c = pr.isMine ? repos.commentReviews.latestForPr(pr.id) : null;
             return c ? { id: c.id, status: c.status, createdAt: c.createdAt, errorText: c.errorText } : null;

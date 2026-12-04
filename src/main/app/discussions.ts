@@ -4,6 +4,7 @@ import { Discussions } from '../discussions/discussions';
 import type { GhClient } from '../github/client';
 import type { CommentReviewer } from '../github/commentReviews';
 import type { PrReviewer } from '../github/reviews';
+import type { ReviewThreads } from '../github/reviewThreads';
 import type { Fixer } from '../oncall/fixer';
 import type { Investigator } from '../oncall/investigator';
 import type { OnCallMonitor } from '../oncall/monitor';
@@ -18,6 +19,7 @@ export function wireDiscussions(d: {
   orchestrator: Orchestrator;
   reviewer: PrReviewer;
   commentReviewer: CommentReviewer;
+  reviewThreads: ReviewThreads;
   investigator: Investigator;
   fixerRef: Ref<Fixer>;
   worktreeAgent: WorktreeAgent;
@@ -27,7 +29,7 @@ export function wireDiscussions(d: {
   discussionsRef: Ref<Discussions>;
 }) {
   const { db, repos, userDataDir, push } = d.core;
-  const { gh, orchestrator, reviewer, commentReviewer, investigator, fixerRef, worktreeAgent, runbooks, onCallMonitor, discussionsRef } = d;
+  const { gh, orchestrator, reviewer, commentReviewer, reviewThreads, investigator, fixerRef, worktreeAgent, runbooks, onCallMonitor, discussionsRef } = d;
 
   const discussions = (discussionsRef.current = new Discussions({
     db,
@@ -40,6 +42,7 @@ export function wireDiscussions(d: {
     commentReviewer,
     investigator,
     fixer: { candidates: (a) => fixerRef.current?.candidates(a) ?? [] },
+    threads: reviewThreads,
     worktree: worktreeAgent,
     runbooks,
     oncallSettings: () => onCallMonitor.settings(),

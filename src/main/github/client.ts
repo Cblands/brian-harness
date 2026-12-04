@@ -9,6 +9,7 @@ import {
   toSearchPr,
   toStub,
   toThread,
+  toThreadWithState,
   type RawActivity,
   type RawCheck,
   type RawPr,
@@ -21,6 +22,7 @@ import {
   ACTIVITY_QUERY,
   LIGHT_SEARCH_QUERY,
   PR_DETAILS_QUERY,
+  PR_THREADS_QUERY,
   REPLY_MUTATION,
   REQUEST_QUERY,
   RESOLVE_MUTATION,
@@ -245,6 +247,31 @@ export class GhClient {
     };
     if (!json.data?.node) throw new GhError('other', json.errors?.map((e) => e.message).join('; ') || 'PR not found');
     return json.data.node.reviewThreads.nodes.filter((t) => !t.isResolved).map(toThread);
+  }
+
+  /**
+   * Every review thread of one PR (resolved ones too) with its comments, plus the PR's head commit
+   * and state: what review follow-up needs on each poll, in one query.
+   */
+  async prThreads(nodeId: string): Promise<{ head: string | null; state: string; threads: (ReviewThread & { isResolved: boolean })[] }> {
+    const json = JSON.parse(await this.exec(['api', 'graphql', '-f', `query=${PR_THREADS_QUERY}`, '-f', `id=${nodeId}`])) as {
+      data?: { node: { headRefOid?: string | null; state?: string; reviewThreads: { nodes: RawThread[] } } | null };
+      errors?: { message: string }[];
+    };
+    if (!json.data?.node) throw new GhError('other', json.errors?.map((e) => e.message).join('; ') || 'PR not found');
+    const n = json.data.node;
+    return {
+      head: n.headRefOid ?? null,
+      state: n.state ?? 'OPEN',
+      threads: n.reviewThreads.nodes.map(toThreadWithState),
+    };
+  }
+
+  /** Files changed between two commits of a repo, with line counts (REST compare). */
+  async compareFiles(repo: string, base: string, head: string): Promise<{ path: string; changes: number }[]> {
+    const out = await this.exec(['api', `repos/${repo}/compare/${base}...${head}`]);
+    const json = JSON.parse(out || '{}') as { files?: { filename: string; changes?: number }[] };
+    return (json.files ?? []).map((f) => ({ path: f.filename, changes: f.changes ?? 0 }));
   }
 
   /** Posts a reply in a review thread (as the gh user). Returns the comment URL. */
