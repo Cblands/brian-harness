@@ -14,6 +14,7 @@ import { modelsRequests, type ModelsPushes, type ModelsResponses } from './model
 import { notesRequests, type NotesResponses } from './notes';
 import { pipelinesRequests, type PipelinesPushes, type PipelinesResponses } from './pipelines';
 import { processesRequests, type ProcessesPushes, type ProcessesResponses } from './processes';
+import { profileRequests, type ProfileResponses } from './profile';
 import { prsRequests, type PrsPushes, type PrsResponses } from './prs';
 import { reposRequests, type ReposResponses } from './repos';
 import { settingsRequests, type SettingsPushes, type SettingsResponses } from './settings';
@@ -41,6 +42,7 @@ export const requestSchemas = {
   ...notesRequests,
   ...pipelinesRequests,
   ...processesRequests,
+  ...profileRequests,
   ...prsRequests,
   ...reposRequests,
   ...settingsRequests,
@@ -69,6 +71,7 @@ export interface InvokeResponses
     NotesResponses,
     PipelinesResponses,
     ProcessesResponses,
+    ProfileResponses,
     PrsResponses,
     ReposResponses,
     SettingsResponses,
@@ -107,6 +110,7 @@ type _ContractChecks = Distinct<
       Area<typeof notesRequests, NotesResponses>,
       Area<typeof pipelinesRequests, PipelinesResponses>,
       Area<typeof processesRequests, ProcessesResponses>,
+      Area<typeof profileRequests, ProfileResponses>,
       Area<typeof prsRequests, PrsResponses>,
       Area<typeof reposRequests, ReposResponses>,
       Area<typeof settingsRequests, SettingsResponses>,

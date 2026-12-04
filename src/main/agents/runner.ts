@@ -17,7 +17,7 @@ export interface AgentRunnerDeps {
     prId: string,
     choice: { accountId: string | null; providerId: string | null; modelId: string | null },
   ): { review: PrReviewInfo; done: Promise<PrReviewInfo> };
-  /** Text for an "About the user" section of the agent prompt. The app leaves it unset. */
+  /** Text for an "About the user" section of the agent prompt. The app leaves it unset: the core profile travels in the system prompt. */
   brainProfile?(): string | null;
   /** Agents, runs or the inbox changed. */
   onChanged(): void;

@@ -24,6 +24,7 @@ import m021 from './migrations/021_inbox_mutes.sql?raw';
 import m022 from './migrations/022_model_catalog.sql?raw';
 import m023 from './migrations/023_pipelines.sql?raw';
 import m024 from './migrations/024_proposal_cap.sql?raw';
+import m025 from './migrations/025_brain_profile.sql?raw';
 import prCommentResolver from '../personas/pr-comment-resolver.md?raw';
 import codeReviewEngineer from '../personas/code-review-engineer.md?raw';
 import reviewValidator from '../personas/review-validator.md?raw';
@@ -31,6 +32,8 @@ import { DEFAULT_PERSONAS, DEFAULT_SETTINGS, SEED_MODELS } from './seed';
 import { Autonomy } from '../autonomy/autonomy';
 import { applyPriceBundle, loadPriceBundle } from '../providers/prices';
 import { createPipelinesRepo } from './repos/pipelines';
+import { createProfileRepo } from './repos/profile';
+import { PROFILE_TEMPLATE } from '@shared/profile';
 
 export type DB = Database.Database;
 
@@ -60,6 +63,7 @@ export const MIGRATIONS: string[] = [
   m022,
   m023,
   m024,
+  m025,
 ];
 
 /** Built-in personas: inserted once by key; user edits are kept; they can't be deleted. */
@@ -132,5 +136,10 @@ function seed(db: DB): void {
     for (const p of BUILTIN_PERSONAS) insBuiltin.run(ulid(), p.name, p.systemPrompt, p.key, now, now, p.key);
     // One global default pipeline, seeded once; repos may override it.
     if (!db.prepare('SELECT 1 FROM pipelines LIMIT 1').get()) createPipelinesRepo(db).pipelines.seedDefault();
+    // The core profile starts as a template (headings and hints only), once; clearing it sticks.
+    if (!db.prepare("SELECT 1 FROM settings WHERE key = 'brain_profile_seeded'").get()) {
+      createProfileRepo(db).brainProfile.set(PROFILE_TEMPLATE, now);
+      insertSetting.run('brain_profile_seeded', '1');
+    }
   })();
 }

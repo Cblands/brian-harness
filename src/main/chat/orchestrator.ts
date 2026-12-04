@@ -20,6 +20,7 @@ import { budgetLevel, computeCost, formatUsd, periodStart, resolveModel } from '
 import type { Tracker } from '../metrics/metrics';
 import { orderCandidates } from './accountPolicy';
 import { buildSystemPrompt } from './systemPrompt';
+import { profileForPrompt } from '@shared/profile';
 import { buildHistory, resumableSession } from './transcript';
 import type { ToolCtx, ToolRegistry } from '../tools/registry';
 import type { McpBridge } from '../mcp/bridge';
@@ -202,7 +203,7 @@ export class Orchestrator {
     const { repos, registry, secrets } = this.deps;
     const conv = repos.conversations.get(input.conversationId)!;
     const persona = conv.personaId ? repos.personas.get(conv.personaId) : null;
-    const system = buildSystemPrompt({ persona });
+    const system = buildSystemPrompt({ persona, profile: profileForPrompt(repos.brainProfile.markdown()) });
     const history = buildHistory(prior);
     const emit = (e: TurnEvent) => this.deps.emit(turnId, conv.id, placeholder.id, e);
 

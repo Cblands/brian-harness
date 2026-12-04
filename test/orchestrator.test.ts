@@ -119,6 +119,22 @@ describe('orchestrator', () => {
     expect(events.at(-1)).toMatchObject({ type: 'final' });
   });
 
+  it('sends the core profile in the system prompt, after the base and before the persona', async () => {
+    addAccount('Max 1', 'cli');
+    const persona = repos.personas.create('Terse', 'Be terse.');
+    const conv = repos.conversations.create({ personaId: persona.id });
+    // The seeded template (headings and hints only) costs nothing.
+    await orch.send({ conversationId: conv.id, text: 'one', accountId: null, modelId: null }).done;
+    expect(claudeCli.calls.at(-1)!.system).not.toContain('About the user');
+    repos.brainProfile.set('## Who I am\n<!-- hint -->\nI run the payments service.\n\n## Voice\n<!-- empty -->\n');
+    await orch.send({ conversationId: conv.id, text: 'two', accountId: null, modelId: null }).done;
+    const system = claudeCli.calls.at(-1)!.system ?? '';
+    expect(system).toContain('# About the user\n\n## Who I am\nI run the payments service.');
+    expect(system).not.toContain('hint');
+    expect(system).not.toContain('## Voice');
+    expect(system.indexOf('About the user')).toBeLessThan(system.indexOf('Be terse.'));
+  });
+
   it('fails over on a usage limit, cools the account down, and skips it next turn', async () => {
     const max1 = addAccount('Max 1', 'cli');
     const max2 = addAccount('Max 2', 'cli');

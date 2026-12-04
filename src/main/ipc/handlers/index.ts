@@ -15,6 +15,7 @@ import { modelsHandlers } from './models';
 import { notesHandlers } from './notes';
 import { pipelinesHandlers } from './pipelines';
 import { processesHandlers } from './processes';
+import { profileHandlers } from './profile';
 import { prsHandlers } from './prs';
 import { reposHandlers } from './repos';
 import { settingsHandlers } from './settings';
@@ -46,6 +47,7 @@ export function createHandlers(d: HandlerDeps): Handlers {
     ...notesHandlers(d),
     ...pipelinesHandlers(d),
     ...processesHandlers(d),
+    ...profileHandlers(d),
     ...prsHandlers(d, h),
     ...reposHandlers(d),
     ...settingsHandlers(d),

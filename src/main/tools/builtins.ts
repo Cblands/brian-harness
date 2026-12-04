@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { PrRow } from '@shared/types';
+import { BRAIN_PUT_KINDS, type PrRow } from '@shared/types';
 import type { Repos } from '../db/repos/index';
 import type { DB } from '../db/db';
 import type { GhClient } from '../github/client';
@@ -82,7 +82,7 @@ export function registerBuiltins(reg: ToolRegistry, d: BuiltinDeps): void {
       name: 'brain_put',
       description: "Save a note to the user's brain (local only). Use for facts, decisions and findings worth remembering.",
       inputSchema: z.object({
-        kind: z.enum(['note', 'person', 'service', 'decision', 'investigation']).describe('What the note is about'),
+        kind: z.enum(BRAIN_PUT_KINDS).describe('What the note is about (service: a service you own; investigation: an on-call finding)'),
         title: z.string().min(1).max(200),
         body: z.string().min(1).max(50_000).describe('Markdown'),
       }),
