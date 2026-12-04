@@ -1,5 +1,5 @@
 import { ulid } from 'ulid';
-import type { PrReviewInfo, ReviewDraft, ReviewEvent } from '@shared/types';
+import type { PrReviewInfo, ReviewDraft, ReviewEvent, ReviewMode } from '@shared/types';
 import type { DB } from '../db';
 import { bool, num, str, type Row } from './row';
 
@@ -21,6 +21,7 @@ function toReview(r: Row): PrReviewInfo {
     postedAt: num(r.posted_at),
     postedUrl: str(r.posted_url),
     postedEvent: (str(r.posted_event) as ReviewEvent | null) ?? null,
+    mode: (str(r.mode) as ReviewMode | null) ?? null,
   };
 }
 
@@ -43,7 +44,18 @@ export function createPrReviewsRepo(db: DB) {
       patch: Partial<
         Pick<
           PrReviewInfo,
-          'noteId' | 'accountId' | 'modelId' | 'conversationId' | 'status' | 'errorText' | 'truncated' | 'draft' | 'postedAt' | 'postedUrl' | 'postedEvent'
+          | 'noteId'
+          | 'accountId'
+          | 'modelId'
+          | 'conversationId'
+          | 'status'
+          | 'errorText'
+          | 'truncated'
+          | 'draft'
+          | 'postedAt'
+          | 'postedUrl'
+          | 'postedEvent'
+          | 'mode'
         >
       >,
     ): PrReviewInfo {
@@ -52,7 +64,7 @@ export function createPrReviewsRepo(db: DB) {
       const n = { ...cur, ...patch };
       db.prepare(
         `UPDATE pr_reviews SET note_id = ?, account_id = ?, model_id = ?, conversation_id = ?, status = ?, error_text = ?, truncated = ?,
-           draft_json = ?, posted_at = ?, posted_url = ?, posted_event = ?,
+           draft_json = ?, posted_at = ?, posted_url = ?, posted_event = ?, mode = ?,
            finished_at = CASE WHEN ? != 'running' THEN COALESCE(finished_at, ?) ELSE NULL END WHERE id = ?`,
       ).run(
         n.noteId,
@@ -66,6 +78,7 @@ export function createPrReviewsRepo(db: DB) {
         n.postedAt,
         n.postedUrl,
         n.postedEvent,
+        n.mode,
         n.status,
         Date.now(),
         id,

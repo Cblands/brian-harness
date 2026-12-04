@@ -14,6 +14,8 @@ export const githubRequests = {
       owners: z.array(z.string().regex(/^[A-Za-z0-9-]{1,39}$/, 'GitHub owner')).max(20),
       pollMinutes: z.number().int().min(0).max(60),
       maxDiffChars: z.number().int().min(5_000).max(1_000_000),
+      inlineDiffChars: z.number().int().min(1_000).max(1_000_000),
+      reviewMode: z.enum(['agent', 'diff']),
       reviewEffort: z.enum(['default', 'low', 'medium', 'high', 'xhigh', 'max']),
       includeBots: z.boolean(),
       autoTeammates: z.boolean(),

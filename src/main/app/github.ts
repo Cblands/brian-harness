@@ -38,7 +38,7 @@ function wirePrMonitor(d: { core: Core; gh: GhClient; notifier: NotificationCent
 
 /** Reviews of whole PRs and of single comments. */
 function wireReviews(d: { core: Core; gh: GhClient; github: GitHubPrMonitor; orchestrator: Orchestrator; notifier: NotificationCenter; jobs: Jobs }) {
-  const { repos, tracker, changed } = d.core;
+  const { repos, tracker, registry, userDataDir, changed } = d.core;
   const { gh, github, orchestrator, notifier, jobs } = d;
 
   const reviewer = new PrReviewer({
@@ -49,6 +49,12 @@ function wireReviews(d: { core: Core; gh: GhClient; github: GitHubPrMonitor; orc
     tracker,
     jobs,
     onChanged: () => changed('prs'),
+    agent: {
+      claude: registry.get('claude-cli') as ClaudeCliBackend,
+      userDataDir,
+      shellPath: resolveShellPath,
+      recordUsage: (account, modelId, servedModel, usage) => orchestrator.recordAgentUsage(account, modelId, servedModel, usage),
+    },
   });
   repos.commentReviews.recoverInterrupted();
   const commentReviewer = new CommentReviewer({

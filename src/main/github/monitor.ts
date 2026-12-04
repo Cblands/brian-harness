@@ -20,7 +20,9 @@ export function readGitHubSettings(repos: Repos): GitHubSettings {
     teams: list('github_teams'),
     owners: list('github_owners'),
     pollMinutes: Number(repos.settings.get('github_poll_minutes') ?? 3) || 0,
-    maxDiffChars: Number(repos.settings.get('github_max_diff_chars') ?? 60000) || 60000,
+    maxDiffChars: Number(repos.settings.get('github_max_diff_chars') ?? 200000) || 200000,
+    inlineDiffChars: Number(repos.settings.get('github_inline_diff_chars') ?? 20000) || 20000,
+    reviewMode: repos.settings.get('github_review_mode') === 'diff' ? 'diff' : 'agent',
     reviewEffort: ((REVIEW_EFFORTS as readonly string[]).includes(repos.settings.get('github_review_effort') ?? '')
       ? repos.settings.get('github_review_effort')
       : 'high') as ReviewEffort,
@@ -317,6 +319,9 @@ export class GitHubPrMonitor implements Monitor {
 
   private async pollOnce(manual = false): Promise<void> {
     const { repos, gh } = this.deps;
+    // Anything Brian changed locally after this moment (merge, close, push) is newer than
+    // what this poll's searches return.
+    const pollStartedAt = Date.now();
     let login: string;
     try {
       login = await gh.login();
@@ -407,6 +412,12 @@ export class GitHubPrMonitor implements Monitor {
 
     const events: PrEvent[] = [];
     for (const r of rows) {
+      // No awaits in this loop, so this check can't race a merge/close/push handler.
+      const local = repos.prs.localChangeAt(r.id);
+      if (local !== null && local >= pollStartedAt) {
+        repos.prs.touchSeen(r.id, now);
+        continue;
+      }
       const act = activity.get(r.cur.nodeId);
       if (baselineAt) {
         events.push(...diffPr({ login, cur: r.cur, prev: r.prev, activity: act, prevActivity: r.prevActivity, lastPollAt }));

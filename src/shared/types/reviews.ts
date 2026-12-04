@@ -1,3 +1,4 @@
+export type ReviewMode = 'agent' | 'diff';
 export const REVIEW_EFFORTS = ['default', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ReviewEffort = (typeof REVIEW_EFFORTS)[number];
 
@@ -47,4 +48,6 @@ export interface PrReviewInfo {
   postedAt: number | null;
   postedUrl: string | null;
   postedEvent: ReviewEvent | null;
+  /** How it ran; null on reviews from before modes existed (diff). */
+  mode: ReviewMode | null;
 }

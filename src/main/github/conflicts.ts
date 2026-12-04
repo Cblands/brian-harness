@@ -246,7 +246,7 @@ export class ConflictResolver {
     repos.conflicts.update(id, { status: 'pushed', pushedAt: Date.now(), worktreePath: null });
     // The branch now contains the base: GitHub recomputes mergeability, so stop showing
     // "conflicts" right away; the background poll brings the real state.
-    repos.prs.setLocalMergeState(r.prId, 'UNKNOWN', 'UNKNOWN');
+    repos.prs.setLocalMergeState(r.prId, 'UNKNOWN', 'UNKNOWN', Date.now());
     this.deps.onChanged();
     void this.deps.afterPush?.(r.prId).catch(() => {});
     return { branch: r.headRef };

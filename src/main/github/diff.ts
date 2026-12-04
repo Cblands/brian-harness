@@ -99,6 +99,29 @@ export function fileTier(path: string): 0 | 1 | 2 {
   return 0;
 }
 
+/** The changed files, source first (then tests, then generated/lock files), with their diff sizes. */
+export function diffIndex(diff: string): string {
+  return splitDiff(diff)
+    .sort((a, b) => fileTier(a.path) - fileTier(b.path) || b.changes - a.changes)
+    .map((c) => `- ${c.path} (${c.changes} changed line${c.changes === 1 ? '' : 's'}, ${c.text.length.toLocaleString('en-US')} chars)`)
+    .join('\n');
+}
+
+/**
+ * The diff section of a prompt when the diff is too long to inline: the files in review order
+ * and how to read each one (`how` names the tool or command, with <path> for the file).
+ */
+export function fetchDiffSection(diff: string, how: string): string {
+  return [
+    `The diff is ${diff.length.toLocaleString('en-US')} characters, so it is not included. Read each changed file's diff yourself with ${how}. ` +
+      'File diffs come numbered like this: new-file line numbers, `L<n>` for removed lines; cite those numbers. ' +
+      'Read the diff of every source and test file listed below before you write the review, source first; generated files and lockfiles only when they matter.',
+    '',
+    'Files in review order:',
+    diffIndex(diff),
+  ].join('\n');
+}
+
 export function splitDiff(diff: string): FileChunk[] {
   const parts = diff.split(/(?=^diff --git )/m).filter((p) => p.startsWith('diff --git '));
   return parts.map((text) => {

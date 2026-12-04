@@ -1,19 +1,22 @@
-import type { GitHubSettings, PrRow, PrReviewInfo, ReviewDraft } from '@shared/types';
+import type { Account, GitHubSettings, PrRow, PrReviewInfo, ReviewDraft } from '@shared/types';
 import type { Orchestrator, Notifier } from '../chat/orchestrator';
 import { messageBodyText } from '../db/repos';
 import type { Repos } from '../db/repos/index';
 import type { Tracker } from '../metrics/metrics';
 import type { JobHandle, Jobs } from '../jobs/jobs';
+import { checkoutPrHead, removeWorktree } from './workspace';
 import { effortArg, logTurnResult, logTurnStart } from './jobLog';
 import type { GhClient, GhPrDetails, GhReviewPayload } from './client';
 import { readGitHubSettings } from './monitor';
 import { diffLineMap, type DiffLineMap } from './diff';
 import { startPrJob } from './prJob';
+import { reviewAgentTurn, type ReviewAgentDeps } from './reviewAgent';
 import { buildReviewPayload, type ReviewPostSelection } from './reviewPayload';
 import { buildReviewPrompt, parseReviewDraft } from './reviewPrompt';
 
-// The pieces live next to this file (diff utilities, the prompt and draft parsing, the GitHub payload); importers use this file.
+// The pieces live next to this file (diff utilities, the prompt and draft parsing, the GitHub payload, the agent run); importers use this file.
 export { diffLineMap, fileTier, numberDiff, type DiffLineMap } from './diff';
+export { REVIEW_AGENT_ALLOWED, REVIEW_AGENT_TOOLS, type ReviewAgentDeps } from './reviewAgent';
 export { buildReviewPayload, type ReviewPostSelection } from './reviewPayload';
 export { buildReviewPrompt, parseReviewDraft } from './reviewPrompt';
 
@@ -26,8 +29,10 @@ export interface ReviewChoice {
 }
 
 /**
- * Drafts a local review of a teammate's PR, stored as a brain note with a postable draft:
- * one orchestrated turn over the diff (same account policy as chat). Nothing is posted.
+ * Drafts a local review of a teammate's PR, stored as a brain note with a postable draft.
+ * Agent mode (default, Claude subscription accounts): Claude Code reviews in a read-only
+ * checkout of the PR head, so it can confirm issues outside the diff. Otherwise one
+ * orchestrated turn over the diff (same account policy as chat). Nothing is posted.
  */
 export class PrReviewer {
   constructor(
@@ -39,6 +44,8 @@ export class PrReviewer {
       tracker: Pick<Tracker, 'track'>;
       jobs: Jobs;
       onChanged(): void;
+      /** Enables agent mode; without it every review is diff-only. */
+      agent?: ReviewAgentDeps;
     },
   ) {}
 
@@ -68,6 +75,26 @@ export class PrReviewer {
     return { review, done };
   }
 
+  /**
+   * Claude subscription accounts an agent review would use, in policy order, or a reason it
+   * runs diff-only (setting, non-Claude choice, no usable Claude account).
+   */
+  private agentPlan(choice: ReviewChoice): { accounts: Account[]; skipped: { accountId: string; reason: string }[] } | { diffOnly: string } {
+    const { repos, orchestrator } = this.deps;
+    if (!this.deps.agent) return { diffOnly: 'agent reviews are not available here' };
+    if (readGitHubSettings(repos).reviewMode !== 'agent') return { diffOnly: 'Settings › GitHub › Review mode is "Diff only"' };
+    if (choice.providerId && choice.providerId !== 'anthropic') return { diffOnly: `the chosen model's provider (${choice.providerId}) can't run Claude Code` };
+    const chosen = choice.accountId ? repos.accounts.get(choice.accountId) : null;
+    if (chosen && !(chosen.kind === 'cli' && chosen.family === 'anthropic')) return { diffOnly: `${chosen.label} is not a Claude subscription account` };
+    const { candidates, skipped } = orchestrator.rankAccounts({ providerId: 'anthropic', modelId: choice.modelId, accountId: choice.accountId });
+    const accounts = candidates.filter((a) => a.kind === 'cli' && a.family === 'anthropic' && (!choice.accountId || a.id === choice.accountId));
+    if (!accounts.length) {
+      const why = skipped.map((s) => `${repos.accounts.get(s.accountId)?.label ?? s.accountId}: ${s.reason}`).join('; ');
+      return { diffOnly: `no Claude subscription account is available${why ? ` (${why})` : ''}` };
+    }
+    return { accounts, skipped };
+  }
+
   private async run(pr: PrRow, review: PrReviewInfo, personaId: string | null, choice: ReviewChoice, job: JobHandle): Promise<PrReviewInfo> {
     const { repos, gh } = this.deps;
     await job.ready;
@@ -77,7 +104,12 @@ export class PrReviewer {
     const settings = readGitHubSettings(repos);
     const lineMap = diffLineMap(diff);
     job.log(`Diff: ${diff.length.toLocaleString('en-US')} characters across ${details.files.length} files, head ${(details.headRefOid ?? '').slice(0, 7)}`);
-    return this.runDiff(pr, review, personaId, choice, job, details, diff, lineMap, settings);
+    const plan = this.agentPlan(choice);
+    if ('diffOnly' in plan) {
+      job.log(`Diff-only review: ${plan.diffOnly}`, 'warn');
+      return this.runDiff(pr, review, personaId, choice, job, details, diff, lineMap, settings);
+    }
+    return this.runAgent(pr, review, personaId, choice, job, details, diff, lineMap, settings, plan.accounts, plan.skipped);
   }
 
   private async runDiff(
@@ -97,7 +129,7 @@ export class PrReviewer {
 
     const conv = repos.conversations.create({ title: `Review: ${pr.repo}#${pr.number}`, personaId });
     repos.conversations.update(conv.id, { archived: true }); // hidden from Chat; reachable from the review
-    repos.prReviews.update(review.id, { conversationId: conv.id, truncated });
+    repos.prReviews.update(review.id, { conversationId: conv.id, truncated, mode: 'diff' });
 
     const turn = orchestrator.send({
       conversationId: conv.id,
@@ -124,6 +156,64 @@ export class PrReviewer {
       });
     }
     return this.finish(pr, review, job, text, details, lineMap, truncated, message.accountId, message.meta.servedModel ?? message.modelId);
+  }
+
+  private async runAgent(
+    pr: PrRow,
+    review: PrReviewInfo,
+    personaId: string | null,
+    choice: ReviewChoice,
+    job: JobHandle,
+    details: GhPrDetails,
+    diff: string,
+    lineMap: DiffLineMap,
+    settings: GitHubSettings,
+    accounts: Account[],
+    skipped: { accountId: string; reason: string }[],
+  ): Promise<PrReviewInfo> {
+    const { repos } = this.deps;
+    const agent = this.deps.agent!;
+    const tag = review.id.slice(-6).toLowerCase();
+    const checkout = await checkoutPrHead({ ...agent, repos, gh: this.deps.gh }, pr, `review-${tag}`, (t) => job.progress(t));
+    try {
+      job.check();
+      job.log(`Checkout: ${checkout.worktree} at ${checkout.head.slice(0, 12)}${checkout.mergeBase ? `, merge base ${checkout.mergeBase.slice(0, 12)}` : ''}`);
+      if (details.headRefOid && details.headRefOid !== checkout.head)
+        job.log(`GitHub reports head ${details.headRefOid.slice(0, 12)}; reviewing the fetched ${checkout.head.slice(0, 12)}`, 'warn');
+      const from = checkout.mergeBase ?? `origin/${pr.baseRef ?? 'main'}`;
+      const { prompt, truncated, notReviewed } = buildReviewPrompt(pr, details, diff, settings.maxDiffChars, {
+        agent: { baseRef: pr.baseRef ?? 'main', mergeBase: checkout.mergeBase },
+        fetch: { how: `\`git diff ${from} HEAD -- <path>\``, inlineMax: settings.inlineDiffChars },
+      });
+      if (diff.length > settings.inlineDiffChars)
+        job.log(`Diff is ${diff.length.toLocaleString('en-US')} characters: not inlined; the agent reads each file's diff from the checkout`);
+      if (truncated)
+        job.log(
+          `Diff over the ${settings.maxDiffChars.toLocaleString('en-US')}-character cap; the agent reads these from the checkout: ${notReviewed.join(', ')}`,
+        );
+      repos.prReviews.update(review.id, { truncated: false, mode: 'agent' });
+      const persona = personaId ? repos.personas.get(personaId) : null;
+      for (const s of skipped) job.log(`Skipped ${repos.accounts.get(s.accountId)?.label ?? s.accountId}: ${s.reason}`, 'warn');
+
+      let lastError = 'no account tried';
+      for (const account of accounts) {
+        job.check();
+        const modelId = choice.modelId;
+        job.setModel(account.id, modelId);
+        job.log(
+          `Agent on ${account.label} · ${modelId ?? 'default model'} · effort ${settings.reviewEffort}; ${prompt.length.toLocaleString('en-US')}-character prompt`,
+        );
+        job.progress('Agent reviewing (reading the code)');
+        const r = await reviewAgentTurn(this.deps, account, modelId, checkout.worktree, prompt, persona?.systemPrompt ?? '', settings, job, agent);
+        if (r.ok) return this.finish(pr, review, job, r.text, details, lineMap, false, account.id, r.servedModel ?? modelId);
+        lastError = r.error;
+        if (!r.retryable) break;
+        job.log(`Trying the next Claude account: ${r.error}`, 'warn');
+      }
+      return repos.prReviews.update(review.id, { status: 'error', errorText: lastError });
+    } finally {
+      await removeWorktree(agent, checkout.repoPath, checkout.worktree).catch(() => {});
+    }
   }
 
   /** Common tail: parse the draft, store the note, notify and track. */
@@ -166,7 +256,7 @@ export class PrReviewer {
       refId: pr.id,
       accountId,
       modelId,
-      meta: { reviewId: review.id, truncated },
+      meta: { reviewId: review.id, truncated, mode: done.mode },
     });
     return done;
   }

@@ -151,6 +151,30 @@ export class Orchestrator {
     return [...this.active.entries()].map(([turnId, t]) => ({ turnId, conversationId: t.conversationId, messageId: t.messageId }));
   }
 
+  /**
+   * The accounts a turn on `providerId`/`modelId` would try, in order, and the ones skipped
+   * (limits, budgets, cooldowns): the same policy as chat, for callers that run their own
+   * backend call (the review agent).
+   */
+  rankAccounts(input: { providerId: string; modelId: string | null; accountId: string | null }): {
+    candidates: Account[];
+    skipped: { accountId: string; reason: string }[];
+  } {
+    const { repos, secrets } = this.deps;
+    const allAccounts = repos.accounts.list();
+    return orderCandidates({
+      accounts: allAccounts,
+      provider: input.providerId as Provider,
+      preferredAccountId: input.accountId,
+      now: this.now(),
+      spend: (id) => this.periodSpend(allAccounts.find((a) => a.id === id)!),
+      hasSecret: (id) => secrets.has(id),
+      windows: (id) => repos.rateLimits.forAccount(id),
+      modelId: input.modelId,
+      limitThreshold: Number(repos.settings.get('limit_skip_threshold') ?? '0.95') || 0.95,
+    });
+  }
+
   private async run(turnId: string, input: SendInput, prior: Message[], placeholder: Message, signal: AbortSignal): Promise<Message> {
     const { repos, registry, secrets } = this.deps;
     const conv = repos.conversations.get(input.conversationId)!;

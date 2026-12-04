@@ -83,6 +83,31 @@ export function GitHubPanel() {
             </select>
           </label>
           <label className="row">
+            Put the diff in the prompt when under
+            <select value={g.inlineDiffChars} onChange={(e) => void save({ inlineDiffChars: Number(e.target.value) })}>
+              {[...new Set([5000, 10000, 20000, 40000, 100000, g.inlineDiffChars])]
+                .sort((a, b) => a - b)
+                .map((c) => (
+                  <option key={c} value={c}>
+                    {`${c / 1000}k characters`}
+                  </option>
+                ))}
+            </select>
+          </label>
+        </div>
+        <span className="muted small">
+          Small diffs go into the prompt whole (cheaper than tool calls). Larger ones are not sent: the model gets the list of changed files and reads each
+          file&apos;s diff itself (git in a checkout).
+        </span>
+        <div className="row wrap small">
+          <label className="row">
+            Review mode
+            <select aria-label="Review mode" value={g.reviewMode} onChange={(e) => void save({ reviewMode: e.target.value as 'agent' | 'diff' })}>
+              <option value="agent">Agent: reads the repo (Claude subscription)</option>
+              <option value="diff">Diff only (any account)</option>
+            </select>
+          </label>
+          <label className="row">
             Effort
             <select aria-label="Review effort" value={g.reviewEffort} onChange={(e) => void save({ reviewEffort: e.target.value as ReviewEffort })}>
               {REVIEW_EFFORTS.map((x) => (
@@ -93,7 +118,11 @@ export function GitHubPanel() {
             </select>
           </label>
         </div>
-        <span className="muted small">Effort applies to Claude Code in reviews, comment reviews and conflict resolution.</span>
+        <span className="muted small">
+          Agent reviews check out the PR head in a throwaway worktree and let Claude Code read files, search and run read-only git (no edits, no network, no
+          commands beyond git log/show/diff/blame/grep) to confirm issues before reporting them. They take longer and use more of the plan than diff-only
+          reviews. Other accounts and models always review the diff only. Effort applies to Claude Code in reviews, comment reviews and conflict resolution.
+        </span>
       </div>
     </div>
   );

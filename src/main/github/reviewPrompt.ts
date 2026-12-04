@@ -1,25 +1,32 @@
 import { z } from 'zod';
 import type { DraftReviewComment, PrRow, ReviewDraft } from '@shared/types';
 import type { GhPrDetails } from './client';
-import { fileTier, numberDiff, splitDiff, type DiffLineMap } from './diff';
+import { fetchDiffSection, fileTier, numberDiff, splitDiff, type DiffLineMap } from './diff';
 
 const MAX_BODY_CHARS = 8000;
 
 /**
  * Review prompt. Over `maxChars` of diff: every file is listed with +/- counts; source files
  * go first (then tests, then generated/lock files), largest first within each group, until
- * the cap, and the omission is stated so the review can say what it didn't see.
+ * the cap, and the omission is stated so the review can say what it didn't see. In agent mode
+ * the model is told how to read what was left out.
  */
 export function buildReviewPrompt(
   pr: Pick<PrRow, 'repo' | 'number' | 'title' | 'url'>,
   d: GhPrDetails,
   diff: string,
   maxChars: number,
+  opts: {
+    agent?: { baseRef: string; mergeBase: string | null };
+    /** How the model reads a file's diff (with <path>); over `inlineMax` the diff is not inlined. */
+    fetch?: { how: string; inlineMax: number };
+  } = {},
 ): { prompt: string; truncated: boolean; notReviewed: string[] } {
   const chunks = splitDiff(diff);
+  const fetchMode = !!opts.fetch && diff.length > opts.fetch.inlineMax;
   let included = chunks;
   let notReviewed: string[] = [];
-  if (diff.length > maxChars) {
+  if (!fetchMode && diff.length > maxChars) {
     included = [];
     let used = 0;
     for (const c of [...chunks].sort((a, b) => fileTier(a.path) - fileTier(b.path) || b.changes - a.changes)) {
@@ -55,7 +62,21 @@ export function buildReviewPrompt(
     '',
     '## Diff',
   ];
-  if (truncated) {
+  const agent = opts.agent;
+  if (fetchMode) {
+    lines.push(fetchDiffSection(diff, opts.fetch!.how));
+    if (agent) lines.push('', agentReviewInstructions(agent.baseRef, agent.mergeBase));
+    lines.push('', REVIEW_DRAFT_INSTRUCTIONS);
+    return { prompt: lines.join('\n'), truncated: false, notReviewed: [] };
+  }
+  if (truncated && agent) {
+    const from = agent.mergeBase ?? `origin/${agent.baseRef}`;
+    lines.push(
+      `The diff is ${diff.length.toLocaleString('en-US')} characters, so not every file is inlined below. Files NOT included: ${notReviewed.join(', ')}. ` +
+        `Read their changes with \`git diff ${from} HEAD -- <path>\` and review them like the rest; list under "Not reviewed" only what you genuinely could not look at.`,
+      '',
+    );
+  } else if (truncated) {
     lines.push(
       `The diff is ${diff.length.toLocaleString('en-US')} characters, over the ${maxChars.toLocaleString('en-US')}-character review limit. ` +
         `It was truncated: the largest file diffs that fit are included below. Files NOT included (list them under "Not reviewed"): ` +
@@ -65,8 +86,20 @@ export function buildReviewPrompt(
   }
   lines.push('Each diff line starts with its line number in the new file (`L<n>` for removed lines, numbered in the old file). Cite those numbers.', '');
   lines.push('```diff', included.map((c) => numberDiff(c.text.trimEnd())).join('\n'), '```');
+  if (agent) lines.push('', agentReviewInstructions(agent.baseRef, agent.mergeBase));
   lines.push('', REVIEW_DRAFT_INSTRUCTIONS);
   return { prompt: lines.join('\n'), truncated, notReviewed };
+}
+
+/** Agent mode: the PR head is checked out in the working directory. */
+export function agentReviewInstructions(baseRef: string, mergeBase: string | null): string {
+  return [
+    '## Repository access',
+    `The working directory is a read-only checkout of this PR's head. The base branch is \`${baseRef}\`${mergeBase ? ` (merge base ${mergeBase.slice(0, 12)})` : ''}.`,
+    'Use it to confirm or rule out every suspicion before writing it down: read changed files in full, and the callers, definitions, types, config and tests outside the diff (Read, Grep, Glob, `git log`, `git show`, `git blame`, `git diff`).',
+    'Answer your own questions from the code where you can: a question the code answers becomes a confirmed finding or is dropped. Ask the author only what the code cannot tell you.',
+    'Do not modify files. Do not run builds, tests or package managers. Line numbers in findings and comments are line numbers in the checked-out files (for removed lines, the `L` numbers in the diff).',
+  ].join('\n');
 }
 
 /** Kept in the prompt (not the persona) so edited personas still produce a postable draft. */

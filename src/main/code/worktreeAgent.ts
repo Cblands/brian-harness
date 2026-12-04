@@ -37,12 +37,16 @@ export interface AgentRunOptions {
   system: string;
   /** Claude Code permission rules passed as --allowedTools (no spaces inside paths). */
   allowedTools: string[];
+  /** Claude Code tools offered at all (default: file edit tools plus Bash). */
+  tools?: string[];
   effort?: string | null;
   /** Codex sandbox: workspace-write lets it edit the worktree (and run commands there). */
   writable: boolean;
   timeoutMs: number;
   /** Shown in errors ("The <label> did not finish within …"). */
   label: string;
+  /** Progress line while it works ("<progress> (N tool calls)"); default: the label. */
+  progress?: string;
 }
 
 export type AgentRunResult =
@@ -50,6 +54,8 @@ export type AgentRunResult =
       ok: true;
       /** Everything the agent wrote. */
       text: string;
+      /** What it wrote after its last tool call (its final answer). */
+      final: string;
       servedModel?: string;
       toolCalls: number;
       costUsd: number;
@@ -119,6 +125,7 @@ export class WorktreeAgent {
     const timeout = AbortSignal.timeout(opts.timeoutMs);
     const signal = AbortSignal.any([job.signal, timeout]);
     let text = '';
+    let final = '';
     let pending = '';
     let served: string | undefined;
     let tools = 0;
@@ -137,6 +144,7 @@ export class WorktreeAgent {
               model: opts.model,
               appendSystem: opts.system,
               allowedTools: opts.allowedTools,
+              tools: opts.tools,
               effort: opts.effort ?? null,
             },
             signal,
@@ -150,12 +158,14 @@ export class WorktreeAgent {
       for await (const ev of events) {
         if (ev.type === 'text_delta') {
           text += ev.text;
+          final += ev.text;
           pending += ev.text;
         } else if (ev.type === 'tool_use') {
           flush();
           tools++;
+          final = '';
           job.log(`${ev.name} ${toolSummary(ev.input, opts.cwd)}`.trim(), 'tool');
-          if (tools % 5 === 0) job.progress(`${opts.label} (${tools} tool calls)`);
+          if (tools % 5 === 0) job.progress(`${opts.progress ?? opts.label} (${tools} tool calls)`);
         } else if (ev.type === 'tool_result' && ev.isError) job.log(`Tool error: ${ev.output.slice(0, 1000)}`, 'warn');
         else if (ev.type === 'usage') {
           const c = this.deps.recordUsage(account, opts.model, served, ev.usage);
@@ -182,7 +192,7 @@ export class WorktreeAgent {
     }
     flush();
     job.log(`Agent finished after ${tools} tool call${tools === 1 ? '' : 's'}`);
-    return { ok: true, text, servedModel: served, toolCalls: tools, costUsd };
+    return { ok: true, text, final: final.trim(), servedModel: served, toolCalls: tools, costUsd };
   }
 
   /** Commits only an in-progress merge (conflict resolution), keeping the user's git identity. */

@@ -11,6 +11,8 @@ import m008 from './migrations/008_bot_prs.sql?raw';
 import m009 from './migrations/009_merge_conflicts.sql?raw';
 import m010 from './migrations/010_review_drafts.sql?raw';
 import m011 from './migrations/011_processes.sql?raw';
+import m012 from './migrations/012_pr_local_change.sql?raw';
+import m013 from './migrations/013_review_agent.sql?raw';
 import prCommentResolver from '../personas/pr-comment-resolver.md?raw';
 import codeReviewEngineer from '../personas/code-review-engineer.md?raw';
 import { DEFAULT_PERSONAS, DEFAULT_SETTINGS, SEED_MODELS } from './seed';
@@ -18,7 +20,7 @@ import { DEFAULT_PERSONAS, DEFAULT_SETTINGS, SEED_MODELS } from './seed';
 export type DB = Database.Database;
 
 /** Ordered migrations; index + 1 is the PRAGMA user_version after applying. Append only. */
-export const MIGRATIONS: string[] = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010, m011];
+export const MIGRATIONS: string[] = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010, m011, m012, m013];
 
 /** Built-in personas: inserted once by key; user edits are kept; they can't be deleted. */
 export const BUILTIN_PERSONAS = [

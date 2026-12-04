@@ -289,6 +289,8 @@ export class ClaudeCliBackend implements ChatBackend {
       model: string | null;
       appendSystem: string;
       allowedTools: string[];
+      /** Tools offered at all (default: file edit tools plus Bash). */
+      tools?: string[];
       effort?: string | null;
     },
     signal: AbortSignal,
@@ -311,7 +313,7 @@ export class ClaudeCliBackend implements ChatBackend {
       '--setting-sources',
       'local',
       '--tools',
-      ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash'].join(','),
+      (opts.tools ?? ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash']).join(','),
       '--allowedTools',
       opts.allowedTools.join(','),
       '--append-system-prompt',

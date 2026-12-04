@@ -1,6 +1,6 @@
 import type { PrCommentReview } from './commentReviews';
 import type { ConflictResolution } from './conflicts';
-import type { PrReviewInfo, ReviewEffort } from './reviews';
+import type { PrReviewInfo, ReviewEffort, ReviewMode } from './reviews';
 
 // ---------------------------------------------------------------- GitHub PRs
 
@@ -62,8 +62,15 @@ export interface GitHubSettings {
   /** Restrict every query to these owners/orgs (empty = anywhere). */
   owners: string[];
   pollMinutes: number;
-  /** Cap on the diff sent with a review (whole files, source first). */
+  /** Fallback cap when a model can't fetch file diffs (whole files, source first). */
   maxDiffChars: number;
+  /** Diffs up to this long go into review prompts whole; longer ones are read per file with a tool. */
+  inlineDiffChars: number;
+  /**
+   * 'agent': reviews run Claude Code in a read-only checkout of the PR head (needs a Claude
+   * subscription account; others fall back to diff). 'diff': one turn over the diff only.
+   */
+  reviewMode: ReviewMode;
   /** Claude Code --effort for reviews, comment reviews and conflict resolution ('default' = the CLI's own). */
   reviewEffort: ReviewEffort;
   /** Optional "owner/repo" → local checkout path; otherwise Brian keeps its own clone. */

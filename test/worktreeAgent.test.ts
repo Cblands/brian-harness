@@ -101,7 +101,7 @@ describe('WorktreeAgent', () => {
       label: 'agent',
     };
     const r = await wa.run(accounts.claude, opts, job);
-    expect(r).toMatchObject({ ok: true, toolCalls: 1, costUsd: 0.04 });
+    expect(r).toMatchObject({ ok: true, final: 'Done: fixed a.txt', toolCalls: 1, costUsd: 0.04 });
     expect(claude.calls[0]).toMatchObject({ appendSystem: 'sys' });
     // Codex gets the same request in its own shape; API accounts can't run an agent.
     await wa.run(accounts.codex, opts, job);

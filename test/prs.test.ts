@@ -54,6 +54,8 @@ class FakeGh extends GhClient {
     if (this.loginResult instanceof GhError) throw this.loginResult;
     return this.loginResult;
   }
+  /** When set, searches wait for it (to interleave local actions with a running poll). */
+  gate: Promise<void> | null = null;
   /** Light search and details derived from searchPrs (the poll's two steps). */
   light = lightSearch(this);
   override searchPrStubs(q: string) {
@@ -64,6 +66,7 @@ class FakeGh extends GhClient {
   }
   override async searchPrs(q: string) {
     this.queries.push(q);
+    if (this.gate) await this.gate;
     for (const [needle, rows] of this.results) if (q.includes(needle)) return rows;
     return [];
   }
@@ -190,6 +193,32 @@ describe('GitHub queries', () => {
 });
 
 describe('GitHubPrMonitor', () => {
+  it('a poll that started before a local merge/push does not bring back its stale snapshot', async () => {
+    const { repos, gh, monitor } = setup();
+    gh.results.set('author:me-login', [
+      pr({ repo: 'a/b', number: 1, authorLogin: 'me-login' }),
+      pr({ repo: 'a/b', number: 2, authorLogin: 'me-login', mergeState: 'DIRTY', mergeable: 'CONFLICTING' }),
+    ]);
+    await monitor.poll();
+    let open!: () => void;
+    gh.gate = new Promise<void>((r) => (open = r));
+    const running = monitor.poll(); // its search still sees #1 open and #2 conflicting
+    await new Promise((r) => setTimeout(r, 5));
+    repos.prs.markClosed('a/b#1', 'merged', Date.now());
+    repos.prs.setLocalMergeState('a/b#2', 'UNKNOWN', 'UNKNOWN', Date.now());
+    open();
+    await running;
+    expect(repos.prs.listOpen().map((p) => p.id)).toEqual(['a/b#2']);
+    expect(repos.prs.get('a/b#2')).toMatchObject({ mergeState: 'UNKNOWN', closedAt: null });
+    // The next poll (started after the change) applies GitHub's data again.
+    gh.gate = null;
+    gh.results.set('author:me-login', [pr({ repo: 'a/b', number: 2, authorLogin: 'me-login', mergeState: 'CLEAN' })]);
+    await new Promise((r) => setTimeout(r, 2));
+    await monitor.poll();
+    expect(repos.prs.get('a/b#2')).toMatchObject({ mergeState: 'CLEAN' });
+    expect(repos.prs.get('a/b#1')!.closedAt).not.toBeNull();
+  });
+
   it('populates mine and team rows with flags, dedupes, and closes PRs that disappear', async () => {
     const { repos, gh, monitor } = setup();
     repos.settings.set('github_teammates', JSON.stringify(['teammate1']));
@@ -302,7 +331,9 @@ describe('GitHubPrMonitor', () => {
       owners: [],
       pollMinutes: 3,
       localRepos: {},
-      maxDiffChars: 60000,
+      maxDiffChars: 200000,
+      inlineDiffChars: 20000,
+      reviewMode: 'agent',
       reviewEffort: 'high',
       includeBots: false,
       autoTeammates: true,
@@ -334,6 +365,19 @@ describe('review prompt', () => {
     expect(r.truncated).toBe(false);
     expect(r.prompt).toContain('- big.ts (+500 −0)');
     expect(r.prompt).toContain('+++ b/mid.ts');
+  });
+
+  it('over the inline limit, sends no diff: the files in review order and how to read each one', () => {
+    const fetch = { how: '`git diff base HEAD -- <path>`', inlineMax: 1000 };
+    const r = buildReviewPrompt({ repo: 'o/r', number: 1, title: 't', url: 'u' }, details, diff, 1_000_000, { fetch });
+    expect(r).toMatchObject({ truncated: false, notReviewed: [] });
+    expect(r.prompt).not.toContain('+++ b/');
+    expect(r.prompt).toContain('git diff base HEAD');
+    expect(r.prompt).toMatch(/Files in review order:\n- big\.ts \(500 changed lines/);
+    expect(r.prompt).toContain('brian-review');
+    // Under the limit the diff is still inlined (cheaper than tool calls).
+    const small = buildReviewPrompt({ repo: 'o/r', number: 1, title: 't', url: 'u' }, details, chunk('small.ts', 3), 1_000_000, { fetch });
+    expect(small.prompt).toContain('+++ b/small.ts');
   });
 
   it('truncates by whole files, largest first, and states what was not reviewed', () => {

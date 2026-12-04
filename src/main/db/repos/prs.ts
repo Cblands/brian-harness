@@ -111,11 +111,19 @@ export function createPrsRepo(db: DB) {
     },
     /** Brian merged or closed it: out of the open list now, not at the next poll. */
     markClosed(id: string, state: 'merged' | 'closed', at: number): void {
-      db.prepare('UPDATE prs SET closed_at = ?, final_state = ? WHERE id = ?').run(at, state, id);
+      db.prepare('UPDATE prs SET closed_at = ?, final_state = ?, local_change_at = ? WHERE id = ?').run(at, state, at, id);
     },
     /** Brian changed what GitHub will report (e.g. pushed a conflict resolution); GitHub recomputes. */
-    setLocalMergeState(id: string, mergeState: string, mergeable: string): void {
-      db.prepare('UPDATE prs SET merge_state = ?, mergeable = ? WHERE id = ?').run(mergeState, mergeable, id);
+    setLocalMergeState(id: string, mergeState: string, mergeable: string, at: number): void {
+      db.prepare('UPDATE prs SET merge_state = ?, mergeable = ?, local_change_at = ? WHERE id = ?').run(mergeState, mergeable, at, id);
+    },
+    localChangeAt(id: string): number | null {
+      const r = db.prepare('SELECT local_change_at FROM prs WHERE id = ?').get(id) as Row | undefined;
+      return r ? num(r.local_change_at) : null;
+    },
+    /** Still returned by the search (so not closed by closeUnseen) without taking its data. */
+    touchSeen(id: string, at: number): void {
+      db.prepare('UPDATE prs SET last_seen_at = ? WHERE id = ?').run(at, id);
     },
     setFinalState(id: string, state: 'merged' | 'closed'): void {
       db.prepare('UPDATE prs SET final_state = ? WHERE id = ?').run(state, id);

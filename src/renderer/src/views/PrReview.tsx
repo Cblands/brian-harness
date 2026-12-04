@@ -49,6 +49,16 @@ export function PrReviewView({ reviewId }: { reviewId: string }) {
           {review.modelId && <span className="chip">{review.modelId}</span>}
           {review.headSha && <span className="chip">at {review.headSha.slice(0, 7)}</span>}
           {pr && review.headSha && pr.headSha && pr.headSha !== review.headSha && <span className="chip warn">PR has new commits since this review</span>}
+          {review.mode === 'agent' && (
+            <span className="chip accent" title="Claude Code reviewed a read-only checkout of the PR head and could read code outside the diff">
+              agent · read the repo
+            </span>
+          )}
+          {review.mode === 'diff' && (
+            <span className="chip" title="One model turn over the diff only">
+              diff only
+            </span>
+          )}
           {review.truncated && <span className="chip warn">diff truncated</span>}
           <span>{review.postedAt ? 'Posted to GitHub' : 'Local draft · not posted to GitHub'}</span>
         </>
