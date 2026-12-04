@@ -235,14 +235,19 @@ export class ConflictResolver {
     return r;
   }
 
+  /** The local merge commit a push proposal is for. */
+  async commitToPush(id: string): Promise<string> {
+    return this.agent.headOf(this.validatePush(id).worktreePath!);
+  }
+
   /**
-   * Pushes the local merge to the PR branch. Plain push: fails (safely) if the branch moved.
-   * Only the github.push executor calls this; audit-logged with the proposal id.
+   * Pushes the local merge commit `sha` to the PR branch. Plain push: fails (safely) if the branch
+   * moved. Only the github.push executor calls this; audit-logged with the proposal id.
    */
-  async push(id: string, ctx: ExecCtx): Promise<{ branch: string }> {
+  async push(id: string, sha: string, ctx: ExecCtx): Promise<{ branch: string }> {
     const { repos } = this.deps;
     const r = this.validatePush(id);
-    await this.agent.push(r.worktreePath!, r.headRef, ctx, { prId: r.prId, conflictId: r.id, files: r.files });
+    await this.agent.push(r.worktreePath!, r.headRef, sha, ctx, { prId: r.prId, conflictId: r.id, files: r.files });
     await this.removeWorktree(r);
     repos.conflicts.update(id, { status: 'pushed', pushedAt: Date.now(), worktreePath: null });
     // The branch now contains the base: GitHub recomputes mergeability, so stop showing

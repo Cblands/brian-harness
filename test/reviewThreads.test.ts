@@ -9,6 +9,9 @@ import { ReviewThreads, buildThreadCheckPrompt, parseThreadCheck, similarThread 
 import { openThreadsSection, postedComments } from '../src/main/github/reviews';
 import { prRow, testDb } from './helpers/db';
 
+/** Head commits of the test PR, in the order they are pushed. */
+const [H1, H2, H3, H4] = ['1', '2', '3', '4'].map((d) => d.repeat(40)) as [string, string, string, string];
+
 const ME = 'me';
 const MIN = 60_000;
 
@@ -17,7 +20,7 @@ type GhThread = ReviewThread & { isResolved: boolean };
 /** A stub GitHub: threads and head per PR node, compare results, and every write. */
 function stubGh() {
   const st = {
-    head: 'h1',
+    head: H1,
     state: 'OPEN',
     threads: [] as GhThread[],
     changed: [] as { path: string; changes: number }[],
@@ -78,11 +81,11 @@ function setup(settings: Partial<ReviewFollowUpSettings> = {}) {
     myReviewRequested: true,
     ciState: 'pass',
     headRef: 'feat',
-    headSha: 'h1',
+    headSha: H1,
   });
   repos.prs.upsert(pr, now);
   repos.prs.setNodeAndMergeable(pr.id, 'PR_7', 'MERGEABLE'); // as the GitHub poll records it
-  const review = repos.prReviews.create({ prId: pr.id, headSha: 'h1', personaId: null, truncated: false });
+  const review = repos.prReviews.create({ prId: pr.id, headSha: H1, personaId: null, truncated: false });
   repos.prReviews.update(review.id, {
     status: 'done',
     draft: {
@@ -134,6 +137,7 @@ function setup(settings: Partial<ReviewFollowUpSettings> = {}) {
   };
   return {
     repos,
+    proposals,
     threads,
     st,
     reply,
@@ -169,7 +173,7 @@ describe('review follow-up: pacing', () => {
     t.post();
     await t.threads.pollPr('acme/web#7');
     // Three pushes over 12 minutes, polled each time: nothing runs while they keep coming.
-    for (const head of ['h2', 'h3', 'h4']) {
+    for (const head of [H2, H3, H4]) {
       t.st.head = head;
       t.tick(4 * MIN);
       await t.threads.pollPr('acme/web#7');
@@ -187,8 +191,8 @@ describe('review follow-up: pacing', () => {
     expect(t.checks).toHaveLength(1);
     expect(t.checks[0]!.prompt).toContain('### T1 · src/retry.ts:42 · file changed since the last check');
     expect(t.checks[0]!.prompt).not.toContain('src/form.tsx');
-    expect(t.checks[0]!.base).toBe('h1'); // repo_diff compares with the last checked head
-    expect(t.repos.reviewWatches.get('acme/web#7')).toMatchObject({ checkedHead: 'h4', checksToday: 1, outsideChanges: 20 });
+    expect(t.checks[0]!.base).toBe(H1); // repo_diff compares with the last checked head
+    expect(t.repos.reviewWatches.get('acme/web#7')).toMatchObject({ checkedHead: H4, checksToday: 1, outsideChanges: 20 });
     // A push touching no thread's file: checked off without a model call.
     t.st.head = 'h5';
     t.st.changed = [{ path: 'src/other.ts', changes: 3 }];
@@ -223,7 +227,7 @@ describe('review follow-up: verdicts', () => {
     t.reply('T-a', 'erin', 'Fixed in the latest push.');
     t.reply('T-b', 'erin', 'Why not 500ms?');
     t.reply('T-c', 'erin', 'I’d rather keep the new name; it matches the API.');
-    t.st.head = 'h2';
+    t.st.head = H2;
     t.st.changed = [{ path: 'src/retry.ts', changes: 4 }];
     t.answer([
       { thread: 'T1', verdict: 'fixed', note: 'Stops on 4xx now', reply: null },
@@ -272,7 +276,7 @@ describe('review follow-up: verdicts', () => {
     t.repos.autonomy.set('github.thread_resolve', 'act_with_approval');
     t.post();
     await t.threads.pollPr('acme/web#7');
-    t.st.head = 'h2';
+    t.st.head = H2;
     t.st.changed = [
       { path: 'src/retry.ts', changes: 2 },
       { path: 'src/form.tsx', changes: 2 },
@@ -294,7 +298,29 @@ describe('review follow-up: verdicts', () => {
     expect(v).toMatchObject({ readyToApprove: true, needsYou: 0 });
     expect(t.repos.notifications.findOpen('review_threads', 'acme/web#7')?.title).toMatch(/ready to approve/);
     await t.threads.approve('acme/web#7');
-    expect(t.st.writes.at(-1)).toMatchObject({ kind: 'review', payload: { event: 'APPROVE', body: '', comments: [] } });
+    expect(t.st.writes.at(-1)).toMatchObject({ kind: 'review', payload: { commit_id: H2, event: 'APPROVE', body: '', comments: [] } });
+  });
+
+  // GitHub keeps an approval when more commits are pushed, so an approval must be for the commit Brian checked.
+  it('approves only the commit it checked: not a PR with unchecked commits, and not one that moved after the proposal', async () => {
+    const t = setup({ quietMinutes: 0 });
+    t.post();
+    await t.threads.pollPr('acme/web#7');
+    const approvals = () => t.st.writes.filter((w) => w.kind === 'review');
+
+    // The author pushes after Brian's last poll. Brian still believes the head is the one it checked, so the
+    // click goes through; the approval reads the head from GitHub again and is not posted.
+    t.st.head = H2;
+    await expect(t.threads.approve('acme/web#7')).rejects.toThrow(/has commits after 111111111111.*its head is now 222222222222/);
+    expect(approvals()).toHaveLength(0);
+    const proposal = t.repos.proposals.list({}).find((p) => p.taskKind === 'github.pr_approve')!;
+    expect(proposal).toMatchObject({ status: 'failed', action: { prId: 'acme/web#7', head: H1 } });
+    expect(proposal.previewMd).toContain(H1.slice(0, 12));
+
+    // Once Brian has seen the new head and not yet checked it, Approve is refused before anything is proposed.
+    t.repos.reviewWatches.update('acme/web#7', { head: H2 });
+    await expect(t.threads.approve('acme/web#7')).rejects.toThrow(/has commits after 111111111111/);
+    expect(approvals()).toHaveLength(0);
   });
 });
 

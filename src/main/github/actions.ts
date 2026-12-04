@@ -22,15 +22,23 @@ const commentActions = z.object({
     z.object({ threadId: z.string().min(1), kind: z.enum(['reply', 'reply_and_resolve', 'resolve', 'change_code', 'none']), reply: z.string() }),
   ),
 });
-const push = z.union([z.object({ conflictId: z.string().min(1) }), z.object({ stageRunId: z.string().min(1) })]);
+/**
+ * Every write that depends on what a pull request holds names the commit it was proposed for.
+ * `sha` is a commit Brian made and pushes itself, so a full id. `head` is a PR's head as GitHub
+ * reported it: letters and digits only, so it can never be read as an option by `gh`.
+ */
+const sha = z.string().regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/);
+const prHead = z.string().regex(/^[0-9A-Za-z]{1,64}$/);
+const push = z.union([z.object({ conflictId: z.string().min(1), sha }), z.object({ stageRunId: z.string().min(1), sha })]);
 const prOnly = z.object({ prId: z.string().min(1) });
+const prAtHead = z.object({ prId: z.string().min(1), head: prHead });
 
 export interface GitHubWriteDeps {
   repos: Repos;
   reviewer: Pick<PrReviewer, 'validatePost' | 'post'>;
   commentReviewer: Pick<CommentReviewer, 'validatePerform' | 'perform'>;
-  conflictResolver: Pick<ConflictResolver, 'validatePush' | 'push'>;
-  prActions: Pick<PrActions, 'ownPr' | 'merge' | 'close'>;
+  conflictResolver: Pick<ConflictResolver, 'validatePush' | 'push' | 'commitToPush'>;
+  prActions: Pick<PrActions, 'ownPr' | 'headToMerge' | 'merge' | 'close'>;
   /** Review follow-up (threads from reviews I posted). */
   threads?: Pick<ReviewThreads, 'performReplies' | 'performResolve' | 'performApprove'>;
   /** Pipeline fix commits are pushed by the same github.push kind. */
@@ -105,10 +113,10 @@ export function registerGitHubExecutors(p: Proposals, d: GitHubWriteDeps): void 
     p.register({
       taskKind: 'github.pr_approve',
       integration: 'github',
-      schema: prOnly,
+      schema: prAtHead,
       prId: (a) => a.prId,
       target: (a) => ({ view: 'prThreads', prId: a.prId }),
-      run: (a, ctx) => threads.performApprove(a.prId, ctx),
+      run: (a, ctx) => threads.performApprove(a.prId, a.head, ctx),
       describe: (a) => `Approved ${a.prId}`,
     });
   }
@@ -123,9 +131,9 @@ export function registerGitHubExecutors(p: Proposals, d: GitHubWriteDeps): void 
       return prId ? { view: 'prs', prId } : null;
     },
     run: (a, ctx) => {
-      if ('conflictId' in a) return d.conflictResolver.push(a.conflictId, ctx);
+      if ('conflictId' in a) return d.conflictResolver.push(a.conflictId, a.sha, ctx);
       if (!d.pipeline) throw new Error('Pipelines are not available here');
-      return d.pipeline.push(a.stageRunId, ctx);
+      return d.pipeline.push(a.stageRunId, a.sha, ctx);
     },
     describe: (a, r) =>
       `Pushed ${'conflictId' in a ? 'the conflict resolution' : 'the pipeline fixes'} to ${(r as { branch?: string } | null)?.branch ?? 'the PR branch'}`,
@@ -133,10 +141,10 @@ export function registerGitHubExecutors(p: Proposals, d: GitHubWriteDeps): void 
   p.register({
     taskKind: 'github.merge',
     integration: 'github',
-    schema: prOnly,
+    schema: prAtHead,
     prId: (a) => a.prId,
     target: (a) => ({ view: 'prs', prId: a.prId }),
-    run: (a, ctx) => d.prActions.merge(a.prId, ctx),
+    run: (a, ctx) => d.prActions.merge(a.prId, a.head, ctx),
     describe: (a) => `Merged ${a.prId}`,
   });
   p.register({
@@ -215,11 +223,12 @@ export class GitHubWrites {
     this.notObserve('github.push');
     const run = this.d.conflictResolver.validatePush(id);
     const pr = this.d.repos.prs.get(run.prId);
+    const commit = await this.d.conflictResolver.commitToPush(id);
     const r = await this.proposals.propose({
       taskKind: 'github.push',
-      action: { conflictId: id },
+      action: { conflictId: id, sha: commit },
       title: `Push conflict resolution to ${run.headRef}${pr ? ` (${pr.repo}#${pr.number})` : ''}`,
-      preview: `Plain \`git push\` of the local merge commit to \`${run.headRef}\` (never forced). Conflicted files: ${run.files.map((f) => `\`${f}\``).join(', ') || 'none'}.`,
+      preview: `Plain \`git push\` of the local merge commit \`${commit.slice(0, 12)}\` to \`${run.headRef}\` (never forced). Conflicted files: ${run.files.map((f) => `\`${f}\``).join(', ') || 'none'}.`,
       source: { kind: 'conflict', id },
       confirmed: true,
     });
@@ -231,13 +240,14 @@ export class GitHubWrites {
     this.notObserve(kind);
     const pr = this.d.prActions.ownPr(prId, kind);
     const method = (pr.mergeMethod ?? 'MERGE').toLowerCase();
+    const head = what === 'merge' ? this.d.prActions.headToMerge(pr) : null;
     const r = await this.proposals.propose({
       taskKind: kind,
-      action: { prId },
+      action: head ? { prId, head } : { prId },
       title: `${what === 'merge' ? 'Merge' : 'Close'} ${pr.repo}#${pr.number}`,
       preview:
         what === 'merge'
-          ? `Merge [${pr.repo}#${pr.number}](${pr.url}) into \`${pr.baseRef}\` (${method === 'merge' ? 'merge commit' : method}).`
+          ? `Merge [${pr.repo}#${pr.number}](${pr.url}) at commit \`${head!.slice(0, 12)}\` into \`${pr.baseRef}\` (${method === 'merge' ? 'merge commit' : method}). If the branch gets another commit first, GitHub refuses the merge.`
           : `Close [${pr.repo}#${pr.number}](${pr.url}) without merging.`,
       source: { kind: 'pr', id: prId },
       confirmed: true,

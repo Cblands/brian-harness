@@ -15,12 +15,18 @@ export async function gateStage(deps: PipelineEngineDeps, c: StageCtx): Promise<
   if (last) {
     try {
       prActions.ownPr(pr.id, 'github.merge');
+      // The commit the run ended on: the last one it pushed, or the PR's head when it pushed nothing.
+      const pushed = repos.stageRuns
+        .forRun(run.id)
+        .filter((s) => s.status === 'done' && s.headSha)
+        .at(-1)?.headSha;
+      const head = pushed ?? prActions.headToMerge(repos.prs.get(pr.id) ?? pr);
       const method = (pr.mergeMethod ?? 'MERGE').toLowerCase();
       const r = await proposals.propose({
         taskKind: 'github.merge',
-        action: { prId: pr.id },
+        action: { prId: pr.id, head },
         title: `Merge ${pr.repo}#${pr.number}`,
-        preview: `Merge [${pr.repo}#${pr.number}](${pr.url}) into \`${pr.baseRef}\` (${method === 'merge' ? 'merge commit' : method}). The pipeline converged.`,
+        preview: `Merge [${pr.repo}#${pr.number}](${pr.url}) at commit \`${head.slice(0, 12)}\` into \`${pr.baseRef}\` (${method === 'merge' ? 'merge commit' : method}). The pipeline converged. If the branch gets another commit first, GitHub refuses the merge.`,
         source: { kind: 'pipeline', id: sr.id },
         agent: { id: `pipeline:${run.id}`, trusted: false },
         cap: stageCap(stage, 'github.merge'),

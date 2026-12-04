@@ -119,10 +119,19 @@ describe('WorktreeAgent', () => {
     expect(await wa.commitAll(wt.worktree, ['Nothing'])).toBeNull();
 
     const pushJob = jobs.start({ id: 'p1', kind: 'proposal', prId: null, title: 'push', detail: null, target: null, queued: false });
-    await wa.push(wt.worktree, 'feature', { proposalId: 'prop1', actor: 'user', job: pushJob }, { stageRunId: 's1' });
-    expect(sh(origin, 'rev-parse', 'feature').trim()).toBe(sha);
+    const ctx = { proposalId: 'prop1', actor: 'user' as const, job: pushJob };
+    // A push is for one commit. A worktree that has moved on since the proposal is not pushed under it.
+    const before = sh(origin, 'rev-parse', 'feature').trim();
+    writeFileSync(join(wt.worktree, 'late.txt'), 'added after the proposal was shown\n');
+    const late = await wa.commitAll(wt.worktree, ['Late change']);
+    await expect(wa.push(wt.worktree, 'feature', sha!, ctx, { stageRunId: 's1' })).rejects.toThrow(/not at .* the commit this push was proposed for/);
+    expect(sh(origin, 'rev-parse', 'feature').trim()).toBe(before);
+    expect(repos.audit.recent(5)[0]).toMatchObject({ taskKind: 'github.push', result: 'error' });
+    await wa.push(wt.worktree, 'feature', late!, ctx, { stageRunId: 's1' });
+    expect(sh(origin, 'rev-parse', 'feature').trim()).toBe(late);
     const audit = repos.audit.recent(5);
     expect(audit[0]).toMatchObject({ taskKind: 'github.push', result: 'ok', proposalId: 'prop1' });
+    expect(audit[0]!.action).toMatchObject({ sha: late, push: `${late}:refs/heads/feature` });
 
     await wa.remove(wt.repoPath, wt.worktree);
     expect(existsSync(wt.worktree)).toBe(false);

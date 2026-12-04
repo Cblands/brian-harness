@@ -25,6 +25,12 @@ export class PrActions {
 
   private readonly inFlight = new Set<string>();
 
+  /** The commit a merge proposal is for: the PR's head as Brian last saw it. */
+  headToMerge(pr: PrRow): string {
+    if (!pr.headSha) throw new Error(`The head commit of ${pr.repo}#${pr.number} is not known yet. Refresh and try again.`);
+    return pr.headSha;
+  }
+
   /** Checks the PR can be merged or closed (throws a clear error). */
   ownPr(prId: string, kind: 'github.merge' | 'github.close'): PrRow {
     const { repos } = this.deps;
@@ -39,11 +45,15 @@ export class PrActions {
     return pr;
   }
 
-  async merge(prId: string, ctx: ExecCtx): Promise<void> {
+  /**
+   * Merges the PR at `head`, the commit the proposal showed. GitHub makes the comparison itself at
+   * the moment of the merge, so a commit pushed after the proposal is never merged with it.
+   */
+  async merge(prId: string, head: string, ctx: ExecCtx): Promise<void> {
     const pr = this.ownPr(prId, 'github.merge');
     const method = pr.mergeMethod ?? 'MERGE';
-    ctx.job.log(`gh pr merge ${pr.url} (${method.toLowerCase()})`);
-    await this.write(pr, 'github.merge', 'merged', { method }, ctx, () => this.deps.gh.mergePr(pr.url, method));
+    ctx.job.log(`gh pr merge ${pr.url} (${method.toLowerCase()}) at ${head.slice(0, 12)}`);
+    await this.write(pr, 'github.merge', 'merged', { method, head }, ctx, () => this.deps.gh.mergePr(pr.url, method, head));
     this.deps.tracker.track('pr_merged_by_me', { refKind: 'pr', refId: pr.id, meta: { method } });
   }
 

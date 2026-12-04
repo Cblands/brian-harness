@@ -169,7 +169,13 @@ else if (args[0] === 'api' && /^orgs\/[^/]+\/teams\/[^/]+\/members$/.test(args[1
     process.exit(1);
   }
   const merged = args[1] === 'merge';
-  (state.mutations ??= []).push({ kind: args[1], url: pr.url, ...(merged ? { flag: args[3] } : {}) });
+  // Like GitHub: a merge pinned to a head commit is refused once the PR has another head.
+  const pinned = merged && args.includes('--match-head-commit') ? args[args.indexOf('--match-head-commit') + 1] : null;
+  if (pinned && pinned !== pr.headRefOid) {
+    process.stderr.write('GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)\n');
+    process.exit(1);
+  }
+  (state.mutations ??= []).push({ kind: args[1], url: pr.url, ...(merged ? { flag: args[3], head: pinned } : {}) });
   state.prs = state.prs.filter((x) => x !== pr);
   state.activity[pr.id] = {
     ...(state.activity[pr.id] ?? { reviews: { nodes: [] }, comments: { totalCount: 0, nodes: [] }, reviewThreads: { nodes: [] } }),

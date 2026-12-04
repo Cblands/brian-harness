@@ -92,6 +92,14 @@ What the code enforces:
 - A pipeline stage or an agent can lower the level for its own writes but cannot go past the
   task kind's level.
 - A proposal that is not decided expires after 7 days.
+- A write that depends on what a pull request holds is for one commit, the one its proposal
+  shows, and does nothing once the pull request or the worktree has moved on:
+  - an approval reads the head from GitHub again and is not posted if it is not the commit Brian
+    checked (GitHub keeps an approval when more commits are pushed);
+  - a merge is sent with that commit, and GitHub refuses it if the head is another one;
+  - a push sends that commit, and only while the worktree is still at it;
+  - a pull request Brian opens is created with the commit, branches, title and description the
+    proposal showed in full. Nothing is added after you approve.
 - The panic button in **Settings › Autonomy** sets every task kind back to Observe.
 - Every write that runs is recorded in the `audit_log` table of the database, with who asked,
   the task kind, the action, the proposal it came from and whether it succeeded.

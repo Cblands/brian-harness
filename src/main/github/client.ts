@@ -294,10 +294,13 @@ export class GhClient {
     if (!json.data?.resolveReviewThread?.thread?.isResolved) throw new GhError('other', 'GitHub did not resolve the thread');
   }
 
-  /** Merges a PR with the given method (MERGE | SQUASH | REBASE). */
-  async mergePr(url: string, method: string): Promise<void> {
+  /**
+   * Merges a PR with the given method (MERGE | SQUASH | REBASE), only while its head is still
+   * `head`: GitHub refuses the merge if a commit was pushed after that one.
+   */
+  async mergePr(url: string, method: string, head: string): Promise<void> {
     const flag = method === 'SQUASH' ? '--squash' : method === 'REBASE' ? '--rebase' : '--merge';
-    await this.exec(['pr', 'merge', url, flag]);
+    await this.exec(['pr', 'merge', url, flag, '--match-head-commit', head]);
   }
 
   /**

@@ -9,7 +9,7 @@ export async function proposePush(deps: PipelineEngineDeps, c: StageCtx, sr: Sta
   try {
     const r = await proposals.propose({
       taskKind: 'github.push',
-      action: { stageRunId: sr.id },
+      action: { stageRunId: sr.id, sha: sr.headSha },
       title: `Push pipeline fixes to ${pr.headRef} (${pr.repo}#${pr.number})`,
       preview: `Plain \`git push\` of commit \`${sr.headSha?.slice(0, 12)}\` to \`${pr.headRef}\` (never forced). ${sr.summary ?? ''}\n\nThe fix report is in the PR's pipeline timeline.`,
       source: { kind: 'pipeline', id: sr.id },
@@ -44,15 +44,16 @@ export async function resumePush(deps: PipelineEngineDeps, c: StageCtx, sr: Stag
 }
 
 /** The github.push executor for pipeline commits (only Proposals calls this; audit-logged). */
-export async function pushStageCommit(deps: PipelineEngineDeps, stageRunId: string, ctx: ExecCtx): Promise<{ branch: string; sha: string }> {
+export async function pushStageCommit(deps: PipelineEngineDeps, stageRunId: string, sha: string, ctx: ExecCtx): Promise<{ branch: string; sha: string }> {
   const { repos, worktree } = deps;
   const sr = repos.stageRuns.get(stageRunId);
   if (!sr || sr.status !== 'waiting' || !sr.worktreePath || !sr.headSha) throw new Error('Nothing to push (the pipeline fix was discarded)');
+  if (sr.headSha !== sha) throw new Error(`The prepared commit is no longer ${sha.slice(0, 12)}, the one this push was proposed for`);
   const run = repos.pipelineRuns.get(sr.runId);
   const pr = run ? repos.prs.get(run.prId) : null;
   if (!run || !pr?.headRef) throw new Error('Unknown PR');
   if (pr.closedAt) throw new Error('The PR is no longer open');
-  await worktree.push(sr.worktreePath, pr.headRef, ctx, { prId: pr.id, stageRunId, sha: sr.headSha });
+  await worktree.push(sr.worktreePath, pr.headRef, sha, ctx, { prId: pr.id, stageRunId });
   await worktree.remove(sr.repoPath, sr.worktreePath).catch(() => {});
   repos.stageRuns.update(sr.id, {
     status: 'done',

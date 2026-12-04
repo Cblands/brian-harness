@@ -212,7 +212,7 @@ export function wireGitHubWrites(d: {
     conflictResolver,
     prActions,
     pipeline: {
-      push: (id: string, ctx: Parameters<PipelineEngine['push']>[1]) => pipelineRef.current!.push(id, ctx),
+      push: (id: string, sha: string, ctx: Parameters<PipelineEngine['push']>[2]) => pipelineRef.current!.push(id, sha, ctx),
       prIdOfStageRun: (id: string) => pipelineRef.current?.prIdOfStageRun(id) ?? null,
     },
   };

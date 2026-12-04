@@ -41,6 +41,12 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   not caught. It now runs only the operations on a list, each with the exact flags it takes, and
   refuses positional arguments. `logs tail` is no longer available; `logs filter-log-events`
   reads the same events.
+- **Approvals, merges and pushes are for the commit you were shown**: an approval used the newest
+  head Brian had seen, not the one it checked, so a push after the check could get your approval;
+  a merge proposal stayed valid for seven days whatever was pushed; a push sent whatever the
+  worktree held; and a pull request opened for an on-call fix added the investigation's cause and
+  test output that its preview had not shown. Each proposal now names its commit and is refused
+  when things have moved on, and the opened pull request is exactly the text in the proposal.
 
 ### Fixed
 - **Brian opens after a proposal expired while it was closed**: startup marked the proposal

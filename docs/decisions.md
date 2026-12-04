@@ -330,6 +330,12 @@ was planned but not built is in [roadmap.md](roadmap.md).
 - **A write button at Propose creates a proposal, and approving it offers to raise the level.** At
   Observe the button is hidden, with a hint that links to the autonomy settings.
 - **Proposals expire after seven days.** (2026-09-28)
+- **A proposal that depends on a commit names it, and holds its whole payload.** Approvals,
+  merges, pushes and opened pull requests store the commit they were proposed for and are refused
+  when the pull request or the worktree is at another one, because a proposal can wait for days
+  and its author can push in the meantime. A pull request Brian opens is created from the text
+  stored in the proposal, so what is posted is what was shown. Review posts already worked this
+  way. (2026-12-04)
 - **Reports of unattended writes are activity items when the user clicked and attention items when
   an agent acted.**
 - **Agents run on a schedule, on an event, or by hand.** The first events were the pull-request

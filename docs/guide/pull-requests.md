@@ -213,7 +213,8 @@ needs you.
 - Keyboard: `j` and `k` move between threads, Enter posts the focused reply, `e` edits it and `s`
   skips.
 - When every thread is settled, **Ready to approve** posts an approval with no comment
-  (`github.pr_approve`).
+  (`github.pr_approve`). The approval is for the commit Brian last checked the threads at. If the
+  author has pushed since, it is not posted: Brian checks the new commits first.
 - When more than a set number of lines changed outside the threads (300 by default), the page
   suggests a re-review.
 
@@ -272,7 +273,8 @@ touched. Fetches and pushes use `gh auth git-credential`.
 On your own pull requests, the **Actions** menu offers **Merge** and **Close PR**.
 
 - Merge is enabled only when GitHub reports the pull request mergeable, and uses the repository's
-  default merge method.
+  default merge method. A merge is for the head commit shown in its confirm or proposal: if the
+  branch gets another commit before it runs, GitHub refuses the merge and you start it again.
 - Each needs its task kind (`github.merge`, `github.close`) above Observe, and a confirm at Act
   with approval. At Propose the menu item reads "Propose: merge…" and adds a proposal. At Observe
   the items are hidden and the menu links to **Settings › Autonomy** instead.

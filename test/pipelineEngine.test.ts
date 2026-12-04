@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { STAGE_WRITES, defaultStages, effectiveStageLevel, stageCap, type PipelineStage } from '@shared/pipelines';
-import type { Account, StreamEvent } from '@shared/types';
+import type { Account, PrRow, StreamEvent } from '@shared/types';
 import { Proposals } from '../src/main/autonomy/proposals';
 import { registerGitHubExecutors } from '../src/main/github/actions';
 import { WorktreeAgent } from '../src/main/code/worktreeAgent';
@@ -19,6 +19,8 @@ import { eventCount, prRow, testDb } from './helpers/db';
 import { testOrchestrator } from './helpers/orchestrator';
 
 const tmp = mkdtempSync(join(tmpdir(), 'brian-pipe-'));
+/** The head commit of the test PR as Brian last saw it. */
+const PR_HEAD = 'a1'.repeat(20);
 afterAll(() => execFileSync('rm', ['-rf', tmp]));
 
 const sh = (cwd: string, ...args: string[]) =>
@@ -170,7 +172,7 @@ function setup(name: string, opts: { test?: string; maxFixCycles?: number; stage
     authorLogin: 'me',
     additions: 2,
     headRef: 'feature',
-    headSha: 's1',
+    headSha: PR_HEAD,
     mergeState: 'BLOCKED',
     nodeId: 'PR_7',
   };
@@ -197,13 +199,16 @@ function setup(name: string, opts: { test?: string; maxFixCycles?: number; stage
     },
   );
   const merged: string[] = [];
+  const mergedAt: string[] = [];
   const prActions = {
     ownPr: (id: string) => {
       if (!opts.mergeable) throw new Error('Not mergeable right now (blocked)');
       return repos.prs.get(id)!;
     },
-    merge: async (id: string) => {
+    headToMerge: (pr: PrRow) => pr.headSha!,
+    merge: async (id: string, head: string) => {
       merged.push(id);
+      mergedAt.push(head);
       repos.prs.markClosed(id, 'merged', Date.now());
       return { url: null };
     },
@@ -214,7 +219,7 @@ function setup(name: string, opts: { test?: string; maxFixCycles?: number; stage
     commentReviewer: unused as never,
     conflictResolver: unused as never,
     prActions: prActions as never,
-    pipeline: { push: (id, ctx) => ref.engine!.push(id, ctx), prIdOfStageRun: (id) => ref.engine?.prIdOfStageRun(id) ?? null },
+    pipeline: { push: (id, sha, ctx) => ref.engine!.push(id, sha, ctx), prIdOfStageRun: (id) => ref.engine?.prIdOfStageRun(id) ?? null },
   });
   const make = () =>
     new PipelineEngine({
@@ -234,7 +239,7 @@ function setup(name: string, opts: { test?: string; maxFixCycles?: number; stage
       ciPollMs: 10,
     });
   ref.engine = make();
-  return { db, repos, origin, checkout, claude, gh, proposals, jobs, acct, ref, make, merged, events: (k: string) => eventCount(db, k) };
+  return { db, repos, origin, checkout, claude, gh, proposals, jobs, acct, ref, make, merged, mergedAt, events: (k: string) => eventCount(db, k) };
 }
 
 const status = (repos: Repos, id: string) => repos.pipelineRuns.get(id)!.status;
@@ -277,6 +282,11 @@ describe('PipelineEngine', { timeout: 30_000 }, () => {
 
     const proposal = repos.proposals.get(srs[2]!.proposalId!)!;
     expect(proposal).toMatchObject({ taskKind: 'github.push', status: 'proposed', actor: 'agent', sourceKind: 'pipeline' });
+    // The proposal names the prepared commit; a push for any other commit is refused.
+    expect(proposal.action).toEqual({ stageRunId: srs[2]!.id, sha: srs[2]!.headSha });
+    expect(proposal.previewMd).toContain(srs[2]!.headSha!.slice(0, 12));
+    await expect(s.ref.engine!.push(srs[2]!.id, 'f'.repeat(40), {} as never)).rejects.toThrow(/no longer ffffffffffff, the one this push was proposed for/);
+    expect(sh(origin, 'rev-parse', 'feature').trim()).toBe(before);
     await s.proposals.approve(proposal.id);
     expect(sh(origin, 'show', 'feature:calc.sh')).toContain('$1 + $2');
     expect(sh(origin, 'merge-base', '--is-ancestor', before, 'feature')).toBe('');
@@ -484,9 +494,14 @@ describe('pipeline autonomy mapping', { timeout: 30_000 }, () => {
     await poll(() => s.repos.pipelineRuns.get(run.id)!.state.waitingOn, 'gate');
     const p = s.repos.proposals.get(s.repos.pipelineRuns.get(run.id)!.state.mergeProposalId!)!;
     expect(p).toMatchObject({ taskKind: 'github.merge', status: 'proposed', cap: 'act_with_approval' });
+    // The proposal names the commit, and that commit is what the merge is asked for, whatever the PR holds by then.
+    expect(p.action).toEqual({ prId: 'o/r#7', head: PR_HEAD });
+    expect(p.previewMd).toContain(PR_HEAD.slice(0, 12));
     expect(s.merged).toEqual([]);
+    s.db.prepare('UPDATE prs SET head_sha = ? WHERE id = ?').run('f'.repeat(40), 'o/r#7');
     await s.proposals.approve(p.id);
     expect(s.merged).toEqual(['o/r#7']);
+    expect(s.mergedAt).toEqual([PR_HEAD]);
     expect(s.repos.pipelineRuns.get(run.id)).toMatchObject({ status: 'done', summary: 'Merged' });
 
     // The gate's merge level is raised: it merges at once (github.merge allows it).

@@ -309,8 +309,8 @@ export class PipelineEngine {
   }
 
   /** The github.push executor for pipeline commits (only Proposals calls this; audit-logged). */
-  push(stageRunId: string, ctx: ExecCtx): Promise<{ branch: string; sha: string }> {
-    return pushStageCommit(this.deps, stageRunId, ctx);
+  push(stageRunId: string, sha: string, ctx: ExecCtx): Promise<{ branch: string; sha: string }> {
+    return pushStageCommit(this.deps, stageRunId, sha, ctx);
   }
 
   prIdOfStageRun(stageRunId: string): string | null {

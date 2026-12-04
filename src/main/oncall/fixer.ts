@@ -18,6 +18,19 @@ import fixPlanner from '../personas/fix-planner.md?raw';
 import { rankRepos } from '../code/rankRepos';
 
 export const OPEN_PR_KIND = 'github.open_pr';
+/**
+ * Everything a draft PR is opened with. The proposal shows all of it and the executor sends it as it
+ * is: the commit, the branches, the title and the whole description.
+ */
+const openPr = z.object({
+  fixId: z.string().min(1),
+  repo: z.string().min(1),
+  sha: z.string().regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/),
+  branch: z.string().min(1),
+  base: z.string().min(1),
+  title: z.string().min(1).max(300),
+  body: z.string().max(100_000),
+});
 const PLAN_TIMEOUT_MS = 20 * 60_000;
 const APPLY_TIMEOUT_MS = 30 * 60_000;
 const TEST_TIMEOUT_MS = 15 * 60_000;
@@ -166,12 +179,12 @@ export class Fixer {
     deps.proposals.register({
       taskKind: OPEN_PR_KIND,
       integration: 'github',
-      schema: z.object({ fixId: z.string().min(1), repo: z.string().min(1) }),
+      schema: openPr,
       target: (a) => {
         const f = deps.repos.alertFixes.get(a.fixId);
         return f ? { view: 'oncall', alertId: f.alertId } : null;
       },
-      run: (a, ctx) => this.pushAndOpen(a.fixId, a.repo, ctx),
+      run: (a, ctx) => this.pushAndOpen(a, ctx),
       describe: (a, r) => `Opened ${(r as { url?: string } | null)?.url ?? `a draft PR in ${a.repo}`}`,
       report: () => deps.onChanged(),
     });
@@ -506,10 +519,11 @@ export class Fixer {
       } else checks += '\n\nNo test command is configured for this repo (Settings › Repos), so nothing was run.';
       const touchedTests = changed.filter((f) => fileTier(f) === 1);
       const sha = await worktree.commitAll(wt.worktree, [part.title, `${part.description.slice(0, 2000)}`]);
-      const diff = sha ? (await worktree.runCommand(wt.worktree, 'git show --stat --format= HEAD', { timeoutMs: 60_000 })).output : '';
+      if (!sha) throw new Error('Nothing was committed, so there is no PR to open');
+      const diff = (await worktree.runCommand(wt.worktree, 'git show --stat --format= HEAD', { timeoutMs: 60_000 })).output;
       const note = report(
         'Fix',
-        `\n\n## What the agent did\n${r.final}${checks}\n\n## Commit ${sha?.slice(0, 12) ?? ''}${touchedTests.length ? ` (tests changed: ${touchedTests.join(', ')})` : ''}\n\`\`\`\n${diff}\n\`\`\``,
+        `\n\n## What the agent did\n${r.final}${checks}\n\n## Commit ${sha.slice(0, 12)}${touchedTests.length ? ` (tests changed: ${touchedTests.join(', ')})` : ''}\n\`\`\`\n${diff}\n\`\`\``,
       );
       const prBranch = fixBranchName(part.title, fix.id);
       this.setPr(fix.id, part.repo, {
@@ -519,16 +533,15 @@ export class Fixer {
         noteId: note.id,
         worktree: wt.worktree,
         repoPath: wt.repoPath,
-        base: branch,
-        checks,
       } as Partial<FixPr>);
       keep = true;
+      const body = this.prBody(fix, alert, part, checks);
       // The user clicked Open PR and confirmed: at Act with approval this pushes and opens it now.
       const res = await this.deps.proposals.propose({
         taskKind: OPEN_PR_KIND,
-        action: { fixId: fix.id, repo: part.repo },
+        action: { fixId: fix.id, repo: part.repo, sha, branch: prBranch, base: branch, title: part.title, body } satisfies z.infer<typeof openPr>,
         title: `Open a draft PR in ${part.repo}: ${part.title}`.slice(0, 200),
-        preview: `Push \`${prBranch}\` (commit ${sha?.slice(0, 7)}) to ${part.repo} and open a **draft** PR into \`${branch}\`:\n\n**${part.title}**\n\n${part.description.slice(0, 1500)}`,
+        preview: `Push \`${prBranch}\` (commit \`${sha.slice(0, 12)}\`) to ${part.repo} and open a **draft** PR into \`${branch}\` with this title and description:\n\n**${part.title}**\n\n${body}`,
         source: { kind: 'alert', id: `${alert.id}:${OPEN_PR_KIND}:${part.repo}` },
         confirmed: true,
       });
@@ -542,36 +555,45 @@ export class Fixer {
     }
   }
 
-  /** github.open_pr: push the committed branch and open a draft PR (then drop the worktree). */
-  private async pushAndOpen(fixId: string, repo: string, ctx: Parameters<Parameters<Proposals['register']>[0]['run']>[1]): Promise<{ url: string }> {
-    const { repos, worktree } = this.deps;
-    const fix = repos.alertFixes.get(fixId);
-    const pr = fix?.prs.find((p) => p.repo === repo) as (FixPr & { worktree?: string; repoPath?: string; base?: string; checks?: string }) | undefined;
-    if (!fix || !pr || pr.status !== 'committed' || !pr.worktree || !pr.branch) throw new Error('Nothing committed to open a PR from; run Open PR again');
-    const part = fix.plan?.repos.find((r) => r.repo === repo);
-    const alert = repos.alerts.get(fix.alertId)!;
+  /** The description of a fix PR: the alert, the cause the investigation found, the change and the checks that ran. */
+  private prBody(fix: AlertFix, alert: Alert, part: { description: string; tests?: string | null }, checks: string): string {
+    const { repos } = this.deps;
     const inv = fix.investigationId ? repos.investigations.get(fix.investigationId) : null;
     const evidence = inv?.noteId ? (/## What the data shows\s*\n([\s\S]*?)(\n## |$)/.exec(repos.brainNotes.get(inv.noteId)?.body ?? '')?.[1] ?? '').trim() : '';
-    await worktree.pushNewBranch(pr.worktree, pr.branch, ctx, { taskKind: OPEN_PR_KIND, action: { fixId, repo } });
-    const body = [
+    return [
       '## Alert',
       `${alert.priority} ${alert.message}${alert.url ? ` ([OpsGenie](${alert.url}))` : ''}, first fired ${new Date(alert.createdAt).toISOString()}.`,
       inv?.cause ? `\n## Cause\n${inv.cause}${evidence ? `\n\n${evidence}` : ''}` : '',
-      `\n## Change\n${part?.description ?? ''}`,
-      part?.tests ? `\n## How to check\n${part.tests}` : '',
-      pr.checks ? `\n## Checks run${pr.checks}` : '',
+      `\n## Change\n${part.description}`,
+      part.tests ? `\n## How to check\n${part.tests}` : '',
+      checks ? `\n## Checks run${checks}` : '',
     ]
       .filter(Boolean)
       .join('\n');
+  }
+
+  /**
+   * github.open_pr: push the committed branch and open a draft PR (then drop the worktree). The
+   * commit, branches, title and description are the proposal's own, sent as they were shown.
+   */
+  private async pushAndOpen(a: z.infer<typeof openPr>, ctx: Parameters<Parameters<Proposals['register']>[0]['run']>[1]): Promise<{ url: string }> {
+    const { repos, worktree } = this.deps;
+    const { fixId, repo } = a;
+    const fix = repos.alertFixes.get(fixId);
+    const pr = fix?.prs.find((p) => p.repo === repo) as (FixPr & { worktree?: string; repoPath?: string }) | undefined;
+    if (!fix || !pr || pr.status !== 'committed' || !pr.worktree || !pr.branch) throw new Error('Nothing committed to open a PR from; run Open PR again');
+    if (pr.commit !== a.sha || pr.branch !== a.branch) throw new Error('The fix was prepared again since this PR was proposed; approve the newer proposal');
+    const alert = repos.alerts.get(fix.alertId)!;
+    await worktree.pushNewBranch(pr.worktree, a.branch, a.sha, ctx, { taskKind: OPEN_PR_KIND, action: { fixId, repo } });
     let url: string;
     try {
-      url = await this.deps.gh.createPr(repo, { base: pr.base ?? 'main', head: pr.branch, title: part?.title ?? 'Fix', body, draft: true });
+      url = await this.deps.gh.createPr(repo, { base: a.base, head: a.branch, title: a.title, body: a.body, draft: true });
     } catch (e) {
       repos.audit.record({
         actor: ctx.actor,
         taskKind: OPEN_PR_KIND,
         integration: 'github',
-        action: { fixId, repo, branch: pr.branch },
+        action: { fixId, repo, branch: a.branch, sha: a.sha },
         proposalId: ctx.proposalId,
         result: 'error',
         detail: e instanceof Error ? e.message : String(e),
@@ -582,7 +604,7 @@ export class Fixer {
       actor: ctx.actor,
       taskKind: OPEN_PR_KIND,
       integration: 'github',
-      action: { fixId, repo, branch: pr.branch, url },
+      action: { fixId, repo, branch: a.branch, sha: a.sha, url },
       proposalId: ctx.proposalId,
       result: 'ok',
     });

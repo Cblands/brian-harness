@@ -163,7 +163,7 @@ function setup(name: string, opts: { applyValue?: string } = {}) {
     finishedAt: Date.now(),
   });
   repos.incidents.setInvestigation(repos.alerts.get('A1')!.incidentId!, inv.id);
-  return { db, repos, origin, checkout, account, agentCalls, prs, fixer };
+  return { db, repos, origin, checkout, account, agentCalls, prs, fixer, proposals };
 }
 
 const branches = (origin: string) =>
@@ -246,6 +246,12 @@ describe('fixer (real git, scripted coding agent)', () => {
     const audit = repos.audit.recent(10).find((x) => x.taskKind === 'github.open_pr');
     expect(audit).toMatchObject({ result: 'ok' });
     expect(audit!.proposalId).toBeTruthy();
+    // The proposal holds everything the PR was opened with, and showed all of it: nothing is added afterwards.
+    const proposal = repos.proposals.get(audit!.proposalId!)!;
+    const pushed = sh(origin, 'rev-parse', branch).trim();
+    expect(proposal.action).toEqual({ fixId: planned.id, repo: 'acme/orders', sha: pushed, branch, base: 'main', title: prs[0]!.title, body: prs[0]!.body });
+    expect(proposal.previewMd).toContain(prs[0]!.body);
+    expect(proposal.previewMd).toContain(pushed.slice(0, 12));
     // Nothing left in the user's checkout's worktree list.
     expect(
       sh(join(tmp, 'happy', 'checkout'), 'worktree', 'list')
@@ -262,6 +268,33 @@ describe('fixer (real git, scripted coding agent)', () => {
     expect(done.prs[0]).toMatchObject({ status: 'failed', error: 'Tests fail with the change (exit 1)' });
     expect(branches(origin)).toEqual(['main']);
     expect(prs).toEqual([]);
+  });
+
+  it('a waiting PR proposal is for one commit: after the fix is prepared again it opens nothing', async () => {
+    const { repos, origin, prs, fixer, proposals } = setup('stale');
+    // At Propose the commit is prepared and the proposal waits.
+    repos.autonomy.set('github.open_pr', 'propose');
+    const planned = await fixer.plan('A1', 'manual').done;
+    const done = await fixer.openPrs(planned.id, null).done;
+    expect(done.prs[0]).toMatchObject({ status: 'committed' });
+    const waiting = repos.proposals.list({}).find((p) => p.taskKind === 'github.open_pr')!;
+    const action = waiting.action as Record<string, unknown>;
+    expect(action.sha).toBe(done.prs[0]!.commit);
+    // The same proposal for a commit that is no longer the prepared one is refused, and nothing is pushed.
+    repos.autonomy.set('github.open_pr', 'act_with_approval');
+    const stale = { ...action, sha: 'f'.repeat(40) };
+    await expect(
+      proposals.propose({
+        taskKind: 'github.open_pr',
+        action: stale,
+        title: 'Open a draft PR',
+        preview: 'x',
+        source: { kind: 'alert', id: 'A1:stale' },
+        confirmed: true,
+      }),
+    ).rejects.toThrow(/prepared again since this PR was proposed/);
+    expect(prs).toEqual([]);
+    expect(branches(origin)).toEqual(['main']);
   });
 
   it('refuses without repos or an investigation, and at Observe', async () => {

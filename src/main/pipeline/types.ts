@@ -17,7 +17,7 @@ export interface PipelineEngineDeps {
   orchestrator: Pick<Orchestrator, 'send' | 'abort' | 'rankAccounts'>;
   worktree: WorktreeAgent;
   commentReviewer: Pick<CommentReviewer, 'start'>;
-  prActions: Pick<PrActions, 'ownPr'>;
+  prActions: Pick<PrActions, 'ownPr' | 'headToMerge'>;
   proposals: Pick<Proposals, 'propose' | 'reject'>;
   jobs: Pick<Jobs, 'start' | 'cancel'>;
   notifier: Notifier;

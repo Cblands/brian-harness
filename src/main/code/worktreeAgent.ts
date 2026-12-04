@@ -135,19 +135,35 @@ export class WorktreeAgent {
     return { repoPath, worktree: dest, head };
   }
 
-  /** Plain push of HEAD to a new branch (never forced), audited under `taskKind`. */
-  async pushNewBranch(cwd: string, branch: string, ctx: ExecCtx, audit: { taskKind: string; action: Record<string, unknown> }): Promise<void> {
+  /** The commit a worktree is at. */
+  async headOf(cwd: string): Promise<string> {
+    return (await git(cwd, ['rev-parse', 'HEAD'], { path: await this.deps.shellPath() })).stdout.trim();
+  }
+
+  /**
+   * A push sends the commit its proposal named, and only while the worktree still holds it: whatever
+   * changed the worktree after the proposal was shown is not pushed under that approval.
+   */
+  private async pinned(cwd: string, sha: string): Promise<void> {
+    const head = await this.headOf(cwd);
+    if (head !== sha) throw new Error(`The worktree is at ${head.slice(0, 12)}, not at ${sha.slice(0, 12)}, the commit this push was proposed for`);
+  }
+
+  /** Plain push of commit `sha` to a new branch (never forced), audited under `taskKind`. */
+  async pushNewBranch(cwd: string, branch: string, sha: string, ctx: ExecCtx, audit: { taskKind: string; action: Record<string, unknown> }): Promise<void> {
     const path = await this.deps.shellPath();
+    const spec = `${sha}:refs/heads/${branch}`;
     const rec = {
       actor: ctx.actor,
       taskKind: audit.taskKind,
       integration: 'github',
-      action: { ...audit.action, push: `HEAD:refs/heads/${branch}` },
+      action: { ...audit.action, push: spec },
       proposalId: ctx.proposalId,
     };
-    ctx.job.log(`git push origin HEAD:refs/heads/${branch} (new branch, never forced)`);
+    ctx.job.log(`git push origin ${spec} (new branch, never forced)`);
     try {
-      await git(cwd, ['push', 'origin', `HEAD:refs/heads/${branch}`], { path });
+      await this.pinned(cwd, sha);
+      await git(cwd, ['push', 'origin', spec], { path });
     } catch (e) {
       this.deps.repos.audit.record({ ...rec, result: 'error', detail: e instanceof Error ? e.message : String(e) });
       throw e;
@@ -338,22 +354,24 @@ export class WorktreeAgent {
   }
 
   /**
-   * Plain push of the worktree's HEAD to the PR branch: never forced, so it fails safely if
-   * someone pushed meanwhile. Only `github.push` proposal executors call this; audit-logged.
+   * Plain push of commit `sha`, the worktree's HEAD, to the PR branch: never forced, so it fails
+   * safely if someone pushed meanwhile. Only `github.push` proposal executors call this; audit-logged.
    */
-  async push(cwd: string, branch: string, ctx: ExecCtx, action: Record<string, unknown>): Promise<void> {
+  async push(cwd: string, branch: string, sha: string, ctx: ExecCtx, action: Record<string, unknown>): Promise<void> {
     const { repos } = this.deps;
     const path = await this.deps.shellPath();
+    const spec = `${sha}:refs/heads/${branch}`;
     const audit = {
       actor: ctx.actor,
       taskKind: 'github.push',
       integration: 'github',
-      action: { ...action, push: `HEAD:refs/heads/${branch}` },
+      action: { ...action, sha, push: spec },
       proposalId: ctx.proposalId,
     };
-    ctx.job.log(`git push origin HEAD:refs/heads/${branch} (never forced)`);
+    ctx.job.log(`git push origin ${spec} (never forced)`);
     try {
-      await git(cwd, ['push', 'origin', `HEAD:refs/heads/${branch}`], { path });
+      await this.pinned(cwd, sha);
+      await git(cwd, ['push', 'origin', spec], { path });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       repos.audit.record({ ...audit, result: 'error', detail: msg });

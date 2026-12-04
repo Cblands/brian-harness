@@ -164,6 +164,11 @@ export interface ReviewThreadsDeps {
   onChecked?(pr: PrRow, results: { thread: string; path: string | null; verdict: string; note: string | null; reply: string | null }[]): void;
 }
 
+/** Why an approval proposed for one commit is not posted on a PR that has another. */
+function newCommits(pr: PrRow, approved: string, now: string | null): string {
+  return `${pr.repo}#${pr.number} has commits after ${approved.slice(0, 12)}, the one this approval is for${now ? ` (its head is now ${now.slice(0, 12)})` : ''}. Brian checks them first; approve again after that.`;
+}
+
 /**
  * Review follow-up: after a review Brian wrote is posted, each of its comments is a tracked
  * thread. Polls read the PR's threads and head; a check (at most one at a time per PR, after the
@@ -564,19 +569,36 @@ export class ReviewThreads {
     return { posted: n };
   }
 
-  /** A bare approval of the PR (the end of a follow-up), as me. */
-  async performApprove(prId: string, ctx: ExecCtx): Promise<{ url: string | null }> {
+  /**
+   * The commit an approval is for: the head Brian last checked the threads at. Refuses while the PR
+   * has commits past it, which Brian has not looked at yet.
+   */
+  private headToApprove(pr: PrRow): string {
+    const w = this.deps.repos.reviewWatches.get(pr.id);
+    const head = w?.checkedHead ?? w?.head ?? pr.headSha;
+    if (!head) throw new Error(`The head commit of ${pr.repo}#${pr.number} is not known yet. Refresh and try again.`);
+    if (w?.head && w.head !== head) throw new Error(newCommits(pr, head, w.head));
+    return head;
+  }
+
+  /**
+   * A bare approval of the PR (the end of a follow-up), as me, for commit `head`: the one the
+   * proposal showed. GitHub keeps an approval when more commits arrive, so the head is read from
+   * GitHub again here, and an approval for a PR that has moved on is not posted.
+   */
+  async performApprove(prId: string, head: string, ctx: ExecCtx): Promise<{ url: string | null }> {
     const { repos, gh } = this.deps;
     const pr = repos.prs.get(prId);
     if (!pr || pr.closedAt) throw new Error('The PR is no longer open');
     if (pr.isMine) throw new Error('GitHub does not allow approving your own PR');
-    const w = repos.reviewWatches.get(prId);
-    const { url } = await gh.createReview(pr.repo, pr.number, { ...(w?.head ? { commit_id: w.head } : {}), body: '', event: 'APPROVE', comments: [] });
+    const live = pr.nodeId ? (await gh.prThreads(pr.nodeId)).head : (repos.reviewWatches.get(prId)?.head ?? pr.headSha);
+    if (live !== head) throw new Error(newCommits(pr, head, live));
+    const { url } = await gh.createReview(pr.repo, pr.number, { commit_id: head, body: '', event: 'APPROVE', comments: [] });
     repos.audit.record({
       actor: ctx.actor,
       taskKind: 'github.pr_approve',
       integration: 'github',
-      action: { prId },
+      action: { prId, head },
       proposalId: ctx.proposalId,
       result: 'ok',
       detail: url,
@@ -617,11 +639,12 @@ export class ReviewThreads {
     this.notObserve('github.pr_approve');
     const pr = this.deps.repos.prs.get(prId);
     if (!pr) throw new Error('Unknown PR');
+    const head = this.headToApprove(pr);
     const r = await this.deps.proposals.propose({
       taskKind: 'github.pr_approve',
-      action: { prId },
+      action: { prId, head },
       title: `Approve ${pr.repo}#${pr.number}`,
-      preview: `Approve [${pr.repo}#${pr.number}](${pr.url}) as you, with no comment.`,
+      preview: `Approve [${pr.repo}#${pr.number}](${pr.url}) at commit \`${head.slice(0, 12)}\` as you, with no comment. If the pull request gets another commit first, the approval is not posted.`,
       source: { kind: 'pr', id: prId },
       confirmed: true,
     });

@@ -17,6 +17,9 @@ import { testOrchestrator } from './helpers/orchestrator';
 import { makeWrites } from './helpers/writes';
 import { Jobs, STOPPED } from '../src/main/jobs/jobs';
 
+/** The head commit of the test PR as Brian last saw it. */
+const PR_HEAD = 'b2'.repeat(20);
+
 const tmp = mkdtempSync(join(tmpdir(), 'brian-conflicts-'));
 afterAll(() => execFileSync('rm', ['-rf', tmp]));
 
@@ -81,8 +84,8 @@ class WriteGh extends GhClient {
   constructor() {
     super(async () => '');
   }
-  override async mergePr(url: string, method: string) {
-    this.merged.push(`${url} ${method}`);
+  override async mergePr(url: string, method: string, head: string) {
+    this.merged.push(`${url} ${method} at ${head}`);
   }
   override async closePr(url: string) {
     this.closed.push(url);
@@ -128,7 +131,7 @@ function setup(localRepos: Record<string, string> = {}) {
     authorLogin: 'me',
     reviewDecision: 'APPROVED' as const,
     headRef: 'feature',
-    headSha: 's1',
+    headSha: PR_HEAD,
     mergeable: 'CONFLICTING',
     mergeState: 'DIRTY',
     nodeId: 'PR_n',
@@ -201,6 +204,10 @@ describe('ConflictResolver', () => {
     expect(sh(origin, 'merge-base', '--is-ancestor', 'main', newHead)).toBe('');
     const audit = db.prepare("SELECT result FROM audit_log WHERE task_kind = 'github.push'").all() as { result: string }[];
     expect(audit.map((a) => a.result)).toEqual(['ok']);
+    // The proposal named the merge commit, and that commit is what was pushed.
+    const proposal = repos.proposals.list({}).find((p) => p.taskKind === 'github.push')!;
+    expect(proposal.action).toEqual({ conflictId: r.id, sha: newHead });
+    expect(proposal.previewMd).toContain(newHead.slice(0, 12));
   });
 
   it('refuses to push over a branch that moved on GitHub', async () => {
@@ -292,7 +299,9 @@ describe('PrActions', () => {
     repos.prs.upsert({ ...repos.prs.get('o/r#10')!, isMine: true, url: 'https://github.com/o/r/pull/10' }, Date.now());
     await actions.close('o/r#10');
     expect(repos.prs.listOpen().map((p) => p.id)).not.toContain('o/r#10');
-    expect(gh.merged).toEqual(['https://github.com/o/r/pull/9 SQUASH']);
+    // The merge is asked for at the commit the proposal showed; GitHub refuses it if the head has moved.
+    expect(gh.merged).toEqual([`https://github.com/o/r/pull/9 SQUASH at ${PR_HEAD}`]);
+    expect(repos.proposals.list({}).find((p) => p.taskKind === 'github.merge')).toMatchObject({ action: { prId: 'o/r#9', head: PR_HEAD } });
     expect(gh.closed).toEqual(['https://github.com/o/r/pull/10']);
     expect(polls).toBe(2);
     const audit = db.prepare('SELECT task_kind, result, proposal_id IS NOT NULL AS p FROM audit_log ORDER BY rowid').all();
