@@ -12,6 +12,9 @@ export function settingsHandlers(d: HandlerDeps) {
       cheapModelId: get('cheap_model_id'),
       cheapModelAccountId: get('cheap_model_account_id'),
       embeddingAccountId: get('embedding_account_id'),
+      usageSyncMinutes: Number(get('usage_sync_minutes') ?? 1440),
+      claudeUsageProbe: get('claude_usage_probe') !== '0',
+      limitSkipThreshold: Number(get('limit_skip_threshold') ?? 0.95),
       dataDir: d.ctx.userDataDir,
     };
   };
@@ -24,8 +27,12 @@ export function settingsHandlers(d: HandlerDeps) {
         cheapModelId: 'cheap_model_id',
         cheapModelAccountId: 'cheap_model_account_id',
         embeddingAccountId: 'embedding_account_id',
+        usageSyncMinutes: 'usage_sync_minutes',
+        limitSkipThreshold: 'limit_skip_threshold',
       };
       for (const [k, v] of Object.entries(r)) if (keys[k] && v !== undefined) repos.settings.set(keys[k], v === null ? '' : String(v));
+      if (r.claudeUsageProbe !== undefined) repos.settings.set('claude_usage_probe', r.claudeUsageProbe ? '1' : '0');
+      if (r.usageSyncMinutes !== undefined) d.usageSync.schedule(60_000);
       return general();
     },
     'settings:getTheme': () => (repos.settings.get('theme') as ThemePref | null) ?? 'system',

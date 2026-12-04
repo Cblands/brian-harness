@@ -28,9 +28,11 @@ function toWindow(r: Row): RateLimitWindow {
   return {
     accountId: String(r.account_id),
     kind: String(r.kind),
+    label: str(r.label),
     resetsAt: num(r.resets_at),
     remaining: num(r.remaining),
     status: str(r.status),
+    source: (str(r.source) as RateLimitWindow['source']) ?? null,
     updatedAt: Number(r.updated_at),
   };
 }
@@ -99,20 +101,51 @@ export function createAccountsRepo(db: DB) {
      * From a live stream event. Stream events carry a status and reset time but usually no
      * utilization, so a known `remaining` is kept while the window (reset time) is the same.
      */
-    upsertFromStream(w: Pick<RateLimitWindow, 'accountId' | 'kind' | 'resetsAt' | 'remaining' | 'status'>): void {
+    upsertFromStream(w: Pick<RateLimitWindow, 'accountId' | 'kind' | 'resetsAt' | 'remaining' | 'status'> & { label?: string | null }): void {
       db.prepare(
-        `INSERT INTO rate_limit_windows (account_id, kind, resets_at, remaining, status, updated_at)
-         VALUES (@accountId, @kind, @resetsAt, @remaining, @status, @now)
+        `INSERT INTO rate_limit_windows (account_id, kind, label, resets_at, remaining, status, source, updated_at)
+         VALUES (@accountId, @kind, @label, @resetsAt, @remaining, @status, 'stream', @now)
          ON CONFLICT (account_id, kind) DO UPDATE SET
            remaining = CASE WHEN excluded.remaining IS NULL AND rate_limit_windows.resets_at IS excluded.resets_at
                             THEN rate_limit_windows.remaining ELSE excluded.remaining END,
-           resets_at = excluded.resets_at, status = excluded.status, updated_at = excluded.updated_at`,
-      ).run({ ...w, now: Date.now() });
+           label = COALESCE(excluded.label, rate_limit_windows.label),
+           resets_at = excluded.resets_at, status = excluded.status, source = 'stream', updated_at = excluded.updated_at`,
+      ).run({ ...w, label: w.label ?? null, now: Date.now() });
+    },
+    /** Replaces an account's synced windows with a fresh snapshot (windows that vanished are dropped). */
+    replaceSynced(accountId: string, windows: Omit<RateLimitWindow, 'accountId' | 'source' | 'updatedAt'>[], observedAt: number): void {
+      const ins = db.prepare(
+        `INSERT INTO rate_limit_windows (account_id, kind, label, resets_at, remaining, status, source, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'sync', ?)
+         ON CONFLICT (account_id, kind) DO UPDATE SET label = excluded.label, resets_at = excluded.resets_at,
+           remaining = excluded.remaining, status = excluded.status, source = 'sync', updated_at = excluded.updated_at`,
+      );
+      db.transaction(() => {
+        db.prepare("DELETE FROM rate_limit_windows WHERE account_id = ? AND source = 'sync'").run(accountId);
+        for (const w of windows) ins.run(accountId, w.kind, w.label, w.resetsAt, w.remaining, w.status, observedAt);
+      })();
     },
     forAccount(accountId: string): RateLimitWindow[] {
       return (db.prepare('SELECT * FROM rate_limit_windows WHERE account_id = ? ORDER BY kind').all(accountId) as Row[]).map(toWindow);
     },
   };
 
-  return { accounts, secrets, rateLimits };
+  const adminSecrets = {
+    get(accountId: string): Buffer | null {
+      const r = db.prepare('SELECT ciphertext FROM admin_secrets WHERE account_id = ?').get(accountId) as { ciphertext: Buffer } | undefined;
+      return r?.ciphertext ?? null;
+    },
+    set(accountId: string, ciphertext: Buffer): void {
+      db.prepare(
+        'INSERT INTO admin_secrets (account_id, ciphertext) VALUES (?, ?) ON CONFLICT (account_id) DO UPDATE SET ciphertext = excluded.ciphertext',
+      ).run(accountId, ciphertext);
+    },
+    delete(accountId: string): void {
+      db.prepare('DELETE FROM admin_secrets WHERE account_id = ?').run(accountId);
+    },
+    has(accountId: string): boolean {
+      return !!db.prepare('SELECT 1 FROM admin_secrets WHERE account_id = ?').get(accountId);
+    },
+  };
+  return { accounts, secrets, rateLimits, adminSecrets };
 }

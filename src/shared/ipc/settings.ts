@@ -10,6 +10,9 @@ export const settingsRequests = {
       cheapModelId: modelId.nullable(),
       cheapModelAccountId: id.nullable(),
       embeddingAccountId: id.nullable(),
+      usageSyncMinutes: z.number().int().min(0).max(10_080),
+      claudeUsageProbe: z.boolean(),
+      limitSkipThreshold: z.number().min(0.5).max(1),
     })
     .partial(),
   'settings:getTheme': z.void(),

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AccountView, Conversation, Message, ModelInfo, ProviderInfo, TurnAttempt } from '@shared/types';
+import { worstWindow } from '@shared/limits';
 import { api, formatRelative, formatTime } from '../api';
 import { Markdown } from '../components/Markdown';
 import { useShallow } from 'zustand/react/shallow';
@@ -181,6 +182,7 @@ function Thread({ conversation, highlightId }: { conversation: Conversation; hig
           <AccountPicker
             accounts={accounts}
             providers={providers}
+            modelId={choice?.modelId ?? null}
             value={accountId}
             onChange={(id) => {
               setAccountId(id);
@@ -205,8 +207,10 @@ function Thread({ conversation, highlightId }: { conversation: Conversation; hig
   );
 }
 
-function accountSuffix(a: AccountView): string {
+function accountSuffix(a: AccountView, modelId: string | null): string {
   const flags: string[] = [];
+  const { used, window } = worstWindow(a.windows, modelId, Date.now());
+  if (used !== null && window && used >= 0.8) flags.push(`${window.label ?? window.kind} ${Math.round(used * 100)}%`);
   if (!a.enabled) flags.push('disabled');
   if (a.cooldownUntil && a.cooldownUntil > Date.now()) flags.push(`cooldown ${formatRelative(a.cooldownUntil)}`);
   if (a.login.status === 'logged_out') flags.push('logged out');
@@ -217,11 +221,13 @@ function accountSuffix(a: AccountView): string {
 export function AccountPicker({
   accounts,
   providers,
+  modelId,
   value,
   onChange,
 }: {
   accounts: AccountView[];
   providers: ProviderInfo[];
+  modelId: string | null;
   value: string | null;
   onChange(id: string | null): void;
 }) {
@@ -233,7 +239,7 @@ export function AccountPicker({
         <optgroup key={provider.id} label={provider.label}>
           {list.map((a) => (
             <option key={a.id} value={a.id}>
-              {a.label} ({a.kind === 'cli' ? 'subscription' : 'API'}){accountSuffix(a)}
+              {a.label} ({a.kind === 'cli' ? 'subscription' : 'API'}){accountSuffix(a, modelId)}
             </option>
           ))}
         </optgroup>

@@ -10,6 +10,7 @@ import type { Inbox } from '../../inbox/inbox';
 import type { Tracker } from '../../metrics/metrics';
 import type { AccountsService } from '../../providers/accounts';
 import type { KeychainSecrets } from '../../providers/secrets';
+import type { AdminKeys, UsageSync } from '../../usage/usageSync';
 
 export interface HandlerDeps {
   repos: Repos;
@@ -25,6 +26,8 @@ export interface HandlerDeps {
   changed(what: 'accounts' | 'conversations' | 'usage' | 'providers' | 'models'): void;
   db: DB;
   tracker: Tracker;
+  usageSync: UsageSync;
+  adminKeys: AdminKeys;
   openPath(path: string): Promise<void>;
   /** File dialogs; resolve null when cancelled. */
   pickSavePath(defaultName: string): Promise<string | null>;

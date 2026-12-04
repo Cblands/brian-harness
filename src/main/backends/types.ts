@@ -1,5 +1,6 @@
 import type { Account, AccountKind, BackendId, LoginState, ModelInfo, Provider, StreamEvent } from '@shared/types';
 import type { ProcessRegistry } from '../platform/procs';
+import type { ParsedWindow } from '../usage/planUsage';
 
 /** One prior turn, reduced to text. Every backend can replay this regardless of who served it. */
 export interface TranscriptTurn {
@@ -31,7 +32,12 @@ export interface ChatBackend {
   listModels(account: Account, secret: string | null): Promise<ModelInfo[]>;
   /** Must end with exactly one `done` or `error` event and never throw. */
   stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<StreamEvent>;
+  /** Subscription limits for this account, if the backend can report them. Never throws. */
+  /** `probe`: allowed to spend a tiny model turn when the free path has no numbers. */
+  planUsage?(account: Account, opts?: { probe?: boolean }): Promise<PlanUsageResult>;
 }
+
+export type PlanUsageResult = { status: 'ok'; windows: ParsedWindow[]; observedAt: number } | { status: 'no_data' | 'error'; detail: string };
 
 export interface BackendContext {
   userDataDir: string;

@@ -4,6 +4,7 @@ import type { Repos } from '../db/repos/index';
 import type { BackendRegistry } from '../backends/registry';
 import { cliConfigDir, type BackendContext } from '../backends/types';
 import type { KeychainSecrets } from './secrets';
+import type { AdminKeys } from '../usage/usageSync';
 import { periodStart } from '../usage/usage';
 
 /** Account views, login-state cache, and the Terminal login launcher. */
@@ -15,6 +16,7 @@ export class AccountsService {
     private readonly repos: Repos,
     private readonly registry: BackendRegistry,
     private readonly secrets: KeychainSecrets,
+    private readonly adminKeys: AdminKeys,
     private readonly ctx: BackendContext,
     private readonly onChanged: () => void,
   ) {}
@@ -23,7 +25,9 @@ export class AccountsService {
     return {
       ...a,
       hasSecret: this.secrets.has(a.id),
+      hasAdminKey: this.adminKeys.has(a.id),
       windows: this.repos.rateLimits.forAccount(a.id),
+      usageSync: this.repos.usageSync.get(a.id),
       login: this.login.get(a.id) ?? { status: 'unknown' },
       periodSpendUsd: this.repos.usage.spendSince(a.id, periodStart(a.budgetPeriod, Date.now())),
     };

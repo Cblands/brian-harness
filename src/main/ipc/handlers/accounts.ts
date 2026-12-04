@@ -47,6 +47,16 @@ export function accountsHandlers(d: HandlerDeps, h: Helpers) {
       d.changed('accounts');
       return accountView(r.id);
     },
+    'accounts:setAdminKey': async (r) => {
+      const a = repos.accounts.get(r.id);
+      if (!a) throw new Error('Unknown account');
+      if (a.kind !== 'api' || !a.providerBuiltin) throw new Error('Admin keys apply to Anthropic or OpenAI API-key accounts');
+      d.adminKeys.set(r.id, r.adminKey);
+      await d.usageSync.syncAccount(r.id);
+      d.changed('accounts');
+      d.changed('usage');
+      return accountView(r.id);
+    },
     'accounts:delete': (r) => {
       repos.accounts.delete(r.id);
       d.secrets.forget(r.id);

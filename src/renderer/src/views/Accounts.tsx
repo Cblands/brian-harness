@@ -3,6 +3,7 @@ import type { AccountKind, AccountView, BudgetPeriod, ProviderInfo } from '@shar
 import { api, formatRelative, formatUsd } from '../api';
 import { EditableText } from '../components/EditableText';
 import { LimitBars } from '../components/LimitBars';
+import { SyncButton } from './Usage';
 import { useData } from '../stores/data';
 
 /** Settings › Accounts. Grouped by provider; failover never leaves a provider. */
@@ -26,6 +27,7 @@ export function AccountsPanel({ focusId }: { focusId?: string }) {
         budget, disabled or without credentials are skipped. Failover never changes provider.
       </p>
       <div className="row wrap small" style={{ marginBottom: 12 }}>
+        <SyncButton />
         {backends.map((b) => (
           <span key={b.id} className={`chip ${b.available ? 'ok' : 'danger'}`} title={b.detail}>
             {b.id}: {b.available ? 'ready' : b.detail}
@@ -107,7 +109,7 @@ function AccountCard({ account: a, provider, focused, onMove }: { account: Accou
           Config dir: <code>{a.config.configDir ?? `${a.family === 'anthropic' ? '~/.claude' : '~/.codex'} (CLI default)`}</code>
         </div>
       )}
-      {a.kind === 'cli' && (
+      {(a.kind === 'cli' || a.usageSync?.orgSpendUsd != null || a.hasAdminKey) && (
         <div style={{ marginTop: 8 }}>
           <LimitBars account={a} />
         </div>
@@ -155,6 +157,7 @@ function AccountCard({ account: a, provider, focused, onMove }: { account: Accou
             Refresh models
           </button>
         )}
+        {a.kind === 'api' && provider.builtin && !a.config.baseUrl && !provider.baseUrl && <AdminKeyField account={a} />}
         <span className="spacer" />
         <label className="row small">
           <input type="checkbox" checked={a.enabled} onChange={(e) => run(api.invoke('accounts:update', { id: a.id, patch: { enabled: e.target.checked } }))} />
@@ -291,5 +294,45 @@ function AddAccount() {
         {kind === 'cli' && dirMode === 'isolated' && <span className="muted small">Then click “Log in (Terminal)” on the new account.</span>}
       </div>
     </div>
+  );
+}
+
+/** Optional org admin key: lets Brian read provider-reported spend for this key's organization. */
+function AdminKeyField({ account: a }: { account: AccountView }) {
+  const { showError, loadAccounts } = useData();
+  const [open, setOpen] = useState(false);
+  const [key, setKey] = useState('');
+  const hint = a.family === 'anthropic' ? 'sk-ant-admin…' : 'sk-admin…';
+  if (!open) {
+    return (
+      <button className="link small" onClick={() => setOpen(true)} title="Shows organization spend from the provider (all keys)">
+        {a.hasAdminKey ? 'Admin key set · change' : '+ Admin key for org spend'}
+      </button>
+    );
+  }
+  const save = (value: string | null) =>
+    api
+      .invoke('accounts:setAdminKey', { id: a.id, adminKey: value })
+      .then(() => {
+        setKey('');
+        setOpen(false);
+        return loadAccounts();
+      })
+      .catch(showError);
+  return (
+    <span className="row small">
+      <input type="password" placeholder={`Admin key (${hint})`} value={key} onChange={(e) => setKey(e.target.value)} />
+      <button disabled={!key.trim()} onClick={() => void save(key.trim())}>
+        Save
+      </button>
+      {a.hasAdminKey && (
+        <button className="danger" onClick={() => void save(null)}>
+          Remove
+        </button>
+      )}
+      <button className="link" onClick={() => setOpen(false)}>
+        Cancel
+      </button>
+    </span>
   );
 }

@@ -1,12 +1,15 @@
 import { execFile } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, open, readdir, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { z } from 'zod';
 import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
 import { serializeForCli } from '../chat/transcript';
 import { cliBaseEnv, which } from '../platform/shellEnv';
+import { parseCodexRateLimits } from '../usage/planUsage';
 import { runNdjson } from './cliRunner';
 import { cliExitEvent, errorEventFromText } from './errors';
-import { cliConfigDir, type BackendContext, type ChatBackend, type TurnRequest } from './types';
+import { cliConfigDir, type BackendContext, type ChatBackend, type PlanUsageResult, type TurnRequest } from './types';
 
 const ThreadStarted = z.object({ type: z.literal('thread.started'), thread_id: z.string() });
 const Item = z.object({
@@ -135,6 +138,26 @@ export class CodexCliBackend implements ChatBackend {
     return this.ctx.knownModels('openai');
   }
 
+  /**
+   * Codex records the plan's rate limits in its own session log after every turn. The
+   * newest entry is read from this account's CODEX_HOME: free, but only as fresh as the
+   * account's last turn (by Brian or by the user's own codex use).
+   */
+  async planUsage(account: Account): Promise<PlanUsageResult> {
+    const home = cliConfigDir(account, this.ctx) ?? join(homedir(), '.codex');
+    const files = await newestSessionFiles(join(home, 'sessions'), 8);
+    const now = Date.now();
+    for (const file of files) {
+      const lines = (await readTail(file, 512 * 1024)).split('\n');
+      for (let i = lines.length - 1; i >= 0; i--) {
+        if (!lines[i]!.includes('"rate_limits"')) continue;
+        const parsed = parseCodexRateLimits(lines[i]!, now);
+        if (parsed && parsed.windows.length) return { status: 'ok', windows: parsed.windows, observedAt: parsed.observedAt ?? now };
+      }
+    }
+    return { status: 'no_data', detail: 'No Codex turns recorded for this account yet; limits appear after its first turn' };
+  }
+
   async *stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<StreamEvent> {
     const bin = await this.binary();
     if (!bin) {
@@ -154,5 +177,47 @@ export class CodexCliBackend implements ChatBackend {
       onLine: (obj) => parser.parse(obj),
       onExit: (code, stderr) => cliExitEvent('codex', code, stderr, stderr.slice(-1000)),
     });
+  }
+}
+
+/** Newest session logs under sessions/YYYY/MM/DD, by modification time. */
+async function newestSessionFiles(root: string, max: number): Promise<string[]> {
+  const desc = async (dir: string) => {
+    try {
+      return (await readdir(dir)).sort().reverse();
+    } catch {
+      return [];
+    }
+  };
+  const found: { path: string; mtime: number }[] = [];
+  outer: for (const y of await desc(root)) {
+    for (const m of await desc(join(root, y))) {
+      for (const d of await desc(join(root, y, m))) {
+        for (const f of await desc(join(root, y, m, d))) {
+          if (!f.endsWith('.jsonl')) continue;
+          const p = join(root, y, m, d, f);
+          try {
+            found.push({ path: p, mtime: (await stat(p)).mtimeMs });
+          } catch {
+            /* vanished */
+          }
+        }
+        if (found.length >= max) break outer;
+      }
+    }
+  }
+  return found.sort((a, b) => b.mtime - a.mtime).map((f) => f.path);
+}
+
+async function readTail(path: string, bytes: number): Promise<string> {
+  const fh = await open(path, 'r');
+  try {
+    const { size } = await fh.stat();
+    const start = Math.max(0, size - bytes);
+    const buf = Buffer.alloc(size - start);
+    await fh.read(buf, 0, buf.length, start);
+    return buf.toString('utf8');
+  } finally {
+    await fh.close();
   }
 }

@@ -46,7 +46,9 @@ export type LoginState =
 
 export interface AccountView extends Account {
   hasSecret: boolean;
+  hasAdminKey: boolean;
   windows: RateLimitWindow[];
+  usageSync: UsageSyncInfo | null;
   login: LoginState;
   /** Spend in the current budget period (USD). */
   periodSpendUsd: number;
@@ -56,9 +58,24 @@ export interface RateLimitWindow {
   accountId: string;
   /** five_hour | seven_day | seven_day_<model> | window_<n>m */
   kind: string;
+  /** Human name, e.g. "Week (Fable)". Null for windows seen only in stream events. */
+  label: string | null;
   resetsAt: number | null;
   /** Fraction of the window left, 0..1. Null when only a status is known. */
   remaining: number | null;
   status: string | null;
+  source: 'stream' | 'sync' | null;
   updatedAt: number;
+}
+
+export interface UsageSyncInfo {
+  accountId: string;
+  syncedAt: number;
+  status: 'ok' | 'error' | 'unsupported' | 'no_data';
+  detail: string | null;
+  /** When the provider data was observed (Codex: the account's last turn). */
+  asOf: number | null;
+  /** Provider-reported organization spend (all keys) since orgSpendSince; needs an admin key. */
+  orgSpendUsd: number | null;
+  orgSpendSince: number | null;
 }

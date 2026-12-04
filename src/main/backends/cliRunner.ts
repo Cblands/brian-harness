@@ -91,3 +91,34 @@ export async function* runNdjson(run: NdjsonRun): AsyncGenerator<StreamEvent> {
     await run.procs.kill(child);
   }
 }
+
+/** Runs a CLI to completion and returns its output (tracked, so quit/abort kill it). */
+export function runCapture(
+  procs: ProcessRegistry,
+  command: string,
+  args: string[],
+  opts: { env: NodeJS.ProcessEnv; cwd: string; stdin?: string; timeoutMs: number },
+): Promise<{ code: number | null; stdout: string; stderr: string; timedOut: boolean }> {
+  return new Promise((resolve) => {
+    const child = procs.spawn(command, args, { cwd: opts.cwd, env: opts.env });
+    let stdout = '';
+    let stderr = '';
+    let timedOut = false;
+    child.stdout.setEncoding('utf8').on('data', (c: string) => (stdout += c));
+    child.stderr.setEncoding('utf8').on('data', (c: string) => (stderr = (stderr + c).slice(-4000)));
+    const timer = setTimeout(() => {
+      timedOut = true;
+      void procs.kill(child);
+    }, opts.timeoutMs);
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      resolve({ code: null, stdout, stderr: err.message, timedOut });
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code, stdout, stderr, timedOut });
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(opts.stdin ?? '');
+  });
+}

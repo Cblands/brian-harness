@@ -3,12 +3,13 @@ import { ulid } from 'ulid';
 import m001 from './migrations/001_core.sql?raw';
 import m002 from './migrations/002_providers.sql?raw';
 import m003 from './migrations/003_app_events.sql?raw';
+import m004 from './migrations/004_usage_sync.sql?raw';
 import { DEFAULT_PERSONAS, DEFAULT_SETTINGS, SEED_MODELS } from './seed';
 
 export type DB = Database.Database;
 
 /** Ordered migrations; index + 1 is the PRAGMA user_version after applying. Append only. */
-export const MIGRATIONS: string[] = [m001, m002, m003];
+export const MIGRATIONS: string[] = [m001, m002, m003, m004];
 
 export function openDatabase(path: string): DB {
   const db = new Database(path);

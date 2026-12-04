@@ -110,4 +110,6 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   embedding_account_id: '',
   budget_notify_threshold: '0.8',
   theme: 'system',
+  usage_sync_minutes: '1440',
+  limit_skip_threshold: '0.95',
 };

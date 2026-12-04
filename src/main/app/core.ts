@@ -11,6 +11,7 @@ import type { ProcessRegistry } from '../platform/procs';
 import { PushBus } from '../platform/push';
 import { resolveShellPath } from '../platform/shellEnv';
 import { KeychainSecrets } from '../providers/secrets';
+import { AdminKeys } from '../usage/usageSync';
 import type { Changed, Core } from './context';
 
 /** The data folder, the database and its repos, the theme, the push bus, metrics, backends, secrets. */
@@ -39,8 +40,9 @@ export function wireCore(d: { procs: ProcessRegistry }): Core {
   void resolveShellPath();
   const registry = new BackendRegistry(ctx);
   const secrets = new KeychainSecrets(repos);
+  const adminKeys = new AdminKeys(repos);
 
   const changed: Changed = (what) => push.send(`${what}:changed`, undefined);
 
-  return { userDataDir, db, repos, push, tracker, ctx, registry, secrets, procs, changed };
+  return { userDataDir, db, repos, push, tracker, ctx, registry, secrets, adminKeys, procs, changed };
 }

@@ -5,9 +5,10 @@ import { z } from 'zod';
 import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
 import { serializeForCli } from '../chat/transcript';
 import { cliBaseEnv, which } from '../platform/shellEnv';
-import { runNdjson } from './cliRunner';
+import { windowsFromUnified } from '../usage/planUsage';
+import { runCapture, runNdjson } from './cliRunner';
 import { cliExitEvent, errorEventFromText } from './errors';
-import { cliConfigDir, type BackendContext, type ChatBackend, type TurnRequest } from './types';
+import { cliConfigDir, type BackendContext, type ChatBackend, type PlanUsageResult, type TurnRequest } from './types';
 
 // zod per line (plan risk: CLI stream schema drift). Unknown or malformed lines are skipped.
 const Init = z.object({ type: z.literal('system'), subtype: z.literal('init'), session_id: z.string(), model: z.string().optional() });
@@ -28,6 +29,8 @@ const RateLimit = z.object({
     resetsAt: z.number().nullable().optional(),
     rateLimitType: z.string().optional(),
     utilization: z.number().nullable().optional(),
+    /** Every window with its utilization (Claude Code 2.1.2xx+). */
+    unifiedWindows: z.record(z.string(), z.unknown()).optional(),
   }),
 });
 const Assistant = z.object({
@@ -78,7 +81,17 @@ export class ClaudeStreamParser {
       const resetsAt = info.resetsAt ? info.resetsAt * 1000 : null;
       const kind = info.rateLimitType ?? 'unknown';
       const remaining = typeof info.utilization === 'number' ? Math.max(0, 1 - info.utilization) : null;
-      const events: StreamEvent[] = [{ type: 'rate_limit_window', kind, resetsAt, status: info.status, remaining }];
+      const unified = windowsFromUnified(info.unifiedWindows, info.status === 'rejected' ? kind : null);
+      const events: StreamEvent[] = unified.length
+        ? unified.map((w) => ({
+            type: 'rate_limit_window' as const,
+            kind: w.kind,
+            label: w.label,
+            resetsAt: w.resetsAt,
+            status: w.kind === kind ? info.status : w.status,
+            remaining: w.remaining,
+          }))
+        : [{ type: 'rate_limit_window', kind, resetsAt, status: info.status, remaining }];
       if (info.status === 'rejected') {
         events.push({ type: 'rate_limited', resetsAt, message: `Subscription ${kind} limit reached` });
       }
@@ -204,6 +217,62 @@ export class ClaudeCliBackend implements ChatBackend {
 
   async listModels(): Promise<ModelInfo[]> {
     return this.ctx.knownModels('anthropic');
+  }
+
+  /**
+   * Claude Code (2.1.284+) prints a usage breakdown in /usage, not the limits: the limits only come
+   * with a model reply (rate_limit_event.unifiedWindows). Ask for the smallest one there is.
+   */
+  async planUsage(account: Account, opts: { probe?: boolean } = {}): Promise<PlanUsageResult> {
+    const bin = await this.binary();
+    if (!bin) return { status: 'error', detail: 'claude not on PATH' };
+    if (opts.probe) return this.probeLimits(account, bin);
+    // No probe: still say when the account is logged out (a local check, no model call).
+    if ((await this.loginState(account)).status === 'logged_out') return { status: 'error', detail: 'Not logged in' };
+    return {
+      status: 'no_data',
+      detail: "This Claude Code doesn't print limits in /usage; they come from Brian's own Claude Code turns (the idle-account check is off)",
+    };
+  }
+
+  /** One tiny Haiku turn (no tools, a one-line system prompt) to read the account's limit windows. */
+  private async probeLimits(account: Account, bin: string): Promise<PlanUsageResult> {
+    const res = await runCapture(
+      this.ctx.procs,
+      bin,
+      [
+        '-p',
+        '--output-format',
+        'stream-json',
+        '--verbose',
+        '--model',
+        'claude-haiku-4-5',
+        '--system-prompt',
+        'Reply with OK.',
+        '--tools',
+        '',
+        '--strict-mcp-config',
+        '--setting-sources',
+        'project',
+        '--no-session-persistence',
+        '--max-turns',
+        '1',
+      ],
+      { env: await this.env(account), cwd: this.ctx.cliWorkDir, stdin: 'OK', timeoutMs: 60_000 },
+    );
+    if (res.timedOut) return { status: 'error', detail: 'The limit check timed out' };
+    for (const line of res.stdout.split('\n').reverse()) {
+      if (!line.includes('"rate_limit_event"')) continue;
+      try {
+        const info = (JSON.parse(line) as { rate_limit_info?: { unifiedWindows?: unknown; status?: string; rateLimitType?: string } }).rate_limit_info;
+        const windows = windowsFromUnified(info?.unifiedWindows, info?.status === 'rejected' ? (info.rateLimitType ?? null) : null);
+        if (windows.length) return { status: 'ok', windows, observedAt: Date.now() };
+      } catch {
+        /* keep looking */
+      }
+    }
+    if (/not logged in|\/login|invalid api key|authenticat/i.test(`${res.stdout}${res.stderr}`)) return { status: 'error', detail: 'Not logged in' };
+    return { status: 'error', detail: `Claude Code's reply carried no limits (exit ${res.code})` };
   }
 
   async *stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<StreamEvent> {

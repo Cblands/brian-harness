@@ -33,8 +33,8 @@ app.whenReady().then(() => {
   // The tray is made last (below): the window helpers and the inbox reach it when they are called.
   const windows = mainWindowController({ paths, rendererUrl, push: core.push, hidePopover: () => tray.hidePopover(), isQuitting: () => quitting });
   const { inbox, notifier } = wireInbox({ core, openMain: windows.openMain, setTrayCount: (count) => tray.setCount(count) });
-  const { accounts } = wireAccounts({ core });
-  const orchestrator = wireOrchestrator({ core, notifier });
+  const { accounts, usageSync } = wireAccounts({ core });
+  const orchestrator = wireOrchestrator({ core, notifier, usageSync });
 
   // ---- Tray, IPC, window ----
   const tray = new HarnessTray({
@@ -49,11 +49,13 @@ app.whenReady().then(() => {
     hidePopover: () => tray.hidePopover(),
     inbox,
     accounts,
+    usageSync,
     orchestrator,
   });
 
   windows.create();
   inbox.changed(true);
+  usageSync.schedule();
 
   installTestHooks({ core, tray, paths });
 
@@ -63,6 +65,7 @@ app.whenReady().then(() => {
   wireShutdown({
     core,
     setQuitting: () => (quitting = true),
+    usageSync,
     orchestrator,
   });
 });

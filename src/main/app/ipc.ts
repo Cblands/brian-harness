@@ -4,6 +4,7 @@ import type { Inbox } from '../inbox/inbox';
 import { createHandlers } from '../ipc/handlers';
 import { registerIpc } from '../ipc/register';
 import type { AccountsService } from '../providers/accounts';
+import type { UsageSync } from '../usage/usageSync';
 import type { Core } from './context';
 import type { MainWindowController } from './window';
 
@@ -15,14 +16,15 @@ export interface IpcDeps {
   hidePopover(): void;
   inbox: Inbox;
   accounts: AccountsService;
+  usageSync: UsageSync;
   orchestrator: Orchestrator;
 }
 
 /** Assembles the handler deps (adding the dialogs, the theme switch and a few adapters) and registers every channel. */
 export function wireIpc(d: IpcDeps): void {
-  const { db, repos, registry, secrets, ctx, tracker, push, changed } = d.core;
+  const { db, repos, registry, secrets, ctx, tracker, adminKeys, push, changed } = d.core;
   const { openMain } = d.windows;
-  const { inbox, accounts, orchestrator } = d;
+  const { inbox, accounts, usageSync, orchestrator } = d;
 
   registerIpc(
     createHandlers({
@@ -37,6 +39,8 @@ export function wireIpc(d: IpcDeps): void {
       hidePopover: () => d.hidePopover(),
       db,
       tracker,
+      usageSync,
+      adminKeys,
       openPath: async (path) => {
         const err = await shell.openPath(path);
         if (err) throw new Error(err);

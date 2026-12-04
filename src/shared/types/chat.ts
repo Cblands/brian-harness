@@ -64,7 +64,7 @@ export type StreamEvent =
   | { type: 'thinking_delta'; text: string }
   | { type: 'usage'; usage: UsageReport }
   | { type: 'session'; sessionId: string }
-  | { type: 'rate_limit_window'; kind: string; resetsAt: number | null; status: string | null; remaining?: number | null }
+  | { type: 'rate_limit_window'; kind: string; resetsAt: number | null; status: string | null; remaining?: number | null; label?: string | null }
   | { type: 'rate_limited'; resetsAt: number | null; message: string }
   | { type: 'done'; stopReason?: string; servedModel?: string; raw?: unknown }
   | { type: 'error'; kind: ErrorKind; message: string };

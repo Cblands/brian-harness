@@ -7,6 +7,12 @@ export function usageHandlers(d: HandlerDeps) {
   const { repos } = d;
 
   return {
+    'usage:sync': async (r) => {
+      const out = r?.accountId ? [await d.usageSync.syncAccount(r.accountId)] : await d.usageSync.syncAll();
+      d.changed('accounts');
+      d.changed('usage');
+      return out;
+    },
     'usage:summary': (r) => {
       const now = Date.now();
       const since = periodStart(r.period, now);

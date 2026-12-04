@@ -1,7 +1,19 @@
 import { ulid } from 'ulid';
-import type { UsageEventRow } from '@shared/types';
+import type { UsageEventRow, UsageSyncInfo } from '@shared/types';
 import type { DB } from '../db';
-import { str, type Row } from './row';
+import { num, str, type Row } from './row';
+
+function toUsageSync(r: Row): UsageSyncInfo {
+  return {
+    accountId: String(r.account_id),
+    syncedAt: Number(r.synced_at),
+    status: r.status as UsageSyncInfo['status'],
+    detail: str(r.detail),
+    asOf: num(r.as_of),
+    orgSpendUsd: num(r.org_spend_usd),
+    orgSpendSince: num(r.org_spend_since),
+  };
+}
 
 function toUsageRow(r: Row): UsageEventRow {
   return {
@@ -85,5 +97,19 @@ export function createUsageRepo(db: DB) {
     },
   };
 
-  return { usage };
+  const usageSync = {
+    upsert(i: UsageSyncInfo): void {
+      db.prepare(
+        `INSERT INTO usage_sync (account_id, synced_at, status, detail, as_of, org_spend_usd, org_spend_since)
+         VALUES (@accountId, @syncedAt, @status, @detail, @asOf, @orgSpendUsd, @orgSpendSince)
+         ON CONFLICT (account_id) DO UPDATE SET synced_at = excluded.synced_at, status = excluded.status, detail = excluded.detail,
+           as_of = excluded.as_of, org_spend_usd = excluded.org_spend_usd, org_spend_since = excluded.org_spend_since`,
+      ).run(i);
+    },
+    get(accountId: string): UsageSyncInfo | null {
+      const r = db.prepare('SELECT * FROM usage_sync WHERE account_id = ?').get(accountId) as Row | undefined;
+      return r ? toUsageSync(r) : null;
+    },
+  };
+  return { usage, usageSync };
 }

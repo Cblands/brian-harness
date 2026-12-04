@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { BudgetPeriod, UsageAccountSummary } from '@shared/types';
-import { formatRelative, formatTime, formatTokens, formatUsd } from '../api';
+import { api, formatRelative, formatTime, formatTokens, formatUsd } from '../api';
 import { useIpcQuery } from '../hooks/useIpcQuery';
 import { LimitBars } from '../components/LimitBars';
 import { useData } from '../stores/data';
@@ -23,6 +23,7 @@ export function UsageView({ focusId }: { focusId?: string }) {
       <div className="row">
         <h1 style={{ margin: 0 }}>Usage</h1>
         <span className="spacer" />
+        <SyncButton />
         <div className="tabs">
           {(['day', 'week', 'month'] as const).map((p) => (
             <button key={p} className={p === period ? 'active' : ''} onClick={() => setPeriod(p)}>
@@ -130,6 +131,34 @@ export function UsageView({ focusId }: { focusId?: string }) {
         </button>
       </p>
     </div>
+  );
+}
+
+/** Pulls live plan limits (and admin-key spend) for every account now. */
+export function SyncButton() {
+  const { showError, notify, accounts } = useData();
+  const [busy, setBusy] = useState(false);
+  const last = Math.max(0, ...accounts.map((a) => a.usageSync?.syncedAt ?? 0));
+  return (
+    <span className="row small">
+      {last > 0 && <span className="muted">synced {formatRelative(last)}</span>}
+      <button
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          api
+            .invoke('usage:sync')
+            .then((r) => {
+              const failed = r.filter((x) => x.status === 'error').length;
+              notify(failed ? `Synced ${r.length - failed} of ${r.length} accounts; ${failed} failed (see Limits)` : `Synced ${r.length} accounts`);
+            })
+            .catch(showError)
+            .finally(() => setBusy(false));
+        }}
+      >
+        {busy ? 'Syncing…' : 'Sync usage'}
+      </button>
+    </span>
   );
 }
 

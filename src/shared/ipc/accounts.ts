@@ -24,6 +24,8 @@ export const accountsRequests = {
     }),
   }),
   'accounts:setSecret': z.object({ id, apiKey: z.string().min(1) }),
+  /** null removes it. */
+  'accounts:setAdminKey': z.object({ id, adminKey: z.string().min(1).nullable() }),
   'accounts:delete': z.object({ id }),
   'accounts:reorder': z.object({ ids: z.array(id) }),
   'accounts:login': z.object({ id }),
@@ -36,6 +38,7 @@ export interface AccountsResponses {
   'accounts:create': AccountView;
   'accounts:update': AccountView;
   'accounts:setSecret': AccountView;
+  'accounts:setAdminKey': AccountView;
   'accounts:delete': void;
   'accounts:reorder': AccountView[];
   'accounts:login': void;

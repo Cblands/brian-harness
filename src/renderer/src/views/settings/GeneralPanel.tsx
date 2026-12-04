@@ -27,6 +27,45 @@ export function GeneralPanel() {
       </div>
       <ToolsCard />
       <div className="card stack">
+        <strong>Usage sync and failover</strong>
+        <span className="muted small">
+          Subscription limits are read from each account (Claude Code reports every window with each reply; Codex from its last reported limits) and admin keys
+          report API spend. Auto account selection skips a subscription once it reaches the threshold on a limit that applies to the model, and prefers the one
+          with the most headroom.
+        </span>
+        <div className="row wrap small">
+          <label className="row">
+            Sync every
+            <select value={g.usageSyncMinutes} onChange={(e) => void save({ usageSyncMinutes: Number(e.target.value) })}>
+              {[...new Set([0, 60, 360, 720, 1440, g.usageSyncMinutes])]
+                .sort((a, b) => a - b)
+                .map((m) => (
+                  <option key={m} value={m}>
+                    {m === 0 ? 'never (manual only)' : m === 1440 ? 'day' : m % 60 === 0 ? `${m / 60} h` : `${m} min`}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label
+            className="row"
+            title="Claude Code no longer prints limits in /usage; they arrive with each reply. For a Claude account Brian hasn't used since the last sync, this spends one tiny Haiku turn to read them (at most once per sync interval; Sync usage checks now)."
+          >
+            <input type="checkbox" checked={g.claudeUsageProbe} onChange={(e) => void save({ claudeUsageProbe: e.target.checked })} />
+            Check idle Claude accounts (one tiny Haiku turn)
+          </label>
+          <label className="row">
+            Skip subscriptions at
+            <select value={g.limitSkipThreshold} onChange={(e) => void save({ limitSkipThreshold: Number(e.target.value) })}>
+              {[0.8, 0.9, 0.95, 0.98, 1].map((t) => (
+                <option key={t} value={t}>
+                  {t === 1 ? '100% (only when exhausted)' : `${Math.round(t * 100)}% used`}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </div>
+      <div className="card stack">
         <strong>Cheap model tier</strong>
         <div className="row wrap">
           <select

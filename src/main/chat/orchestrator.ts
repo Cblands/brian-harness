@@ -148,6 +148,9 @@ export class Orchestrator {
       now: this.now(),
       spend: (id) => this.periodSpend(allAccounts.find((a) => a.id === id)!),
       hasSecret: (id) => secrets.has(id),
+      windows: (id) => repos.rateLimits.forAccount(id),
+      modelId,
+      limitThreshold: Number(repos.settings.get('limit_skip_threshold') ?? '0.95') || 0.95,
     });
     const meta: MessageMeta = { ...placeholder.meta, providerId: provider, attempts: [], skipped };
     const attempts = meta.attempts!;
@@ -312,6 +315,7 @@ export class Orchestrator {
             resetsAt: ev.resetsAt,
             remaining: ev.remaining ?? null,
             status: ev.status,
+            label: ev.label ?? null,
           });
           break;
         case 'done':

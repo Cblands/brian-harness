@@ -6,6 +6,7 @@ import type { Tracker } from '../metrics/metrics';
 import type { ProcessRegistry } from '../platform/procs';
 import type { PushBus } from '../platform/push';
 import type { KeychainSecrets } from '../providers/secrets';
+import type { AdminKeys } from '../usage/usageSync';
 
 /** Tells every renderer that one of the app-wide lists changed. */
 export type Changed = (what: 'accounts' | 'conversations' | 'usage' | 'providers' | 'models') => void;
@@ -24,6 +25,7 @@ export interface Core {
   ctx: BackendContext;
   registry: BackendRegistry;
   secrets: KeychainSecrets;
+  adminKeys: AdminKeys;
   procs: ProcessRegistry;
   changed: Changed;
 }
