@@ -6,6 +6,9 @@ import { createConversationsRepo } from './conversations';
 import { createUsageRepo } from './usage';
 import { createPrsRepo } from './prs';
 import { createPrReviewsRepo } from './prReviews';
+import { createCommentReviewsRepo } from './commentReviews';
+import { createConflictsRepo } from './conflicts';
+import { createAuditRepo } from './audit';
 import { createBrainNotesRepo } from './brainNotes';
 import { createNotificationsRepo } from './notifications';
 import { createSettingsRepo } from './settings';
@@ -24,6 +27,9 @@ export function createRepos(db: DB) {
   const { usage, usageSync } = createUsageRepo(db);
   const { prs } = createPrsRepo(db);
   const { prReviews } = createPrReviewsRepo(db);
+  const { commentReviews } = createCommentReviewsRepo(db);
+  const { conflicts } = createConflictsRepo(db);
+  const { audit } = createAuditRepo(db);
   const { brainNotes } = createBrainNotesRepo(db);
   const { notifications } = createNotificationsRepo(db);
   const { settings } = createSettingsRepo(db);
@@ -43,6 +49,9 @@ export function createRepos(db: DB) {
     usageSync,
     prs,
     prReviews,
+    commentReviews,
+    conflicts,
+    audit,
     brainNotes,
     notifications,
     settings,

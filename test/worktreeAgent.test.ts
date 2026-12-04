@@ -1,0 +1,140 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import type { Account, StreamEvent } from '@shared/types';
+import { codexAgentArgs } from '../src/main/backends/codex-cli';
+import { WorktreeAgent, agentKind } from '../src/main/code/worktreeAgent';
+import { GhClient } from '../src/main/github/client';
+import { testDb } from './helpers/db';
+
+const tmp = mkdtempSync(join(tmpdir(), 'brian-wt-'));
+afterAll(() => execFileSync('rm', ['-rf', tmp]));
+
+const sh = (cwd: string, ...args: string[]) =>
+  execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' });
+
+function makeOrigin(name: string): { origin: string; checkout: string } {
+  const root = join(tmp, name);
+  const origin = join(root, 'origin.git');
+  const seed = join(root, 'seed');
+  execFileSync('mkdir', ['-p', origin, seed]);
+  sh(origin, 'init', '--bare', '-q');
+  sh(seed, 'init', '-q');
+  writeFileSync(join(seed, 'a.txt'), 'one\n');
+  sh(seed, 'add', '.');
+  sh(seed, 'commit', '-qm', 'base');
+  sh(seed, 'checkout', '-qb', 'feature');
+  writeFileSync(join(seed, 'a.txt'), 'two\n');
+  sh(seed, 'commit', '-qam', 'feature');
+  sh(seed, 'remote', 'add', 'origin', origin);
+  sh(seed, 'push', '-q', 'origin', 'main', 'feature');
+  const checkout = join(root, 'checkout');
+  sh(root, 'clone', '-q', origin, checkout);
+  return { origin, checkout };
+}
+
+class FakeCli {
+  calls: Record<string, unknown>[] = [];
+  async *agent(_a: Account, opts: Record<string, unknown>): AsyncIterable<StreamEvent> {
+    this.calls.push(opts);
+    await writeFile(join(String(opts.cwd), 'a.txt'), 'fixed\n');
+    yield { type: 'text_delta', text: 'Looking.' };
+    yield { type: 'text_delta', text: 'Done: fixed a.txt' };
+    yield { type: 'usage', usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, reportedCostUsd: 0.02 } };
+    yield { type: 'done', servedModel: 'm' };
+  }
+}
+
+function setup(localRepos: Record<string, string>) {
+  // In-memory profile with GitHub settings pointing at the local checkout.
+  const { repos } = testDb();
+  repos.settings.set('github_local_repos', JSON.stringify(localRepos));
+  const claude = new FakeCli();
+  const codex = new FakeCli();
+  const wa = new WorktreeAgent({
+    repos,
+    gh: new GhClient(async () => ''),
+    userDataDir: join(tmp, `ud-${Math.random().toString(36).slice(2)}`),
+    shellPath: async () => process.env.PATH ?? '',
+    claude,
+    codex,
+    recordUsage: (_a, _m, _s, u) => (u.reportedCostUsd ?? 0) * 2,
+  });
+  const claudeAcct = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max', config: { configDir: null } });
+  const codexAcct = repos.accounts.create({ provider: 'openai', kind: 'cli', label: 'Codex', config: { configDir: null } });
+  const apiAcct = repos.accounts.create({ provider: 'openai', kind: 'api', label: 'Key', config: {} });
+  return {
+    repos,
+    wa,
+    claude,
+    codex,
+    accounts: { claude: repos.accounts.get(claudeAcct.id)!, codex: repos.accounts.get(codexAcct.id)!, api: repos.accounts.get(apiAcct.id)! },
+  };
+}
+
+describe('WorktreeAgent', () => {
+  it('runs an agent in a branch worktree and pushes plainly', async () => {
+    const { origin, checkout } = makeOrigin('happy');
+    const { repos, wa, claude, codex, accounts } = setup({ 'o/r': checkout });
+    expect(agentKind(accounts.claude)).toBe('claude');
+    expect(agentKind(accounts.codex)).toBe('codex');
+    expect(agentKind(accounts.api)).toBeNull();
+
+    const wt = await wa.branchWorktree({ repo: 'o/r', number: 1, headRef: 'feature', baseRef: 'main' }, 'x1', () => {});
+    expect(wt.head).toBe(sh(origin, 'rev-parse', 'feature').trim());
+    const opts = {
+      cwd: wt.worktree,
+      prompt: 'fix',
+      model: null,
+      system: 'sys',
+      allowedTools: ['Read'],
+      writable: true,
+      timeoutMs: 60_000,
+      label: 'agent',
+    };
+    const r = await wa.run(accounts.claude, opts);
+    expect(r).toMatchObject({ ok: true, costUsd: 0.04 });
+    expect(claude.calls[0]).toMatchObject({ appendSystem: 'sys' });
+    // Codex gets the same request in its own shape; API accounts can't run an agent.
+    await wa.run(accounts.codex, opts);
+    expect(codex.calls[0]).toMatchObject({ system: 'sys', writable: true });
+    expect(await wa.run(accounts.api, opts)).toMatchObject({ ok: false, retryable: true });
+
+    sh(wt.worktree, 'commit', '-qam', 'Fix a.txt');
+    const sha = sh(wt.worktree, 'rev-parse', 'HEAD').trim();
+
+    await wa.push(wt.worktree, 'feature', { conflictId: 'c1' });
+    expect(sh(origin, 'rev-parse', 'feature').trim()).toBe(sha);
+    const audit = repos.audit.recent(5);
+    expect(audit[0]).toMatchObject({ taskKind: 'github.push', result: 'ok' });
+
+    await wa.remove(wt.repoPath, wt.worktree);
+    expect(existsSync(wt.worktree)).toBe(false);
+    // The user's checkout is untouched.
+    expect(sh(checkout, 'status', '--porcelain')).toBe('');
+  });
+});
+
+describe('Codex agent', () => {
+  it('builds exec args with a write sandbox', () => {
+    expect(codexAgentArgs({ model: 'gpt-5', system: 'be careful', writable: true, effort: 'max' })).toEqual([
+      'exec',
+      '--json',
+      '--ignore-user-config',
+      '--skip-git-repo-check',
+      '-c',
+      'sandbox_mode="workspace-write"',
+      '-m',
+      'gpt-5',
+      '-c',
+      'model_reasoning_effort="high"',
+      '-c',
+      'developer_instructions="be careful"',
+      '-',
+    ]);
+    expect(codexAgentArgs({ model: null, system: '', writable: false })).toContain('sandbox_mode="read-only"');
+  });
+});

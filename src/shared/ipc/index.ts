@@ -2,6 +2,8 @@ import type { z } from 'zod';
 import { accountsRequests, type AccountsPushes, type AccountsResponses } from './accounts';
 import { appRequests, type AppPushes, type AppResponses } from './app';
 import { chatRequests, type ChatPushes, type ChatResponses } from './chat';
+import { commentReviewsRequests, type CommentReviewsResponses } from './commentReviews';
+import { conflictsRequests, type ConflictsResponses } from './conflicts';
 import { githubRequests, type GithubResponses } from './github';
 import { inboxRequests, type InboxPushes, type InboxResponses } from './inbox';
 import { metricsRequests, type MetricsResponses } from './metrics';
@@ -20,6 +22,8 @@ export const requestSchemas = {
   ...accountsRequests,
   ...appRequests,
   ...chatRequests,
+  ...commentReviewsRequests,
+  ...conflictsRequests,
   ...githubRequests,
   ...inboxRequests,
   ...metricsRequests,
@@ -39,6 +43,8 @@ export interface InvokeResponses
     AccountsResponses,
     AppResponses,
     ChatResponses,
+    CommentReviewsResponses,
+    ConflictsResponses,
     GithubResponses,
     InboxResponses,
     MetricsResponses,
@@ -68,6 +74,8 @@ type _ContractChecks = Distinct<
       Area<typeof accountsRequests, AccountsResponses>,
       Area<typeof appRequests, AppResponses>,
       Area<typeof chatRequests, ChatResponses>,
+      Area<typeof commentReviewsRequests, CommentReviewsResponses>,
+      Area<typeof conflictsRequests, ConflictsResponses>,
       Area<typeof githubRequests, GithubResponses>,
       Area<typeof inboxRequests, InboxResponses>,
       Area<typeof metricsRequests, MetricsResponses>,

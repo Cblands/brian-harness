@@ -1,0 +1,123 @@
+import { useState } from 'react';
+import { api, formatTime } from '../api';
+import { Markdown } from '../components/Markdown';
+import { PrRunPage, RunProgress } from '../components/PrRunPage';
+import { useIpcQuery } from '../hooks/useIpcQuery';
+import { useData } from '../stores/data';
+
+/** An agent's conflict resolution for one of my PRs: the report, then Push or Discard. */
+export function ConflictResolutionView({ id }: { id: string }) {
+  const { showError, notify, navigate } = useData();
+  const { data, reload: load } = useIpcQuery('prs:getConflictResolution', { args: { id }, on: 'prs:changed', onError: showError });
+  const [busy, setBusy] = useState(false);
+
+  if (!data) return <div className="page" />;
+  const { run, pr, note, account } = data;
+  const pushable = run.status === 'ready' || run.status === 'clean';
+
+  const push = () => {
+    if (
+      !confirm(
+        `Push the merge commit to ${run.headRef} on GitHub${pr ? ` (${pr.repo}#${pr.number})` : ''}?\n\nThis is a plain push: it fails if the branch changed since the merge was prepared. It never force-pushes.`,
+      )
+    )
+      return;
+    setBusy(true);
+    api
+      .invoke('prs:pushConflictResolution', { id })
+      .then(() => notify('Pushed; GitHub will recompute mergeability'))
+      .then(load)
+      .catch(showError)
+      .finally(() => setBusy(false));
+  };
+  const discard = () => {
+    if (!confirm('Discard this resolution and delete its local worktree?')) return;
+    setBusy(true);
+    api
+      .invoke('prs:discardConflictResolution', { id })
+      .then(load)
+      .catch(showError)
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <PrRunPage
+      onBack={() => navigate({ view: 'prs', prId: run.prId })}
+      bareBack
+      pr={pr}
+      titlePrefix="Conflicts in "
+      fallbackTitle={note?.title ?? 'Conflict resolution'}
+      meta={
+        <>
+          <span>Started {formatTime(run.createdAt)}</span>
+          <span>
+            <code>{run.baseRef}</code> → <code>{run.headRef}</code>
+          </span>
+          {account && <span className="chip">{account}</span>}
+          {run.modelId && <span className="chip">{run.modelId}</span>}
+          {run.files.length > 0 && (
+            <span>
+              {run.files.length} conflicted file{run.files.length === 1 ? '' : 's'}
+            </span>
+          )}
+        </>
+      }
+    >
+      {run.status === 'running' && <RunProgress card text={run.progress ?? 'Working'} />}
+      {run.status === 'error' && (
+        <div className="card stack" style={{ marginTop: 16 }}>
+          <span className="error-text">{`Failed: ${run.errorText}`}</span>
+          {run.worktreePath && (
+            <span className="small muted">
+              The worktree is kept for inspection at <code>{run.worktreePath}</code>.{' '}
+              <button className="link" disabled={busy} onClick={discard}>
+                Delete it
+              </button>
+            </span>
+          )}
+        </div>
+      )}
+      {run.status === 'pushed' && (
+        <div className="card" style={{ marginTop: 16 }}>
+          Pushed to <code>{run.headRef}</code> {run.pushedAt ? formatTime(run.pushedAt) : ''}.
+        </div>
+      )}
+      {run.status === 'discarded' && (
+        <div className="card muted" style={{ marginTop: 16 }}>
+          Discarded; nothing was pushed.
+        </div>
+      )}
+
+      {pushable && (
+        <div className="card stack" style={{ marginTop: 16 }}>
+          <div className="row">
+            <strong>Not pushed yet</strong>
+            <span className="spacer" />
+            <button disabled={busy} onClick={discard}>
+              Discard
+            </button>
+            <button className="primary" disabled={busy} onClick={push}>
+              {busy ? 'Working…' : `Push to ${run.headRef}`}
+            </button>
+          </div>
+          <span className="small muted">
+            The merge is committed in a local worktree
+            {run.worktreePath && (
+              <>
+                {' '}
+                (<code>{run.worktreePath}</code>)
+              </>
+            )}
+            . Review the report below; you can also open the worktree and run tests before pushing.
+          </span>
+        </div>
+      )}
+
+      {note && (
+        <div className="card" style={{ marginTop: 16 }}>
+          <Markdown text={note.body} />
+        </div>
+      )}
+    </PrRunPage>
+  );
+}

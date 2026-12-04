@@ -2,17 +2,32 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
 import { modelKey, parseModelKey, selectableModels, useData } from '../../stores/data';
 import { AccountPicker, ModelPicker } from '../Chat';
-import type { Choice } from './shared';
+import { isClaudeSubscription, type Choice } from './shared';
 
-/** Account and model picker for a review. */
-export function ChoicePopover({ title, onStart, onClose }: { title: string; onStart(choice: Choice): Promise<unknown>; onClose(): void }) {
-  const { accounts, models: allModels, providers, showError } = useData();
-  const models = useMemo(() => selectableModels(allModels, providers), [allModels, providers]);
+/** Account and model picker for a review ('review', any model) or the Claude Code agent ('agent'). */
+export function ChoicePopover({
+  kind,
+  title,
+  onStart,
+  onClose,
+}: {
+  kind: 'review' | 'agent';
+  title: string;
+  onStart(choice: Choice): Promise<unknown>;
+  onClose(): void;
+}) {
+  const { accounts: all, models: allModels, providers, showError } = useData();
+  const accounts = kind === 'agent' ? all.filter(isClaudeSubscription) : all;
+  const models = useMemo(
+    () => selectableModels(allModels, providers).filter((m) => kind === 'review' || m.provider === 'anthropic'),
+    [allModels, providers, kind],
+  );
   const [accountId, setAccountId] = useState<string | null>(null);
   const [choice, setChoice] = useState('');
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (kind !== 'review') return;
     api
       .invoke('prs:reviewDefaults')
       .then((d) => {
@@ -20,7 +35,7 @@ export function ChoicePopover({ title, onStart, onClose }: { title: string; onSt
         setChoice(d.modelId && d.providerId ? modelKey(d.providerId, d.modelId) : '');
       })
       .catch(() => {});
-  }, []);
+  }, [kind]);
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
       if (!ref.current?.contains(e.target as Node)) onClose();
@@ -49,6 +64,9 @@ export function ChoicePopover({ title, onStart, onClose }: { title: string; onSt
       <strong className="small">{title}</strong>
       <AccountPicker accounts={accounts} providers={providers} modelId={parseModelKey(choice)?.modelId ?? null} value={accountId} onChange={setAccountId} />
       <ModelPicker models={models} providers={providers} account={account} value={choice} onChange={setChoice} />
+      {kind === 'agent' && (
+        <span className="muted small">Runs Claude Code in a separate worktree with file tools and read-only git. Nothing is pushed until you review.</span>
+      )}
       <div className="row">
         <span className="spacer" />
         <button onClick={onClose}>Cancel</button>

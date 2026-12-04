@@ -119,6 +119,7 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   github_max_diff_chars: '60000',
   github_review_effort: 'high',
   github_auto_teammates: '1',
+  github_include_bots: '0',
   github_starred: '[]',
   github_team_members: '',
   github_baseline_at: '',

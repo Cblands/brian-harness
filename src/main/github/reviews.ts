@@ -4,13 +4,16 @@ import { messageBodyText } from '../db/repos';
 import type { Repos } from '../db/repos/index';
 import type { Tracker } from '../metrics/metrics';
 import { effortArg } from './jobLog';
-import type { GhClient, GhPrDetails } from './client';
+import type { GhClient, GhPrDetails, GhReviewPayload } from './client';
 import { readGitHubSettings } from './monitor';
-import { buildReviewPrompt } from './reviewPrompt';
+import { diffLineMap, type DiffLineMap } from './diff';
+import { buildReviewPayload, type ReviewPostSelection } from './reviewPayload';
+import { buildReviewPrompt, parseReviewDraft } from './reviewPrompt';
 
-// The pieces live next to this file (diff utilities, the prompt); importers use this file.
-export { fileTier } from './diff';
-export { buildReviewPrompt } from './reviewPrompt';
+// The pieces live next to this file (diff utilities, the prompt and draft parsing, the GitHub payload); importers use this file.
+export { diffLineMap, fileTier, numberDiff, type DiffLineMap } from './diff';
+export { buildReviewPayload, type ReviewPostSelection } from './reviewPayload';
+export { buildReviewPrompt, parseReviewDraft } from './reviewPrompt';
 
 export const REVIEW_PERSONA_KEY = 'code-review-engineer';
 
@@ -21,7 +24,7 @@ export interface ReviewChoice {
 }
 
 /**
- * Drafts a local review of a teammate's PR, stored as a brain note:
+ * Drafts a local review of a teammate's PR, stored as a brain note with a postable draft:
  * one orchestrated turn over the diff (same account policy as chat). Nothing is posted.
  */
 export class PrReviewer {
@@ -60,7 +63,8 @@ export class PrReviewer {
     const { repos, gh } = this.deps;
     const [details, diff] = await Promise.all([gh.prDetails(pr.url), gh.prDiff(pr.url)]);
     const settings = readGitHubSettings(repos);
-    return this.runDiff(pr, review, personaId, choice, details, diff, settings);
+    const lineMap = diffLineMap(diff);
+    return this.runDiff(pr, review, personaId, choice, details, diff, lineMap, settings);
   }
 
   private async runDiff(
@@ -70,6 +74,7 @@ export class PrReviewer {
     choice: ReviewChoice,
     details: GhPrDetails,
     diff: string,
+    lineMap: DiffLineMap,
     settings: GitHubSettings,
   ): Promise<PrReviewInfo> {
     const { repos, orchestrator } = this.deps;
@@ -98,14 +103,28 @@ export class PrReviewer {
         errorText: message.errorText ?? `Review turn ended: ${message.status}`,
       });
     }
-    return this.finish(pr, review, text, truncated, message.accountId, message.meta.servedModel ?? message.modelId);
+    return this.finish(pr, review, text, details, lineMap, truncated, message.accountId, message.meta.servedModel ?? message.modelId);
   }
 
-  /** Common tail: store the note, notify and track. */
-  private finish(pr: PrRow, review: PrReviewInfo, text: string, truncated: boolean, accountId: string | null, modelId: string | null): PrReviewInfo {
+  /** Common tail: parse the draft, store the note, notify and track. */
+  private finish(
+    pr: PrRow,
+    review: PrReviewInfo,
+    text: string,
+    details: GhPrDetails,
+    lineMap: DiffLineMap,
+    truncated: boolean,
+    accountId: string | null,
+    modelId: string | null,
+  ): PrReviewInfo {
     const { repos } = this.deps;
-    const note = repos.brainNotes.create({ kind: 'review', title: `${pr.repo}#${pr.number}: ${pr.title}`, body: text, sourceRef: pr.url });
-    const done = repos.prReviews.update(review.id, { status: 'done', noteId: note.id, accountId, modelId, truncated });
+    const { doc, draft } = parseReviewDraft(
+      text,
+      lineMap,
+      details.files.map((f) => f.path),
+    );
+    const note = repos.brainNotes.create({ kind: 'review', title: `${pr.repo}#${pr.number}: ${pr.title}`, body: doc, sourceRef: pr.url });
+    const done = repos.prReviews.update(review.id, { status: 'done', noteId: note.id, accountId, modelId, draft, truncated });
     this.deps.notifier.notify({
       sourceKind: 'pr_review_ready',
       sourceId: review.id,
@@ -122,5 +141,55 @@ export class PrReviewer {
       meta: { reviewId: review.id, truncated },
     });
     return done;
+  }
+
+  private readonly posting = new Set<string>();
+
+  /** Checks a post request (throws a clear error) and builds the GitHub payload. */
+  validatePost(reviewId: string, sel: ReviewPostSelection): { review: PrReviewInfo; pr: PrRow; payload: GhReviewPayload } {
+    const { repos } = this.deps;
+    const review = repos.prReviews.get(reviewId);
+    if (!review || review.status !== 'done' || !review.draft) throw new Error('This review has no draft to post');
+    if (review.postedAt) throw new Error('This review was already posted to GitHub');
+    const pr = repos.prs.get(review.prId);
+    if (!pr || pr.closedAt) throw new Error('The PR is no longer open');
+    if (pr.isMine) throw new Error('GitHub does not allow reviewing your own PR');
+    const payload = buildReviewPayload(review.draft, sel, review.headSha);
+    // An approval may be bare (GitHub allows it); anything else needs something to say.
+    if (!payload.body && !payload.comments.length && sel.event !== 'APPROVE')
+      throw new Error('Nothing to post: add an overall comment or keep at least one comment');
+    if (sel.event === 'REQUEST_CHANGES' && !payload.body) throw new Error('Requesting changes needs an overall comment');
+    return { review, pr, payload };
+  }
+
+  /**
+   * Posts the (edited) draft as one GitHub review from the user's gh login;
+   * audit-logged; never repeated.
+   */
+  async post(reviewId: string, sel: ReviewPostSelection): Promise<{ url: string | null }> {
+    const { repos, gh } = this.deps;
+    const { pr, payload } = this.validatePost(reviewId, sel);
+    if (this.posting.has(reviewId)) throw new Error('Already posting this review');
+    this.posting.add(reviewId);
+    const action = { prId: pr.id, reviewId, event: sel.event, comments: payload.comments.length, commitId: payload.commit_id ?? null };
+    const audit = { actor: 'user' as const, taskKind: 'github.pr_review_post', integration: 'github', action };
+    try {
+      const { url } = await gh.createReview(pr.repo, pr.number, payload);
+      repos.audit.record({ ...audit, result: 'ok', detail: url });
+      repos.prReviews.update(reviewId, { postedAt: Date.now(), postedUrl: url ?? pr.url, postedEvent: sel.event });
+      this.deps.tracker.track('pr_review_posted', {
+        refKind: 'pr',
+        refId: pr.id,
+        meta: { reviewId, event: sel.event, comments: payload.comments.length },
+      });
+      this.deps.onChanged();
+      return { url: url ?? null };
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      repos.audit.record({ ...audit, result: 'error', detail: msg });
+      throw new Error(`GitHub rejected the review: ${msg}`, { cause: e });
+    } finally {
+      this.posting.delete(reviewId);
+    }
   }
 }

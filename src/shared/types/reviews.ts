@@ -1,6 +1,34 @@
 export const REVIEW_EFFORTS = ['default', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type ReviewEffort = (typeof REVIEW_EFFORTS)[number];
 
+/** GitHub review event; PENDING leaves the review unsubmitted for the user to finish on GitHub. */
+export type ReviewEvent = 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES' | 'PENDING';
+
+export interface DraftReviewComment {
+  id: string;
+  path: string;
+  line: number | null;
+  side: 'RIGHT' | 'LEFT';
+  severity: string | null;
+  /** 'question' = a question about this line (not a confirmed finding). Missing on older drafts = finding. */
+  kind?: 'finding' | 'question';
+  body: string;
+  /**
+   * Where it can go on GitHub: 'line' = an inline comment on a diff line; 'file' = the path
+   * is in the PR but the line isn't in the diff (posted as a file-level comment); 'body' =
+   * unknown path (added to the review's overall comment).
+   */
+  anchor: 'line' | 'file' | 'body';
+}
+
+/** The proposed GitHub review drafted alongside a local review. */
+export interface ReviewDraft {
+  event: Exclude<ReviewEvent, 'PENDING'>;
+  body: string;
+  comments: DraftReviewComment[];
+  parseError: string | null;
+}
+
 export interface PrReviewInfo {
   id: string;
   prId: string;
@@ -14,4 +42,9 @@ export interface PrReviewInfo {
   truncated: boolean;
   createdAt: number;
   finishedAt: number | null;
+  /** null for reviews drafted before postable drafts existed. */
+  draft: ReviewDraft | null;
+  postedAt: number | null;
+  postedUrl: string | null;
+  postedEvent: ReviewEvent | null;
 }

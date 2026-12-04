@@ -6,6 +6,8 @@ import { useData } from '../stores/data';
 
 const KIND_LABEL: Record<string, string> = {
   review: 'Review',
+  comment_review: 'Comment review',
+  conflict_resolution: 'Conflict resolution',
 };
 
 /** One brain note, read-only. */

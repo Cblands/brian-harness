@@ -55,6 +55,10 @@ export function GitHubPanel() {
           <input type="checkbox" checked={g.autoTeammates} onChange={(e) => void save({ autoTeammates: e.target.checked })} />
           Include PRs opened by everyone in my selected teams
         </label>
+        <label className="row small">
+          <input type="checkbox" checked={g.includeBots} onChange={(e) => void save({ includeBots: e.target.checked })} />
+          Include PRs opened by bots (Dependabot, Renovate, GitHub Actions…)
+        </label>
         <People g={g} save={save} login={status?.login ?? null} />
         <ListEditor label="Add people" placeholder="GitHub login" values={g.teammates} onChange={(teammates) => void save({ teammates })} />
         <ListEditor
@@ -89,7 +93,7 @@ export function GitHubPanel() {
             </select>
           </label>
         </div>
-        <span className="muted small">Effort applies to Claude Code in reviews.</span>
+        <span className="muted small">Effort applies to Claude Code in reviews, comment reviews and conflict resolution.</span>
       </div>
     </div>
   );

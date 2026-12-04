@@ -1,9 +1,10 @@
-import type { CiState, PrReviewer, PrReviewers, ReviewDecision } from '@shared/types';
+import type { CiState, PrReviewer, PrReviewers, ReviewDecision, ReviewThread } from '@shared/types';
 import type { GhPrActivity, GhPrStub, GhSearchPr } from './types';
 
 export interface RawPr {
   id: string;
   mergeable: string | null;
+  mergeStateStatus: string | null;
   number: number;
   title: string;
   url: string;
@@ -17,8 +18,8 @@ export interface RawPr {
   headRefName: string;
   baseRefName: string;
   headRefOid: string;
-  repository: { nameWithOwner: string };
-  author: { login: string } | null;
+  repository: { nameWithOwner: string; viewerDefaultMergeMethod?: string | null };
+  author: { __typename?: string; login: string } | null;
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
 }
 
@@ -36,7 +37,7 @@ export interface RawStub {
   updatedAt: string;
   headRefOid: string;
   repository: { nameWithOwner: string };
-  author: { login: string } | null;
+  author: { __typename?: string; login: string } | null;
 }
 
 export function toStub(n: RawStub): GhPrStub {
@@ -48,13 +49,17 @@ export function toStub(n: RawStub): GhPrStub {
     updatedAt: Date.parse(n.updatedAt),
     headSha: n.headRefOid,
     authorLogin: n.author?.login ?? null,
+    isBot: n.author?.__typename === 'Bot',
   };
 }
 
 export function toSearchPr(n: RawPr): GhSearchPr {
   return {
     nodeId: n.id,
+    isBot: n.author?.__typename === 'Bot',
     mergeable: n.mergeable ?? null,
+    mergeState: n.mergeStateStatus ?? null,
+    mergeMethod: n.repository.viewerDefaultMergeMethod ?? null,
     repo: n.repository.nameWithOwner,
     number: n.number,
     title: n.title,
@@ -88,7 +93,7 @@ export interface RawActor {
   login: string;
 }
 
-/** Bot accounts: GitHub's Bot type, or the "[bot]" login suffix. */
+/** Bot accounts (same rule as the PR list): GitHub's Bot type, or the "[bot]" login suffix. */
 export function isBotActor(a: RawActor | null | undefined): boolean {
   return !!a && (a.__typename === 'Bot' || /\[bot\]$/i.test(a.login));
 }
@@ -137,4 +142,26 @@ export function toReviewers(n: RawReviewers | null): PrReviewers {
   out.approved.sort(newest);
   out.changesRequested.sort(newest);
   return out;
+}
+
+export interface RawThread {
+  id: string;
+  isResolved: boolean;
+  isOutdated: boolean;
+  path: string | null;
+  line: number | null;
+  originalLine: number | null;
+  comments: { nodes: { author: { login: string } | null; body: string; createdAt: string; url: string | null; diffHunk: string | null }[] };
+}
+
+const threadBody = (t: RawThread) => ({
+  path: t.path ?? null,
+  line: t.line ?? t.originalLine ?? null,
+  isOutdated: t.isOutdated,
+  diffHunk: t.comments.nodes[0]?.diffHunk ?? null,
+  comments: t.comments.nodes.map((c) => ({ author: c.author?.login ?? null, body: c.body, createdAt: Date.parse(c.createdAt), url: c.url ?? null })),
+});
+
+export function toThread(t: RawThread): ReviewThread {
+  return { id: t.id, ...threadBody(t) };
 }

@@ -10,11 +10,12 @@ export class GhError extends Error {
   }
 }
 
-export type Exec = (args: string[], opts?: { maxBuffer?: number }) => Promise<string>;
+export type Exec = (args: string[], opts?: { maxBuffer?: number; input?: string }) => Promise<string>;
 
 /** `partialData`: a GraphQL answer with errors and some data (gh exits 1) is returned, not thrown. */
 export interface GhExecOpts {
   maxBuffer?: number;
+  input?: string;
   partialData?: boolean;
 }
 
@@ -37,7 +38,17 @@ export function describeGhCall(args: string[]): string {
       return `GitHub search "${shown}"${field('after') ? ' (a later page)' : ''}`;
     }
     const query = field('query') ?? '';
-    const what = /reviews\(last/.test(query) ? 'PR activity lookup' : 'GitHub GraphQL request';
+    const what = /reviewThreads\(first/.test(query)
+      ? 'unresolved-comment counts'
+      : /reviews\(last/.test(query)
+        ? 'PR activity lookup'
+        : /addPullRequestReviewThreadReply/.test(query)
+          ? 'posting a reply'
+          : /resolveReviewThread/.test(query)
+            ? 'resolving a thread'
+            : /node\(id:/.test(query)
+              ? 'review threads lookup'
+              : 'GitHub GraphQL request';
     const ids = args.filter((a, i) => args[i - 1] === '-f' && a.startsWith('ids[]=')).length;
     return ids ? `${what} (${ids} PR${ids === 1 ? '' : 's'})` : what;
   }
@@ -70,13 +81,20 @@ export async function runGh(shellPath: () => Promise<string>, args: string[], op
   const bin = process.env.BRIAN_GH_BIN || (await which('gh', path));
   if (!bin) throw new GhError('missing', 'gh is not installed (brew install gh)');
   return new Promise((resolve, reject) => {
-    execFile(bin, args, { env: cliBaseEnv(path), timeout: GH_TIMEOUT_MS, maxBuffer: opts.maxBuffer ?? 20 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (!err) return resolve(stdout);
-      if (opts.partialData && /^\s*\{[\s\S]*"data"\s*:\s*\{/.test(`${stdout}`)) return resolve(`${stdout}`);
-      const text = `${stderr || stdout}`.trim();
-      if (/auth login|not logged in|authentication|401|bad credentials/i.test(text)) reject(new GhError('auth', 'gh is not logged in (run gh auth login)'));
-      // Not err.message: for gh that's "Command failed: <the whole command line>", query included.
-      else reject(new GhError('other', ghFailureMessage(args, err as { killed?: boolean; signal?: string | null; code?: unknown }, `${stdout}`, `${stderr}`)));
-    });
+    const child = execFile(
+      bin,
+      args,
+      { env: cliBaseEnv(path), timeout: GH_TIMEOUT_MS, maxBuffer: opts.maxBuffer ?? 20 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (!err) return resolve(stdout);
+        if (opts.partialData && /^\s*\{[\s\S]*"data"\s*:\s*\{/.test(`${stdout}`)) return resolve(`${stdout}`);
+        const text = `${stderr || stdout}`.trim();
+        if (/auth login|not logged in|authentication|401|bad credentials/i.test(text)) reject(new GhError('auth', 'gh is not logged in (run gh auth login)'));
+        // Not err.message: for gh that's "Command failed: <the whole command line>", query included.
+        else
+          reject(new GhError('other', ghFailureMessage(args, err as { killed?: boolean; signal?: string | null; code?: unknown }, `${stdout}`, `${stderr}`)));
+      },
+    );
+    if (opts.input !== undefined) child.stdin?.end(opts.input);
   });
 }

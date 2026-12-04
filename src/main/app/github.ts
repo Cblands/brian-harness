@@ -1,9 +1,14 @@
+import type { ClaudeCliBackend } from '../backends/claude-cli';
 import type { Orchestrator } from '../chat/orchestrator';
 import type { GhClient } from '../github/client';
+import { CommentReviewer } from '../github/commentReviews';
+import { ConflictResolver } from '../github/conflicts';
 import { GitHubPrMonitor, readGitHubSettings } from '../github/monitor';
+import { PrActions } from '../github/prActions';
 import { PrReviewer } from '../github/reviews';
 import type { NotificationCenter } from '../inbox/notifications';
 import type { MonitorScheduler } from '../platform/monitors';
+import { resolveShellPath } from '../platform/shellEnv';
 import type { Core } from './context';
 
 /** The PR monitor behind the PRs tab. */
@@ -30,10 +35,10 @@ function wirePrMonitor(d: { core: Core; gh: GhClient; notifier: NotificationCent
   return { github };
 }
 
-/** Reviews of whole PRs. */
-function wireReviews(d: { core: Core; gh: GhClient; orchestrator: Orchestrator; notifier: NotificationCenter }) {
+/** Reviews of whole PRs and of single comments. */
+function wireReviews(d: { core: Core; gh: GhClient; github: GitHubPrMonitor; orchestrator: Orchestrator; notifier: NotificationCenter }) {
   const { repos, tracker, changed } = d.core;
-  const { gh, orchestrator, notifier } = d;
+  const { gh, github, orchestrator, notifier } = d;
 
   repos.prReviews.recoverInterrupted();
   const reviewer = new PrReviewer({
@@ -44,16 +49,72 @@ function wireReviews(d: { core: Core; gh: GhClient; orchestrator: Orchestrator; 
     tracker,
     onChanged: () => changed('prs'),
   });
+  repos.commentReviews.recoverInterrupted();
+  const commentReviewer = new CommentReviewer({
+    repos,
+    gh,
+    orchestrator,
+    notifier,
+    tracker,
+    onChanged: () => changed('prs'),
+    refreshPr: (prId) => github.refreshCounts([prId]),
+  });
 
-  return { reviewer };
+  return { reviewer, commentReviewer };
 }
 
-/** GitHub: the PR monitor, then reviews. */
+/** Merge-conflict resolution in a worktree, with the claude CLI. */
+function wireConflictResolver(d: {
+  core: Core;
+  gh: GhClient;
+  github: GitHubPrMonitor;
+  orchestrator: Orchestrator;
+  notifier: NotificationCenter;
+}): ConflictResolver {
+  const { repos, registry, userDataDir, tracker, changed } = d.core;
+  const { gh, github, orchestrator, notifier } = d;
+
+  const conflictResolver = new ConflictResolver({
+    repos,
+    gh,
+    claude: registry.get('claude-cli') as ClaudeCliBackend,
+    userDataDir,
+    shellPath: resolveShellPath,
+    notifier,
+    tracker,
+    recordUsage: (account, modelId, servedModel, usage) => orchestrator.recordAgentUsage(account, modelId, servedModel, usage),
+    onChanged: () => changed('prs'),
+    afterPush: () => github.poll({ manual: true }),
+  });
+  void conflictResolver.recoverInterrupted();
+
+  return conflictResolver;
+}
+
+/** The writes a user makes on a PR from the app (merge, close, …). */
+function wirePrActions(d: { core: Core; gh: GhClient; github: GitHubPrMonitor }): PrActions {
+  const { repos, tracker, changed } = d.core;
+  const { gh, github } = d;
+
+  const prActions = new PrActions({
+    repos,
+    gh,
+    tracker,
+    afterWrite: () => github.poll({ manual: true }),
+    onChanged: () => changed('prs'),
+  });
+
+  return prActions;
+}
+
+/** GitHub: the PR monitor, reviews, conflict resolution and PR actions, in that order. */
 export function wireGitHub(d: { core: Core; gh: GhClient; notifier: NotificationCenter; orchestrator: Orchestrator }) {
   const { github } = wirePrMonitor(d);
-  const { reviewer } = wireReviews(d);
+  const { reviewer, commentReviewer } = wireReviews({ ...d, github });
+  const conflictResolver = wireConflictResolver({ ...d, github });
+  const prActions = wirePrActions({ ...d, github });
 
-  return { github, reviewer };
+  return { github, reviewer, commentReviewer, conflictResolver, prActions };
 }
 
 export type GitHubWiring = ReturnType<typeof wireGitHub>;

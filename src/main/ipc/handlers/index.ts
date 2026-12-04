@@ -1,6 +1,8 @@
 import { accountsHandlers } from './accounts';
 import { appHandlers } from './app';
 import { chatHandlers } from './chat';
+import { commentReviewsHandlers } from './commentReviews';
+import { conflictsHandlers } from './conflicts';
 import type { HandlerDeps, Handlers } from './deps';
 import { githubHandlers } from './github';
 import { createHelpers } from './helpers';
@@ -25,6 +27,8 @@ export function createHandlers(d: HandlerDeps): Handlers {
     ...accountsHandlers(d, h),
     ...appHandlers(d),
     ...chatHandlers(d),
+    ...commentReviewsHandlers(d),
+    ...conflictsHandlers(d),
     ...githubHandlers(d),
     ...inboxHandlers(d),
     ...metricsHandlers(d),

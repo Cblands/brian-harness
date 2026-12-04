@@ -26,15 +26,15 @@ export function PrSections({
   return (
     <>
       <h2>Mine ({mine.length})</h2>
-      <PrTable rows={mine} mine focusId={focusId} star={star} />
+      <PrTable rows={mine} mine focusId={focusId} star={star} checking={!!status?.polling} />
       <h2>★ Starred ({starredRows.length})</h2>
       {starredRows.length ? (
-        <PrTable rows={starredRows} mine={false} focusId={focusId} star={star} />
+        <PrTable rows={starredRows} mine={false} focusId={focusId} star={star} checking={!!status?.polling} />
       ) : (
         <div className="muted small">Star people (☆ next to an author) to keep their PRs up here.</div>
       )}
       <h2>Team ({team.length})</h2>
-      <PrTable rows={team} mine={false} focusId={focusId} star={star} />
+      <PrTable rows={team} mine={false} focusId={focusId} star={star} checking={!!status?.polling} />
       {hiddenByAge > 0 && (
         <p className="muted small">
           {hiddenByAge} open PR{hiddenByAge === 1 ? '' : 's'} with no activity in that window are hidden.{' '}

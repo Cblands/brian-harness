@@ -9,7 +9,10 @@ import { testOrchestrator } from './helpers/orchestrator';
 
 const pr = (over: Partial<GhSearchPr> & { repo: string; number: number }): GhSearchPr => ({
   nodeId: `node-${over.repo}-${over.number}`,
+  isBot: false,
   mergeable: 'MERGEABLE',
+  mergeState: 'CLEAN',
+  mergeMethod: 'SQUASH',
   title: `PR ${over.number}`,
   url: `https://github.com/${over.repo}/pull/${over.number}`,
   authorLogin: 'someone',
@@ -71,6 +74,9 @@ class FakeGh extends GhClient {
   }
   override async teamMembers(_team: string): Promise<string[]> {
     return [];
+  }
+  override async unresolvedCounts(ids: string[]) {
+    return new Map(ids.map((id) => [id, 0]));
   }
   override async prDiff() {
     return this.diff;
@@ -294,8 +300,10 @@ describe('GitHubPrMonitor', () => {
       teams: [],
       owners: [],
       pollMinutes: 3,
+      localRepos: {},
       maxDiffChars: 60000,
       reviewEffort: 'high',
+      includeBots: false,
       autoTeammates: true,
       starred: [],
     });

@@ -22,6 +22,18 @@ describe('gh failure messages', () => {
     expect(describeGhCall(search('is:pr is:open archived:false review-requested:someone', 'Y3Vy'))).toBe(
       'GitHub search "review-requested:someone" (a later page)',
     );
+    expect(
+      describeGhCall([
+        'api',
+        'graphql',
+        '-f',
+        'query=query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { id reviewThreads(first: 100) { nodes { isResolved } } } } }',
+        '-f',
+        'ids[]=A',
+        '-f',
+        'ids[]=B',
+      ]),
+    ).toBe('unresolved-comment counts (2 PRs)');
     expect(describeGhCall(['api', 'user', '--jq', '.login'])).toBe('gh api user');
     expect(describeGhCall(['pr', 'diff', 'https://github.com/o/r/pull/5', '--color', 'never'])).toBe('gh pr diff https://github.com/o/r/pull/5');
   });
@@ -36,6 +48,7 @@ describe('gh failure messages', () => {
     expect(ghFailureMessage(args, { code: 3 }, '', '')).toBe('GitHub search "review-requested:me" (a later page): gh exited with code 3 and no message');
     expect(timeout).not.toContain('query(');
     expect(errorHint(timeout)).toMatch(/smaller pages/);
+    expect(errorHint('The review agent did not finish within 30 minutes')).toBe('It timed out. Retry.');
   });
 
   it('a timed-out search page is retried with a smaller page size', async () => {

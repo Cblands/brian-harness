@@ -8,10 +8,10 @@ export const SEARCH_QUERY = `query($q: String!, $after: String, $first: Int!) {
   search(type: ISSUE, query: $q, first: $first, after: $after) {
     pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest {
-      id number title url isDraft createdAt updatedAt reviewDecision mergeable
+      id number title url isDraft createdAt updatedAt reviewDecision mergeable mergeStateStatus
       additions deletions changedFiles headRefName baseRefName headRefOid
-      repository { nameWithOwner }
-      author { login }
+      repository { nameWithOwner viewerDefaultMergeMethod }
+      author { __typename login }
       commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     } }
   }
@@ -21,17 +21,17 @@ export const SEARCH_QUERY = `query($q: String!, $after: String, $first: Int!) {
 export const LIGHT_SEARCH_QUERY = `query($q: String!, $after: String, $first: Int!) {
   search(type: ISSUE, query: $q, first: $first, after: $after) {
     pageInfo { hasNextPage endCursor }
-    nodes { ... on PullRequest { id number isDraft updatedAt headRefOid repository { nameWithOwner } author { login } } }
+    nodes { ... on PullRequest { id number isDraft updatedAt headRefOid repository { nameWithOwner } author { __typename login } } }
   }
 }`;
 
 /** Full details (the search's heavy fields) for PRs by node id. */
 export const PR_DETAILS_QUERY = `query($ids: [ID!]!) {
   nodes(ids: $ids) { ... on PullRequest {
-    id number title url isDraft createdAt updatedAt reviewDecision mergeable
+    id number title url isDraft createdAt updatedAt reviewDecision mergeable mergeStateStatus
     additions deletions changedFiles headRefName baseRefName headRefOid
-    repository { nameWithOwner }
-    author { login }
+    repository { nameWithOwner viewerDefaultMergeMethod }
+    author { __typename login }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   } }
 }`;
@@ -51,4 +51,25 @@ export const REVIEWERS_QUERY = `query($id: ID!) {
     latestOpinionatedReviews(first: 50, writersOnly: true) { nodes { state submittedAt url author { __typename login } } }
     reviewRequests(first: 50) { nodes { requestedReviewer { __typename ... on User { login } ... on Bot { login } ... on Mannequin { login } ... on Team { slug organization { login } } } } }
   } }
+}`;
+
+export const THREAD_COUNT_QUERY = `query($ids: [ID!]!) {
+  nodes(ids: $ids) { ... on PullRequest { id reviewThreads(first: 100) { nodes { isResolved } } } }
+}`;
+
+export const THREADS_QUERY = `query($id: ID!) {
+  node(id: $id) { ... on PullRequest {
+    reviewThreads(first: 100) { nodes {
+      id isResolved isOutdated path line originalLine
+      comments(first: 50) { nodes { author { login } body createdAt url diffHunk } }
+    } }
+  } }
+}`;
+
+export const REPLY_MUTATION = `mutation($threadId: ID!, $body: String!) {
+  addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $threadId, body: $body }) { comment { url } }
+}`;
+
+export const RESOLVE_MUTATION = `mutation($threadId: ID!) {
+  resolveReviewThread(input: { threadId: $threadId }) { thread { isResolved } }
 }`;

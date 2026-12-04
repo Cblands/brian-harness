@@ -32,6 +32,9 @@ class ScriptedGh extends GhClient {
     if (q.includes('team-review-requested:acme/web')) return this.prs.filter((p) => p.authorLogin !== 'me');
     return [];
   }
+  override async unresolvedCounts(ids: string[]) {
+    return new Map(ids.map((id) => [id, 0]));
+  }
   override async prActivity(ids: string[]) {
     this.activityCalls.push(ids);
     return new Map(ids.filter((id) => this.activity.has(id)).map((id) => [id, this.activity.get(id)!]));
@@ -40,7 +43,10 @@ class ScriptedGh extends GhClient {
 
 const base = (n: number, author: string, over: Partial<GhSearchPr> = {}): GhSearchPr => ({
   nodeId: `N${n}`,
+  isBot: false,
   mergeable: 'MERGEABLE',
+  mergeState: 'CLEAN',
+  mergeMethod: 'SQUASH',
   repo: 'acme/web',
   number: n,
   title: `PR ${n}`,
@@ -198,6 +204,24 @@ describe('PR inbox notifications', () => {
     await monitor.poll();
     await monitor.poll();
     expect(notes.map((n) => n.title)).toEqual(['Ready for review: acme/web#20']);
+  });
+
+  it('bot PRs are excluded by default; turning them on shows them without flooding the inbox', async () => {
+    const { gh, monitor, kinds, repos } = setup();
+    gh.prs = [base(10, 'teammate')];
+    await monitor.poll(); // baseline
+    gh.prs.push(base(40, 'dependabot', { isBot: true, updatedAt: T0 - 7 * 86_400_000 }));
+    gh.requested.add('N40');
+    await monitor.poll();
+    expect(repos.prs.get('acme/web#40')).toBeNull();
+    expect(kinds()).toEqual([]);
+    repos.settings.set('github_include_bots', '1');
+    await monitor.poll();
+    expect(repos.prs.get('acme/web#40')).toMatchObject({ authorIsBot: true, myReviewRequested: true });
+    expect(kinds()).toEqual([]); // old request surfaced by the toggle: no item
+    repos.settings.set('github_include_bots', '0');
+    await monitor.poll();
+    expect(repos.prs.listOpen().map((p) => p.id)).toEqual(['acme/web#10']);
   });
 
   it('opening the PR resolves its items', async () => {

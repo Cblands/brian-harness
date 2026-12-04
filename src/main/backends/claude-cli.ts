@@ -276,6 +276,63 @@ export class ClaudeCliBackend implements ChatBackend {
     return { status: 'error', detail: `Claude Code's reply carried no limits (exit ${res.code})` };
   }
 
+  /**
+   * Runs Claude Code as a coding agent in `cwd` (a throwaway worktree): file tools plus the
+   * listed read-only git commands, pre-approved (dontAsk: anything else is refused). Only the
+   * worktree's local settings load, so a repo's own hooks don't run.
+   */
+  async *agent(
+    account: Account,
+    opts: {
+      cwd: string;
+      prompt: string;
+      model: string | null;
+      appendSystem: string;
+      allowedTools: string[];
+      effort?: string | null;
+    },
+    signal: AbortSignal,
+  ): AsyncIterable<StreamEvent> {
+    const bin = await this.binary();
+    if (!bin) {
+      yield { type: 'error', kind: 'unavailable', message: 'claude CLI not found on PATH' };
+      return;
+    }
+    const parser = new ClaudeStreamParser();
+    const args = [
+      '-p',
+      '--output-format',
+      'stream-json',
+      '--verbose',
+      '--include-partial-messages', // text arrives only as partial deltas
+      '--permission-mode',
+      'dontAsk',
+      '--strict-mcp-config',
+      '--setting-sources',
+      'local',
+      '--tools',
+      ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash'].join(','),
+      '--allowedTools',
+      opts.allowedTools.join(','),
+      '--append-system-prompt',
+      opts.appendSystem,
+      '--no-session-persistence',
+    ];
+    if (opts.model) args.push('--model', opts.model);
+    if (opts.effort) args.push('--effort', opts.effort);
+    yield* runNdjson({
+      procs: this.ctx.procs,
+      command: bin,
+      args,
+      env: await this.env(account),
+      cwd: opts.cwd,
+      stdin: opts.prompt,
+      signal,
+      onLine: (obj) => parser.parse(obj),
+      onExit: (code, stderr) => cliExitEvent('claude', code, stderr),
+    });
+  }
+
   async *stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<StreamEvent> {
     const bin = await this.binary();
     if (!bin) {

@@ -1,8 +1,19 @@
 import type { CiState, ReviewDecision } from '@shared/types';
 
+export interface GhReviewPayload {
+  commit_id?: string;
+  body: string;
+  event?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES';
+  comments: ({ path: string; body: string } & ({ line: number; side: 'RIGHT' | 'LEFT' } | { subject_type: 'file' }))[];
+}
+
 export interface GhSearchPr {
   nodeId: string;
+  /** GitHub marks bot authors with the Bot type (their login has no [bot] suffix here). */
+  isBot: boolean;
   mergeable: string | null;
+  mergeState: string | null;
+  mergeMethod: string | null;
   repo: string;
   number: number;
   title: string;
@@ -41,6 +52,7 @@ export interface GhPrStub {
   updatedAt: number;
   headSha: string;
   authorLogin: string | null;
+  isBot: boolean;
 }
 
 export interface GhComment {

@@ -1,15 +1,36 @@
-import type { PrReviewers } from '@shared/types';
+import type { ReviewThread, PrReviewers } from '@shared/types';
 import { mapLimit } from '../lib/mapLimit';
 import { GhError, runGh, type Exec, type GhExecOpts } from './client/exec';
-import { toActivity, toReviewers, toSearchPr, toStub, type RawActivity, type RawPr, type RawReviewers, type RawStub } from './client/mappers';
-import { ACTIVITY_QUERY, LIGHT_SEARCH_QUERY, PR_DETAILS_QUERY, REVIEWERS_QUERY, SEARCH_QUERY } from './client/queries';
-import type { GhPrActivity, GhPrDetails, GhPrStub, GhSearchPr } from './client/types';
+import {
+  toActivity,
+  toReviewers,
+  toSearchPr,
+  toStub,
+  toThread,
+  type RawActivity,
+  type RawPr,
+  type RawReviewers,
+  type RawStub,
+  type RawThread,
+} from './client/mappers';
+import {
+  ACTIVITY_QUERY,
+  LIGHT_SEARCH_QUERY,
+  PR_DETAILS_QUERY,
+  REPLY_MUTATION,
+  RESOLVE_MUTATION,
+  REVIEWERS_QUERY,
+  SEARCH_QUERY,
+  THREADS_QUERY,
+  THREAD_COUNT_QUERY,
+} from './client/queries';
+import type { GhPrActivity, GhPrDetails, GhPrStub, GhReviewPayload, GhSearchPr } from './client/types';
 
 // The pieces live in ./client/ (running gh and its errors, GraphQL queries, API-node mappers, types); importers use this file.
 export { mapLimit };
 export { GhError, describeGhCall, ghFailureMessage } from './client/exec';
 export { ciStateOf } from './client/mappers';
-export type { GhPrActivity, GhPrDetails, GhPrStub, GhSearchPr } from './client/types';
+export type { GhPrActivity, GhPrDetails, GhPrStub, GhReviewPayload, GhSearchPr } from './client/types';
 
 /** `gh` as a subprocess, using the user's own gh login (no tokens stored by Brian). */
 export class GhClient {
@@ -161,6 +182,92 @@ export class GhClient {
     };
     if (!json.data?.node && json.errors?.length) throw new GhError('other', json.errors.map((e) => e.message).join('; '));
     return toReviewers(json.data?.node ?? null);
+  }
+
+  /**
+   * Unresolved review-thread counts for many PRs. Batches of 20 via nodes(ids:); a batch that
+   * hits GitHub's timeout is split in half and retried.
+   */
+  async unresolvedCounts(nodeIds: string[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    const run = async (ids: string[]): Promise<void> => {
+      if (!ids.length) return;
+      const args = ['api', 'graphql', '-f', `query=${THREAD_COUNT_QUERY}`, ...ids.flatMap((id) => ['-f', `ids[]=${id}`])];
+      let raw: string;
+      try {
+        raw = await this.exec(args);
+      } catch (e) {
+        if (ids.length > 2 && e instanceof GhError && e.kind === 'other' && /HTTP 50[234]|invalid character '<'/.test(e.message)) {
+          const mid = Math.ceil(ids.length / 2);
+          await run(ids.slice(0, mid));
+          await run(ids.slice(mid));
+          return;
+        }
+        throw e;
+      }
+      const json = JSON.parse(raw) as { data?: { nodes: ({ id: string; reviewThreads: { nodes: { isResolved: boolean }[] } } | null)[] } };
+      for (const n of json.data?.nodes ?? []) if (n?.id) out.set(n.id, n.reviewThreads.nodes.filter((t) => !t.isResolved).length);
+    };
+    for (let i = 0; i < nodeIds.length; i += 20) await run(nodeIds.slice(i, i + 20));
+    return out;
+  }
+
+  /** Unresolved review threads of one PR with their comments (oldest comment first). */
+  async unresolvedThreads(nodeId: string): Promise<ReviewThread[]> {
+    const json = JSON.parse(await this.exec(['api', 'graphql', '-f', `query=${THREADS_QUERY}`, '-f', `id=${nodeId}`])) as {
+      data?: { node: { reviewThreads: { nodes: RawThread[] } } | null };
+      errors?: { message: string }[];
+    };
+    if (!json.data?.node) throw new GhError('other', json.errors?.map((e) => e.message).join('; ') || 'PR not found');
+    return json.data.node.reviewThreads.nodes.filter((t) => !t.isResolved).map(toThread);
+  }
+
+  /** Posts a reply in a review thread (as the gh user). Returns the comment URL. */
+  async replyToThread(threadId: string, body: string): Promise<string | null> {
+    const json = JSON.parse(await this.exec(['api', 'graphql', '-f', `query=${REPLY_MUTATION}`, '-f', `threadId=${threadId}`, '-f', `body=${body}`])) as {
+      data?: { addPullRequestReviewThreadReply?: { comment?: { url?: string } } };
+      errors?: { message: string }[];
+    };
+    if (json.errors?.length) throw new GhError('other', json.errors.map((e) => e.message).join('; '));
+    return json.data?.addPullRequestReviewThreadReply?.comment?.url ?? null;
+  }
+
+  async resolveThread(threadId: string): Promise<void> {
+    const json = JSON.parse(await this.exec(['api', 'graphql', '-f', `query=${RESOLVE_MUTATION}`, '-f', `threadId=${threadId}`])) as {
+      data?: { resolveReviewThread?: { thread?: { isResolved?: boolean } } };
+      errors?: { message: string }[];
+    };
+    if (json.errors?.length) throw new GhError('other', json.errors.map((e) => e.message).join('; '));
+    if (!json.data?.resolveReviewThread?.thread?.isResolved) throw new GhError('other', 'GitHub did not resolve the thread');
+  }
+
+  /** Merges a PR with the given method (MERGE | SQUASH | REBASE). */
+  async mergePr(url: string, method: string): Promise<void> {
+    const flag = method === 'SQUASH' ? '--squash' : method === 'REBASE' ? '--rebase' : '--merge';
+    await this.exec(['pr', 'merge', url, flag]);
+  }
+
+  /**
+   * Submits a review (REST: POST /repos/{repo}/pulls/{n}/reviews). Without `event` the review
+   * stays PENDING (visible only to the viewer until they submit it on GitHub).
+   */
+  async createReview(repo: string, number: number, payload: GhReviewPayload): Promise<{ url: string | null }> {
+    // A bare approval has no body: leave the field out rather than send an empty one.
+    const { body, ...rest } = payload;
+    const out = await this.exec(['api', '-X', 'POST', `repos/${repo}/pulls/${number}/reviews`, '--input', '-'], {
+      input: JSON.stringify(body ? payload : rest),
+    });
+    const res = JSON.parse(out || '{}') as { html_url?: string };
+    return { url: res.html_url ?? null };
+  }
+
+  async closePr(url: string): Promise<void> {
+    await this.exec(['pr', 'close', url]);
+  }
+
+  /** `gh repo clone` into `dir` as a partial clone (history without file contents up front). */
+  async cloneRepo(repo: string, dir: string): Promise<void> {
+    await this.exec(['repo', 'clone', repo, dir, '--', '--filter=blob:none', '--no-checkout'], { maxBuffer: 50 * 1024 * 1024 });
   }
 
   /** Member logins of a team ("org/slug"). */

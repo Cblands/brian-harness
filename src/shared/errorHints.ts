@@ -18,12 +18,16 @@ export function errorHint(error: string | null | undefined): string | null {
   if (/usage limit|rate limit|limit reached|429/i.test(e))
     return 'The account hit its usage limit. Wait for it to reset (see Usage), or Retry with another account.';
   if (/model.*(not found|does not exist|not_found)|unknown model/i.test(e)) return 'The model is not available to this account. Retry with another model.';
+  if (/Line could not be resolved/i.test(e)) return 'A comment points at a line GitHub cannot place. Untick or edit that comment and post again.';
+  if (/changed on GitHub since the merge was prepared|non-fast-forward/i.test(e)) return 'Someone pushed to the branch. Run the conflict resolution again.';
+  if (/left conflict markers/i.test(e)) return 'Inspect the worktree, or Retry (optionally with a stronger model).';
+  if (/No unresolved review threads/i.test(e)) return 'Nothing to do: all review threads are resolved.';
   if (/diff exceeded the maximum number of (lines|files)/i.test(e))
     return 'GitHub refuses to return diffs this large, so this PR cannot be reviewed from its diff. Review it on GitHub or locally.';
   if (/Interrupted \(app quit\)/i.test(e)) return 'Brian quit while this was running. Retry.';
   if (/didn't answer within|HTTP 50[234]|Bad Gateway|Service Unavailable|Gateway Time-?out/i.test(e)) {
     return 'GitHub was slow or unavailable (large searches with CI status can time out). Brian retries with smaller pages; Refresh to try again now.';
   }
-  if (/timed? ?out|ETIMEDOUT/i.test(e)) return 'It timed out. Retry.';
+  if (/timed? ?out|did not finish within|ETIMEDOUT/i.test(e)) return 'It timed out. Retry.';
   return null;
 }

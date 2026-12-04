@@ -8,6 +8,7 @@ export function prsHandlers(d: HandlerDeps) {
   return {
     'prs:list': () => {
       const unseen = repos.notifications.openCountsBySource('pr_', Date.now());
+      const threadCounts = repos.prs.threadCounts();
       return repos.prs.listOpen().map((pr): PrListItem => {
         const reviews = repos.prReviews.forPr(pr.id);
         const latestDone = reviews.find((r) => r.status === 'done') ?? null;
@@ -17,6 +18,15 @@ export function prsHandlers(d: HandlerDeps) {
           priorReviews: Math.max(0, reviews.length - 1),
           reviewOutdated: !!latestDone && !!pr.headSha && latestDone.headSha !== pr.headSha,
           unseen: unseen.get(pr.id) ?? 0,
+          unresolvedThreads: threadCounts.get(pr.id)?.unresolved ?? null,
+          latestCommentReview: (() => {
+            const c = pr.isMine ? repos.commentReviews.latestForPr(pr.id) : null;
+            return c ? { id: c.id, status: c.status, createdAt: c.createdAt, errorText: c.errorText } : null;
+          })(),
+          latestConflictResolution: (() => {
+            const c = pr.isMine ? repos.conflicts.latestForPr(pr.id) : null;
+            return c ? { id: c.id, status: c.status, createdAt: c.createdAt, errorText: c.errorText, progress: c.progress } : null;
+          })(),
         };
       });
     },
@@ -45,11 +55,14 @@ export function prsHandlers(d: HandlerDeps) {
         history: repos.prReviews.forPr(review.prId),
       };
     },
+    'prs:postReview': (r) => d.reviewer.post(r.reviewId, { event: r.event, body: r.body, comments: r.comments }),
     'prs:reviewDefaults': () => ({
       accountId: repos.settings.get('pr_review_account_id') || null,
       providerId: repos.settings.get('pr_review_provider_id') || null,
       modelId: repos.settings.get('pr_review_model_id') || null,
     }),
+    'prs:merge': (r) => d.prActions.merge(r.prId),
+    'prs:close': (r) => d.prActions.close(r.prId),
     'prs:reviewers': (r) => {
       const pr = repos.prs.get(r.prId);
       if (!pr?.nodeId) throw new Error('This PR is not fully loaded yet; refresh and try again');

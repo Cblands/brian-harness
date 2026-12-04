@@ -1,5 +1,5 @@
 import { ulid } from 'ulid';
-import type { PrReviewInfo } from '@shared/types';
+import type { PrReviewInfo, ReviewDraft, ReviewEvent } from '@shared/types';
 import type { DB } from '../db';
 import { bool, num, str, type Row } from './row';
 
@@ -17,6 +17,10 @@ function toReview(r: Row): PrReviewInfo {
     truncated: bool(r.truncated),
     createdAt: Number(r.created_at),
     finishedAt: num(r.finished_at),
+    draft: r.draft_json ? (JSON.parse(String(r.draft_json)) as ReviewDraft) : null,
+    postedAt: num(r.posted_at),
+    postedUrl: str(r.posted_url),
+    postedEvent: (str(r.posted_event) as ReviewEvent | null) ?? null,
   };
 }
 
@@ -36,15 +40,36 @@ export function createPrReviewsRepo(db: DB) {
     },
     update(
       id: string,
-      patch: Partial<Pick<PrReviewInfo, 'noteId' | 'accountId' | 'modelId' | 'conversationId' | 'status' | 'errorText' | 'truncated'>>,
+      patch: Partial<
+        Pick<
+          PrReviewInfo,
+          'noteId' | 'accountId' | 'modelId' | 'conversationId' | 'status' | 'errorText' | 'truncated' | 'draft' | 'postedAt' | 'postedUrl' | 'postedEvent'
+        >
+      >,
     ): PrReviewInfo {
       const cur = this.get(id);
       if (!cur) throw new Error(`Unknown review ${id}`);
       const n = { ...cur, ...patch };
       db.prepare(
         `UPDATE pr_reviews SET note_id = ?, account_id = ?, model_id = ?, conversation_id = ?, status = ?, error_text = ?, truncated = ?,
+           draft_json = ?, posted_at = ?, posted_url = ?, posted_event = ?,
            finished_at = CASE WHEN ? != 'running' THEN COALESCE(finished_at, ?) ELSE NULL END WHERE id = ?`,
-      ).run(n.noteId, n.accountId, n.modelId, n.conversationId, n.status, n.errorText, n.truncated ? 1 : 0, n.status, Date.now(), id);
+      ).run(
+        n.noteId,
+        n.accountId,
+        n.modelId,
+        n.conversationId,
+        n.status,
+        n.errorText,
+        n.truncated ? 1 : 0,
+        n.draft ? JSON.stringify(n.draft) : null,
+        n.postedAt,
+        n.postedUrl,
+        n.postedEvent,
+        n.status,
+        Date.now(),
+        id,
+      );
       return this.get(id)!;
     },
     get(id: string): PrReviewInfo | null {

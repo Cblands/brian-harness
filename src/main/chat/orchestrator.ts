@@ -357,7 +357,7 @@ export class Orchestrator {
     return { terminal, text, thinking, usage, sessionId };
   }
 
-  private recordUsage(messageId: string, account: Account, requestedModel: string | null, terminal: StreamEvent, usage: UsageReport): number {
+  private recordUsage(messageId: string | null, account: Account, requestedModel: string | null, terminal: StreamEvent, usage: UsageReport): number {
     const { repos } = this.deps;
     const servedModel = terminal.type === 'done' ? terminal.servedModel : undefined;
     const model = resolveModel(servedModel ?? requestedModel, (id) => repos.models.get(account.provider, id));
@@ -419,6 +419,15 @@ export class Orchestrator {
         },
       });
     }
+  }
+
+  /**
+   * Usage from work that doesn't go through a chat turn (e.g. a coding agent run), recorded
+   * on the account like a turn so usage, budgets and alerts stay complete.
+   */
+  /** Records an agent run's usage (no message); returns its cost in USD. */
+  recordAgentUsage(account: Account, modelId: string | null, servedModel: string | undefined, usage: UsageReport): number {
+    return this.recordUsage(null, account, modelId, { type: 'done', servedModel }, usage);
   }
 
   /** Raises the 80% (configurable) and 100% budget notifications once per account per period. */

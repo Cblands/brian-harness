@@ -35,7 +35,7 @@ export function TeamActions({ p }: { p: PrListItem }) {
           <RunningLine text="Reviewing" />
         ) : r?.status === 'done' ? (
           <LinkLine onClick={() => navigate({ view: 'prReview', reviewId: r.id })}>
-            Review ready{p.reviewOutdated ? ' · new commits since' : ''}
+            Review ready{r.postedAt ? ' · posted' : p.reviewOutdated ? ' · new commits since' : ''}
             {p.priorReviews > 0 ? ` (${p.priorReviews} prior)` : ''}
           </LinkLine>
         ) : r?.status === 'error' ? (
@@ -47,7 +47,7 @@ export function TeamActions({ p }: { p: PrListItem }) {
       <div className="act-buttons">
         <ActionsMenu items={items} />
       </div>
-      {picker && <ChoicePopover title="Review with…" onStart={start} onClose={() => setPicker(false)} />}
+      {picker && <ChoicePopover kind="review" title="Review with…" onStart={start} onClose={() => setPicker(false)} />}
     </div>
   );
 }

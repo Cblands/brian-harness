@@ -36,7 +36,7 @@ export function ActionsMenu({ items }: { items: MenuItem[] }) {
               <button
                 key={it.key}
                 role="menuitem"
-                className="menu-item"
+                className={`menu-item${it.danger ? ' danger' : ''}`}
                 disabled={!!it.disabled}
                 onClick={() => {
                   setOpen(false);

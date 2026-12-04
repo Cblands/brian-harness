@@ -30,7 +30,7 @@ export function wireIpc(d: IpcDeps): void {
   const { db, repos, registry, secrets, ctx, tracker, adminKeys, push, changed } = d.core;
   const { openMain } = d.windows;
   const { inbox, accounts, usageSync, orchestrator, gh, rescheduleGitHub } = d;
-  const { github, reviewer } = d.prs;
+  const { github, reviewer, commentReviewer, conflictResolver, prActions } = d.prs;
 
   registerIpc(
     createHandlers({
@@ -50,6 +50,9 @@ export function wireIpc(d: IpcDeps): void {
       github,
       gh,
       reviewer,
+      commentReviewer,
+      conflictResolver,
+      prActions,
       inboxChanged: () => inbox.changed(),
       rescheduleGitHub,
       openPath: async (path) => {

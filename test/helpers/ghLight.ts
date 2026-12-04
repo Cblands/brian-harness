@@ -10,6 +10,7 @@ function stubOf(pr: GhSearchPr): GhPrStub {
     updatedAt: pr.updatedAt,
     headSha: pr.headSha,
     authorLogin: pr.authorLogin,
+    isBot: pr.isBot,
   };
 }
 

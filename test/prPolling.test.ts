@@ -26,6 +26,9 @@ class Gh extends GhClient {
     if (q.includes('team-review-requested:acme/web')) return this.prs.filter((p) => p.authorLogin !== 'me');
     return [];
   }
+  override async unresolvedCounts(ids: string[]) {
+    return new Map(ids.map((id) => [id, 0]));
+  }
   override async prActivity() {
     return new Map();
   }
@@ -34,7 +37,10 @@ class Gh extends GhClient {
 function pr(n: number, over: Partial<GhSearchPr> = {}): GhSearchPr {
   return {
     nodeId: `PR_${n}`,
+    isBot: false,
     mergeable: 'MERGEABLE',
+    mergeState: 'CLEAN',
+    mergeMethod: 'SQUASH',
     repo: 'acme/web',
     number: n,
     title: `PR ${n}`,
@@ -118,14 +124,14 @@ describe('PR polling: light searches, details only where needed', () => {
     const { repos, gh, monitor, fetched } = setup();
     gh.prs = [pr(1), pr(2, { updatedAt: T0 - 30 * 86_400_000 })];
     await monitor.poll();
-    gh.prs[0] = pr(1, { mergeable: 'CONFLICTING' }); // the base moved: no updatedAt change
+    gh.prs[0] = pr(1, { mergeState: 'BEHIND' }); // the base moved: no updatedAt change
     vi.setSystemTime(T0 + 60_000);
     gh.light.calls.length = 0;
     await monitor.poll();
     expect(gh.light.calls).toEqual([]); // a timed poll reuses both rows
     await monitor.poll({ manual: true });
     expect(fetched()).toEqual(['PR_1']); // recent one only
-    expect(repos.prs.get('acme/web#1')!.mergeable).toBe('CONFLICTING');
+    expect(repos.prs.get('acme/web#1')!.mergeState).toBe('BEHIND');
   });
 
   it('a failed details lookup keeps the last snapshot (nothing is closed)', async () => {
@@ -157,7 +163,7 @@ describe('GitHub client: light search and batched details', () => {
           updatedAt: '2026-10-29T00:00:00Z',
           headRefOid: 'h',
           repository: { nameWithOwner: 'a/b' },
-          author: { login: 'renovate' },
+          author: { __typename: 'Bot', login: 'renovate' },
         });
         return JSON.stringify({
           data: { search: { pageInfo: { hasNextPage: !second, endCursor: second ? null : 'C1' }, nodes: second ? [node(2), {}] : [node(1)] } },
@@ -166,7 +172,10 @@ describe('GitHub client: light search and batched details', () => {
     );
     const out = await gh.searchPrStubs('is:pr');
     expect(firsts).toEqual(['first=100', 'first=100']);
-    expect(out.map((s) => s.nodeId)).toEqual(['N1', 'N2']);
+    expect(out.map((s) => [s.nodeId, s.isBot])).toEqual([
+      ['N1', true],
+      ['N2', true],
+    ]);
   });
 
   it('fetches details 20 per call, splits a batch GitHub times out on, and skips missing PRs', async () => {
@@ -192,13 +201,14 @@ describe('GitHub client: light search and batched details', () => {
                     updatedAt: '2026-10-02T00:00:00Z',
                     reviewDecision: null,
                     mergeable: 'MERGEABLE',
+                    mergeStateStatus: 'CLEAN',
                     additions: 1,
                     deletions: 0,
                     changedFiles: 1,
                     headRefName: 'h',
                     baseRefName: 'main',
                     headRefOid: 's',
-                    repository: { nameWithOwner: 'a/b' },
+                    repository: { nameWithOwner: 'a/b', viewerDefaultMergeMethod: 'SQUASH' },
                     author: { login: 'x' },
                     commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] },
                   },

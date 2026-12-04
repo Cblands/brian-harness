@@ -1,0 +1,188 @@
+import { mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Account, StreamEvent, UsageReport } from '@shared/types';
+import type { ClaudeCliBackend } from '../backends/claude-cli';
+import type { CodexCliBackend } from '../backends/codex-cli';
+import type { Repos } from '../db/repos/index';
+import { git } from '../platform/git';
+import { ensureRepoClone } from '../github/workspace';
+import type { GhClient } from '../github/client';
+
+export interface WorktreeAgentDeps {
+  repos: Repos;
+  gh: Pick<GhClient, 'cloneRepo'>;
+  userDataDir: string;
+  shellPath(): Promise<string>;
+  claude: Pick<ClaudeCliBackend, 'agent'>;
+  /** Codex as a coding agent; without it only Claude Code accounts can run. */
+  codex?: Pick<CodexCliBackend, 'agent'> | null;
+  /** Records the run's usage against the account; returns its cost when known. */
+  recordUsage(account: Account, modelId: string | null, servedModel: string | undefined, usage: UsageReport): number | void;
+}
+
+export interface BranchWorktree {
+  repoPath: string;
+  worktree: string;
+  /** The commit checked out (origin's head of the branch). */
+  head: string;
+}
+
+export interface AgentRunOptions {
+  cwd: string;
+  prompt: string;
+  model: string | null;
+  /** Appended to the CLI's own system prompt (Claude Code) / developer instructions (Codex). */
+  system: string;
+  /** Claude Code permission rules passed as --allowedTools (no spaces inside paths). */
+  allowedTools: string[];
+  effort?: string | null;
+  /** Codex sandbox: workspace-write lets it edit the worktree (and run commands there). */
+  writable: boolean;
+  timeoutMs: number;
+  /** Shown in errors ("The <label> did not finish within …"). */
+  label: string;
+}
+
+export type AgentRunResult =
+  | {
+      ok: true;
+      /** Everything the agent wrote. */
+      text: string;
+      servedModel?: string;
+      costUsd: number;
+    }
+  | { ok: false; error: string; retryable: boolean; costUsd: number };
+
+/** Which CLI agent an account runs (Claude Code or Codex), or null when it can't run one. */
+export function agentKind(account: Pick<Account, 'kind' | 'family'>): 'claude' | 'codex' | null {
+  if (account.kind !== 'cli') return null;
+  return account.family === 'anthropic' ? 'claude' : 'codex';
+}
+
+/**
+ * A coding agent in a throwaway git worktree: Brian's clone of the
+ * repo (or the user's mapped checkout's objects), a worktree per job under the data folder (the
+ * user's checkout is never touched), a Claude Code or Codex run with tools in it, a local commit
+ * by Brian, and a plain push. Used by conflict
+ * resolution.
+ */
+export class WorktreeAgent {
+  constructor(private readonly deps: WorktreeAgentDeps) {}
+
+  ensureRepo(repo: string, progress: (text: string) => void): Promise<string> {
+    return ensureRepoClone(this.deps, repo, progress);
+  }
+
+  worktreePath(repo: string, number: number, tag: string): string {
+    return join(this.deps.userDataDir, 'worktrees', `${repo.replace('/', '__')}-${number}-${tag}`);
+  }
+
+  /**
+   * Fetches the branch (and optionally the base) and adds a detached worktree at origin's
+   * head of the branch. Pushing `HEAD:refs/heads/<branch>` later is a plain fast-forward.
+   */
+  async branchWorktree(
+    pr: { repo: string; number: number; headRef: string; baseRef?: string | null },
+    tag: string,
+    progress: (text: string) => void,
+  ): Promise<BranchWorktree> {
+    const path = await this.deps.shellPath();
+    const repoPath = await this.ensureRepo(pr.repo, progress);
+    const refs = [`+refs/heads/${pr.headRef}:refs/remotes/origin/${pr.headRef}`];
+    if (pr.baseRef) refs.unshift(`+refs/heads/${pr.baseRef}:refs/remotes/origin/${pr.baseRef}`);
+    progress(pr.baseRef ? `Fetching ${pr.baseRef} and ${pr.headRef}` : `Fetching ${pr.headRef}`);
+    await git(repoPath, ['fetch', '--no-tags', 'origin', ...refs], { path });
+    const worktree = this.worktreePath(pr.repo, pr.number, tag);
+    await mkdir(join(worktree, '..'), { recursive: true });
+    await git(repoPath, ['worktree', 'add', '--detach', worktree, `origin/${pr.headRef}`], { path });
+    const head = (await git(worktree, ['rev-parse', 'HEAD'], { path })).stdout.trim();
+    return { repoPath, worktree, head };
+  }
+
+  async remove(repoPath: string | null, worktree: string | null): Promise<void> {
+    if (!worktree) return;
+    const path = await this.deps.shellPath();
+    if (repoPath) await git(repoPath, ['worktree', 'remove', '--force', worktree], { path, allowFail: true });
+    await rm(worktree, { recursive: true, force: true });
+  }
+
+  /** Runs one agent (Claude Code or Codex, by account) in `opts.cwd`. */
+  async run(account: Account, opts: AgentRunOptions): Promise<AgentRunResult> {
+    const kind = agentKind(account);
+    if (!kind)
+      return { ok: false, error: `${account.label} can't run a coding agent (needs a Claude Code or Codex subscription account)`, retryable: true, costUsd: 0 };
+    if (kind === 'codex' && !this.deps.codex) return { ok: false, error: 'Codex agents are not available here', retryable: true, costUsd: 0 };
+    const timeout = AbortSignal.timeout(opts.timeoutMs);
+    let text = '';
+    let served: string | undefined;
+    let costUsd = 0;
+    const events: AsyncIterable<StreamEvent> =
+      kind === 'claude'
+        ? this.deps.claude.agent(
+            account,
+            {
+              cwd: opts.cwd,
+              prompt: opts.prompt,
+              model: opts.model,
+              appendSystem: opts.system,
+              allowedTools: opts.allowedTools,
+              effort: opts.effort ?? null,
+            },
+            timeout,
+          )
+        : this.deps.codex!.agent(
+            account,
+            { cwd: opts.cwd, prompt: opts.prompt, model: opts.model, system: opts.system, writable: opts.writable, effort: opts.effort ?? null },
+            timeout,
+          );
+    for await (const ev of events) {
+      if (ev.type === 'text_delta') {
+        text += ev.text;
+      } else if (ev.type === 'usage') {
+        const c = this.deps.recordUsage(account, opts.model, served, ev.usage);
+        costUsd += typeof c === 'number' ? c : (ev.usage.reportedCostUsd ?? 0);
+      } else if (ev.type === 'done') served = ev.servedModel ?? served;
+      else if (ev.type === 'rate_limited') {
+        return { ok: false, error: `${account.label} hit its usage limit: ${ev.message}`, retryable: true, costUsd };
+      } else if (ev.type === 'error') {
+        if (timeout.aborted)
+          return { ok: false, error: `The ${opts.label} did not finish within ${Math.round(opts.timeoutMs / 60_000)} minutes`, retryable: false, costUsd };
+        return { ok: false, error: ev.message, retryable: ev.kind === 'auth' || ev.kind === 'unavailable', costUsd };
+      }
+    }
+    return { ok: true, text, servedModel: served, costUsd };
+  }
+
+  /** Commits only an in-progress merge (conflict resolution), keeping the user's git identity. */
+  async commitMerge(cwd: string, message: string[]): Promise<void> {
+    const path = await this.deps.shellPath();
+    await git(cwd, ['add', '-A'], { path });
+    await git(cwd, ['commit', '--no-verify', ...message.flatMap((m) => ['-m', m])], { path });
+  }
+
+  /**
+   * Plain push of the worktree's HEAD to the PR branch: never forced, so it fails safely if
+   * someone pushed meanwhile. Audit-logged.
+   */
+  async push(cwd: string, branch: string, action: Record<string, unknown>): Promise<void> {
+    const { repos } = this.deps;
+    const path = await this.deps.shellPath();
+    const audit = {
+      actor: 'user' as const,
+      taskKind: 'github.push',
+      integration: 'github',
+      action: { ...action, push: `HEAD:refs/heads/${branch}` },
+    };
+    try {
+      await git(cwd, ['push', 'origin', `HEAD:refs/heads/${branch}`], { path });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      repos.audit.record({ ...audit, result: 'error', detail: msg });
+      throw new Error(
+        /non-fast-forward|fetch first|rejected/.test(msg) ? `The branch changed on GitHub since this commit was prepared; run it again. (${msg})` : msg,
+        { cause: e },
+      );
+    }
+    repos.audit.record({ ...audit, result: 'ok' });
+  }
+}

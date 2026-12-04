@@ -1,3 +1,4 @@
+import type { PrRow } from '@shared/types';
 import { openDatabase, type DB } from '../../src/main/db/db';
 import { createRepos, type Repos } from '../../src/main/db/repos/index';
 import { Tracker } from '../../src/main/metrics/metrics';
@@ -6,4 +7,34 @@ import { Tracker } from '../../src/main/metrics/metrics';
 export function testDb(): { db: DB; repos: Repos; tracker: Tracker } {
   const db = openDatabase(':memory:');
   return { db, repos: createRepos(db), tracker: new Tracker(db) };
+}
+
+type PrInput = Omit<PrRow, 'closedAt'>;
+
+/**
+ * A PR as `repos.prs.upsert` takes it. The test says which PR it is, whose, and its head; everything it does not mention is a
+ * one-line change into main that is mergeable, with no review, CI or team state. `id`, `url` and `nodeId` follow from repo and number.
+ */
+export function prRow(pr: Pick<PrInput, 'repo' | 'number' | 'title' | 'authorLogin' | 'isMine' | 'headRef' | 'headSha'> & Partial<PrInput>): PrInput {
+  return {
+    id: `${pr.repo}#${pr.number}`,
+    url: `https://github.com/${pr.repo}/pull/${pr.number}`,
+    authorIsBot: false,
+    inTeam: false,
+    isDraft: false,
+    reviewDecision: null,
+    myReviewRequested: false,
+    ciState: null,
+    additions: 1,
+    deletions: 1,
+    changedFiles: 1,
+    baseRef: 'main',
+    mergeable: 'MERGEABLE',
+    mergeState: 'CLEAN',
+    mergeMethod: 'SQUASH',
+    nodeId: `PR_${pr.number}`,
+    createdAt: 1,
+    updatedAt: 2,
+    ...pr,
+  };
 }

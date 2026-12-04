@@ -11,6 +11,8 @@ import { PersonasView } from './views/Personas';
 import { SearchView } from './views/Search';
 import { SettingsView } from './views/Settings';
 import { MetricsView } from './views/Metrics';
+import { PrCommentReviewView } from './views/PrCommentReview';
+import { ConflictResolutionView } from './views/ConflictResolution';
 import { NoteView } from './views/Note';
 import { PrReviewView } from './views/PrReview';
 import { PrsView } from './views/Prs';
@@ -83,7 +85,12 @@ function Shell() {
         {NAV.map((n) => (
           <button
             key={n.view}
-            className={view.view === n.view || (n.view === 'prs' && (view.view === 'prReview' || view.view === 'note')) ? 'active' : ''}
+            className={
+              view.view === n.view ||
+              (n.view === 'prs' && (view.view === 'prReview' || view.view === 'prCommentReview' || view.view === 'conflictResolution' || view.view === 'note'))
+                ? 'active'
+                : ''
+            }
             onClick={() => navigate({ view: n.view } as NavTarget)}
           >
             {n.label}
@@ -108,6 +115,8 @@ function Shell() {
         {view.view === 'metrics' && <MetricsView />}
         {view.view === 'prs' && <PrsView focusId={view.prId} />}
         {view.view === 'prReview' && <PrReviewView reviewId={view.reviewId} />}
+        {view.view === 'prCommentReview' && <PrCommentReviewView id={view.id} />}
+        {view.view === 'conflictResolution' && <ConflictResolutionView id={view.id} />}
         {view.view === 'note' && <NoteView id={view.id} />}
         {view.view === 'settings' && <SettingsView tab={view.tab} accountId={view.accountId} />}
         {view.view === 'personas' && <PersonasView />}

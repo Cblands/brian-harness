@@ -6,6 +6,8 @@ export type NavTarget =
   | { view: 'metrics' }
   | { view: 'prs'; prId?: string }
   | { view: 'prReview'; reviewId: string }
+  | { view: 'prCommentReview'; id: string }
+  | { view: 'conflictResolution'; id: string }
   /** A brain note. */
   | { view: 'note'; id: string }
   | { view: 'personas' }

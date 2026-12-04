@@ -2,6 +2,7 @@ import type { PrListItem } from '@shared/types';
 import { api, formatRelative } from '../../api';
 import { StarButton } from '../../components/Star';
 import { Badges } from './chips';
+import { MyActions } from './MyActions';
 import { TeamActions } from './TeamActions';
 
 export function PrTable({
@@ -9,10 +10,13 @@ export function PrTable({
   mine,
   focusId,
   star,
+  checking,
 }: {
   rows: PrListItem[];
   mine: boolean;
   focusId?: string;
+  /** A refresh is running (unchecked counts show as "…"). */
+  checking: boolean;
   star: { isStarred(login: string | null): boolean; toggle(login: string): void };
 }) {
   if (rows.length === 0) return <div className="muted small">None.</div>;
@@ -24,7 +28,8 @@ export function PrTable({
         <col />
         <col className="c-age" />
         <col className="c-status" />
-        {!mine && <col className="c-actions" />}
+        <col className="c-unres" />
+        <col className="c-actions" />
       </colgroup>
       <thead>
         <tr>
@@ -32,7 +37,10 @@ export function PrTable({
           <th>{mine ? 'Title' : 'Title / author'}</th>
           <th>Age</th>
           <th>Status</th>
-          {!mine && <th>Actions</th>}
+          <th className="num" title="Unresolved review threads">
+            Unresolved
+          </th>
+          <th>Actions</th>
         </tr>
       </thead>
       <tbody>
@@ -55,8 +63,15 @@ export function PrTable({
               )}
               {!mine && (
                 <div className="small muted nowrap pr-author">
-                  {p.authorLogin && <StarButton login={p.authorLogin} on={star.isStarred(p.authorLogin)} onToggle={() => star.toggle(p.authorLogin!)} />}
+                  {p.authorLogin && !p.authorIsBot && (
+                    <StarButton login={p.authorLogin} on={star.isStarred(p.authorLogin)} onToggle={() => star.toggle(p.authorLogin!)} />
+                  )}
                   {p.authorLogin}
+                  {p.authorIsBot && (
+                    <span className="chip" style={{ marginLeft: 4 }}>
+                      bot
+                    </span>
+                  )}
                 </div>
               )}
             </td>
@@ -65,13 +80,26 @@ export function PrTable({
               {p.updatedAt - p.createdAt > 3_600_000 && <div>active {formatRelative(p.updatedAt)}</div>}
             </td>
             <td>
-              <Badges p={p} />
+              <Badges p={p} mine={mine} />
             </td>
-            {!mine && (
-              <td className="actions-cell">
-                <TeamActions p={p} />
-              </td>
-            )}
+            <td className="num small">
+              {p.unresolvedThreads === null ? (
+                checking ? (
+                  <span className="muted cursor" title="Checking unresolved review threads">
+                    …
+                  </span>
+                ) : (
+                  <span className="muted" title="Not checked yet; Refresh to check">
+                    ?
+                  </span>
+                )
+              ) : p.unresolvedThreads > 0 ? (
+                <span className="chip warn">{p.unresolvedThreads}</span>
+              ) : (
+                <span className="muted">0</span>
+              )}
+            </td>
+            <td className="actions-cell">{mine ? <MyActions p={p} /> : <TeamActions p={p} />}</td>
           </tr>
         ))}
       </tbody>

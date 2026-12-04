@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { InvokeResponse } from '@shared/ipc';
+import type { DraftReviewComment, PrReviewInfo, PrRow, ReviewEvent } from '@shared/types';
 import { api, formatRelative, formatTime } from '../api';
 import { Markdown } from '../components/Markdown';
 import { PrRunPage, RunProgress } from '../components/PrRunPage';
@@ -47,7 +48,7 @@ export function PrReviewView({ reviewId }: { reviewId: string }) {
           {review.headSha && <span className="chip">at {review.headSha.slice(0, 7)}</span>}
           {pr && review.headSha && pr.headSha && pr.headSha !== review.headSha && <span className="chip warn">PR has new commits since this review</span>}
           {review.truncated && <span className="chip warn">diff truncated</span>}
-          <span>Local draft · not posted to GitHub</span>
+          <span>{review.postedAt ? 'Posted to GitHub' : 'Local draft · not posted to GitHub'}</span>
         </>
       }
     >
@@ -62,11 +63,163 @@ export function PrReviewView({ reviewId }: { reviewId: string }) {
           ))}
         </div>
       )}
+      {review.status === 'done' && <DraftPanel review={review} pr={pr} onPosted={load} />}
       <div className="card" style={{ marginTop: 16 }}>
-        {review.status === 'running' && <RunProgress text="Reviewing" />}
+        {review.status === 'running' && <RunProgress card={false} text="Reviewing" />}
         {review.status === 'error' && <div className="error-text">{`Review failed: ${review.errorText}`}</div>}
         {note && <Markdown text={note.body} />}
       </div>
     </PrRunPage>
+  );
+}
+
+const EVENT_LABEL: Record<ReviewEvent, string> = {
+  COMMENT: 'Comment',
+  APPROVE: 'Approve',
+  REQUEST_CHANGES: 'Request changes',
+  PENDING: 'Pending (finish on GitHub)',
+};
+
+const ANCHOR_NOTE: Record<DraftReviewComment['anchor'], string | null> = {
+  line: null,
+  file: 'line not in the diff: posted as a file comment',
+  body: 'file not in this PR: added to the overall comment',
+};
+
+interface CommentDraft {
+  checked: boolean;
+  body: string;
+}
+
+/** The proposed GitHub review: editable overall comment, inline comments and event, then Post. */
+function DraftPanel({ review, pr, onPosted }: { review: PrReviewInfo; pr: PrRow | null; onPosted(): void }) {
+  const { showError, notify } = useData();
+  const draft = review.draft;
+  const [event, setEvent] = useState<ReviewEvent>(draft?.event ?? 'COMMENT');
+  const [body, setBody] = useState(draft?.body ?? '');
+  const [comments, setComments] = useState<Record<string, CommentDraft>>({});
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setEvent(review.draft?.event ?? 'COMMENT');
+    setBody(review.draft?.body ?? '');
+    setComments(Object.fromEntries((review.draft?.comments ?? []).map((c) => [c.id, { checked: true, body: c.body }])));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resets the editor only when a different review is shown
+  }, [review.id]);
+
+  if (review.postedAt) {
+    return (
+      <div className="card row wrap" style={{ marginTop: 16 }}>
+        <span style={{ color: 'var(--ok)' }}>
+          ✓ Posted to GitHub as {EVENT_LABEL[review.postedEvent ?? 'COMMENT'].toLowerCase()} {formatRelative(review.postedAt)}
+        </span>
+        {review.postedUrl && (
+          <a href={review.postedUrl} target="_blank" rel="noreferrer">
+            Open on GitHub ↗
+          </a>
+        )}
+      </div>
+    );
+  }
+  if (!draft) {
+    return (
+      <div className="card muted small" style={{ marginTop: 16 }}>
+        This review was drafted before reviews could be posted. Re-review to get draft comments you can post.
+      </div>
+    );
+  }
+
+  const selected = draft.comments.filter((c) => comments[c.id]?.checked && comments[c.id]!.body.trim());
+  const set = (id: string, patch: Partial<CommentDraft>) => setComments((cur) => ({ ...cur, [id]: { ...cur[id]!, ...patch } }));
+  const moved = !!pr?.headSha && !!review.headSha && pr.headSha !== review.headSha;
+  const post = () => {
+    const what = `${EVENT_LABEL[event].toLowerCase()} review${selected.length ? ` with ${selected.length} comment${selected.length === 1 ? '' : 's'}` : ''}`;
+    if (
+      !confirm(
+        `Post a ${what} on ${pr ? `${pr.repo}#${pr.number}` : 'this PR'} as you?${event === 'PENDING' ? '\n\nIt stays pending (visible only to you) until you submit it on GitHub.' : ''}`,
+      )
+    )
+      return;
+    setBusy(true);
+    api
+      .invoke('prs:postReview', {
+        reviewId: review.id,
+        event,
+        body,
+        comments: selected.map((c) => ({ id: c.id, body: comments[c.id]!.body })),
+      })
+      .then(() => {
+        notify(event === 'PENDING' ? 'Pending review created on GitHub; submit it there' : 'Review posted to GitHub');
+        onPosted();
+      })
+      .catch(showError)
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <div className="card stack" style={{ marginTop: 16 }} data-testid="draft-review">
+      <div className="row wrap">
+        <strong>Proposed review</strong>
+        <span className="muted small">Not posted · edit anything, untick what you don't want</span>
+        <span className="spacer" />
+        <select aria-label="Review type" value={event} disabled={busy} onChange={(e) => setEvent(e.target.value as ReviewEvent)}>
+          {(Object.keys(EVENT_LABEL) as ReviewEvent[]).map((k) => (
+            <option key={k} value={k}>
+              {EVENT_LABEL[k]}
+              {k === draft.event ? ' (recommended)' : ''}
+            </option>
+          ))}
+        </select>
+        <button className="primary" disabled={busy || (!body.trim() && selected.length === 0 && event !== 'APPROVE')} onClick={post}>
+          {busy ? 'Posting…' : `Post review${selected.length ? ` (${selected.length} comment${selected.length === 1 ? '' : 's'})` : ''}`}
+        </button>
+      </div>
+      {draft.parseError && (
+        <div className="small" style={{ color: 'var(--warn)' }}>
+          {draft.parseError}. You can still write an overall comment and post it.
+        </div>
+      )}
+      {moved && (
+        <div className="small" style={{ color: 'var(--warn)' }}>
+          The PR has new commits since this review. Comments are placed on the reviewed commit and may show as outdated; consider Re-review.
+        </div>
+      )}
+      <label className="stack small" style={{ gap: 4 }}>
+        <span className="muted">Overall comment</span>
+        <textarea
+          rows={3}
+          value={body}
+          disabled={busy}
+          placeholder={event === 'APPROVE' ? 'Overall comment (optional when approving)' : 'Overall comment (required to request changes)'}
+          onChange={(e) => setBody(e.target.value)}
+        />
+      </label>
+      {draft.comments.length === 0 && !draft.parseError && <span className="muted small">No inline comments: the review found nothing to flag.</span>}
+      {draft.comments.map((c) => {
+        const d = comments[c.id] ?? { checked: true, body: c.body };
+        const note = ANCHOR_NOTE[c.anchor];
+        return (
+          <div key={c.id} className="action-row" data-comment={c.id}>
+            <label className="row" style={{ alignItems: 'flex-start' }}>
+              <input type="checkbox" disabled={busy} checked={d.checked} onChange={(e) => set(c.id, { checked: e.target.checked })} />
+              <span className="stack" style={{ gap: 4, flex: 1, minWidth: 0 }}>
+                <span className="row wrap small">
+                  <strong>{c.id}</strong>
+                  <code>
+                    {c.path}
+                    {c.line ? `:${c.side === 'LEFT' ? 'L' : ''}${c.line}` : ''}
+                  </code>
+                  {c.kind === 'question' && <span className="chip accent">question</span>}
+                  {c.severity && (
+                    <span className={`chip ${/blocker/i.test(c.severity) ? 'danger' : /should/i.test(c.severity) ? 'warn' : ''}`}>{c.severity}</span>
+                  )}
+                  {note && <span className="muted">{note}</span>}
+                </span>
+                <textarea rows={3} disabled={busy} value={d.body} onChange={(e) => set(c.id, { body: e.target.value })} />
+              </span>
+            </label>
+          </div>
+        );
+      })}
+    </div>
   );
 }

@@ -20,6 +20,7 @@ function toPr(r: Row): PrRow {
     title: String(r.title),
     url: String(r.url),
     authorLogin: str(r.author_login),
+    authorIsBot: bool(r.author_is_bot),
     isMine: bool(r.is_mine),
     inTeam: bool(r.in_team),
     isDraft: bool(r.is_draft),
@@ -33,6 +34,8 @@ function toPr(r: Row): PrRow {
     baseRef: str(r.base_ref),
     headSha: str(r.head_sha),
     mergeable: str(r.mergeable),
+    mergeState: str(r.merge_state),
+    mergeMethod: str(r.merge_method),
     nodeId: str(r.node_id),
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
@@ -44,17 +47,19 @@ export function createPrsRepo(db: DB) {
   const prs = {
     upsert(p: Omit<PrRow, 'closedAt'>, now: number): void {
       db.prepare(
-        `INSERT INTO prs (id, repo, number, title, url, author_login, is_mine, in_team, is_draft, review_decision, my_review_requested,
+        `INSERT INTO prs (id, repo, number, title, url, author_login, author_is_bot, merge_state, merge_method, is_mine, in_team, is_draft, review_decision, my_review_requested,
            ci_state, additions, deletions, changed_files, head_ref, base_ref, head_sha, created_at, updated_at, last_seen_at, closed_at)
-         VALUES (@id, @repo, @number, @title, @url, @authorLogin, @isMine, @inTeam, @isDraft, @reviewDecision, @myReviewRequested,
+         VALUES (@id, @repo, @number, @title, @url, @authorLogin, @authorIsBot, @mergeState, @mergeMethod, @isMine, @inTeam, @isDraft, @reviewDecision, @myReviewRequested,
            @ciState, @additions, @deletions, @changedFiles, @headRef, @baseRef, @headSha, @createdAt, @updatedAt, @now, NULL)
          ON CONFLICT (id) DO UPDATE SET title = excluded.title, url = excluded.url, author_login = excluded.author_login,
+           author_is_bot = excluded.author_is_bot, merge_state = excluded.merge_state, merge_method = excluded.merge_method,
            is_mine = excluded.is_mine, in_team = excluded.in_team, is_draft = excluded.is_draft, review_decision = excluded.review_decision,
            my_review_requested = excluded.my_review_requested, ci_state = excluded.ci_state, additions = excluded.additions,
            deletions = excluded.deletions, changed_files = excluded.changed_files, head_ref = excluded.head_ref, base_ref = excluded.base_ref,
            head_sha = excluded.head_sha, updated_at = excluded.updated_at, last_seen_at = excluded.last_seen_at, closed_at = NULL`,
       ).run({
         ...p,
+        authorIsBot: p.authorIsBot ? 1 : 0,
         isMine: p.isMine ? 1 : 0,
         inTeam: p.inTeam ? 1 : 0,
         isDraft: p.isDraft ? 1 : 0,
@@ -95,6 +100,22 @@ export function createPrsRepo(db: DB) {
         `UPDATE prs SET comment_count = ?, review_comment_count = ?, last_comment_id = ?, last_comment_at = ?, last_review_id = ?,
            last_review_at = ?, activity_at = ? WHERE id = ?`,
       ).run(a.commentCount, a.reviewCommentCount, a.lastCommentId, a.lastCommentAt, a.lastReviewId, a.lastReviewAt, at, id);
+    },
+    setUnresolved(id: string, count: number, at: number): void {
+      db.prepare('UPDATE prs SET unresolved_threads = ?, threads_checked_at = ? WHERE id = ?').run(count, at, id);
+    },
+    /** Unresolved thread counts and when they were last checked, for open PRs. */
+    threadCounts(): Map<string, { unresolved: number | null; checkedAt: number | null }> {
+      const rows = db.prepare('SELECT id, unresolved_threads, threads_checked_at FROM prs WHERE closed_at IS NULL').all() as Row[];
+      return new Map(rows.map((r) => [String(r.id), { unresolved: num(r.unresolved_threads), checkedAt: num(r.threads_checked_at) }]));
+    },
+    /** Brian merged or closed it: out of the open list now, not at the next poll. */
+    markClosed(id: string, state: 'merged' | 'closed', at: number): void {
+      db.prepare('UPDATE prs SET closed_at = ?, final_state = ? WHERE id = ?').run(at, state, id);
+    },
+    /** Brian changed what GitHub will report (e.g. pushed a conflict resolution); GitHub recomputes. */
+    setLocalMergeState(id: string, mergeState: string, mergeable: string): void {
+      db.prepare('UPDATE prs SET merge_state = ?, mergeable = ? WHERE id = ?').run(mergeState, mergeable, id);
     },
     setFinalState(id: string, state: 'merged' | 'closed'): void {
       db.prepare('UPDATE prs SET final_state = ? WHERE id = ?').run(state, id);

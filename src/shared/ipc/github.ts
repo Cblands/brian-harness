@@ -15,8 +15,11 @@ export const githubRequests = {
       pollMinutes: z.number().int().min(0).max(60),
       maxDiffChars: z.number().int().min(5_000).max(1_000_000),
       reviewEffort: z.enum(['default', 'low', 'medium', 'high', 'xhigh', 'max']),
+      includeBots: z.boolean(),
       autoTeammates: z.boolean(),
       starred: z.array(z.string().regex(/^[A-Za-z0-9-]{1,39}$/, 'GitHub login')).max(200),
+      /** owner/repo → absolute path of an existing local checkout (used for conflict resolution). */
+      localRepos: z.record(z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'owner/repo'), z.string().min(1).max(1000).startsWith('/', 'absolute path')),
     })
     .partial(),
 } as const;

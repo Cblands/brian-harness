@@ -5,6 +5,79 @@ export interface FileChunk {
   changes: number;
 }
 
+/** Lines of each file that GitHub accepts inline comments on: RIGHT = new file, LEFT = old file. */
+export type DiffLineMap = Map<string, { right: Set<number>; left: Set<number> }>;
+
+export function diffLineMap(diff: string): DiffLineMap {
+  const map: DiffLineMap = new Map();
+  for (const c of splitDiff(diff)) {
+    const entry = { right: new Set<number>(), left: new Set<number>() };
+    map.set(c.path, entry);
+    walkHunks(c.text, (kind, oldN, newN) => {
+      if (kind !== '-') entry.right.add(newN);
+      if (kind !== '+') entry.left.add(oldN);
+    });
+  }
+  return map;
+}
+
+/**
+ * Calls `fn` for each hunk line with its old/new line numbers, using the header's counts to
+ * know where a hunk ends (so a trailing blank line is never mistaken for context).
+ * Returns the per-line numbering for `numberDiff`.
+ */
+function walkHunks(text: string, fn?: (kind: ' ' | '+' | '-', oldN: number, newN: number) => void): (string | null)[] {
+  const gutter: (string | null)[] = [];
+  let oldN = 0;
+  let newN = 0;
+  let oldLeft = 0;
+  let newLeft = 0;
+  for (const l of text.split('\n')) {
+    const h = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(l);
+    if (h) {
+      oldN = Number(h[1]);
+      oldLeft = h[2] === undefined ? 1 : Number(h[2]);
+      newN = Number(h[3]);
+      newLeft = h[4] === undefined ? 1 : Number(h[4]);
+      gutter.push(null);
+      continue;
+    }
+    if (oldLeft <= 0 && newLeft <= 0) {
+      gutter.push(null);
+      continue;
+    }
+    if (l.startsWith('+')) {
+      fn?.('+', oldN, newN);
+      gutter.push(String(newN++));
+      newLeft--;
+    } else if (l.startsWith('-')) {
+      fn?.('-', oldN, newN);
+      gutter.push(`L${oldN++}`);
+      oldLeft--;
+    } else if (l.startsWith(' ') || l === '') {
+      fn?.(' ', oldN, newN);
+      gutter.push(String(newN));
+      oldN++;
+      newN++;
+      oldLeft--;
+      newLeft--;
+    } else gutter.push(null); // "\ No newline at end of file"
+  }
+  return gutter;
+}
+
+/**
+ * The diff with a line-number gutter, so findings and inline comments cite real lines:
+ * new-file numbers for added and context lines, `L<n>` (old file) for removed lines.
+ */
+export function numberDiff(text: string): string {
+  const gutter = walkHunks(text);
+  return text
+    .split('\n')
+    .map((l, i) => (gutter[i] ? `${gutter[i]!.padStart(6)} ${l}` : l))
+    .join('\n');
+}
+
 /**
  * Which files to send first when a diff is over the cap: source (0), then tests (1), then
  * generated, lock, vendored and snapshot files (2).

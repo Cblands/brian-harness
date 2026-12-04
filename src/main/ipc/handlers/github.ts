@@ -19,6 +19,8 @@ export function githubHandlers(d: HandlerDeps) {
       if (r.maxDiffChars !== undefined) repos.settings.set('github_max_diff_chars', String(r.maxDiffChars));
       if (r.reviewEffort !== undefined) repos.settings.set('github_review_effort', r.reviewEffort);
       if (r.autoTeammates !== undefined) repos.settings.set('github_auto_teammates', r.autoTeammates ? '1' : '0');
+      if (r.includeBots !== undefined) repos.settings.set('github_include_bots', r.includeBots ? '1' : '0');
+      if (r.localRepos) repos.settings.set('github_local_repos', JSON.stringify(r.localRepos));
       d.rescheduleGitHub();
       return readGitHubSettings(repos);
     },

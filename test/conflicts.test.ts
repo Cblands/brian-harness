@@ -1,0 +1,256 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import type { Account, StreamEvent } from '@shared/types';
+import { mergeBadge } from '@shared/mergeBadge';
+import { hasConflictMarkers } from '../src/main/platform/git';
+import { GhClient } from '../src/main/github/client';
+import { AGENT_ALLOWED_TOOLS, ConflictResolver } from '../src/main/github/conflicts';
+import { PrActions } from '../src/main/github/prActions';
+import { prRow, testDb } from './helpers/db';
+
+const tmp = mkdtempSync(join(tmpdir(), 'brian-conflicts-'));
+afterAll(() => execFileSync('rm', ['-rf', tmp]));
+
+const sh = (cwd: string, ...args: string[]) =>
+  execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' });
+
+/** A bare "GitHub" origin with main and feature diverging on the same line of a.txt. */
+function makeOrigin(name: string, conflict = true): { origin: string; checkout: string } {
+  const root = join(tmp, name);
+  const origin = join(root, 'origin.git');
+  const seed = join(root, 'seed');
+  execFileSync('mkdir', ['-p', origin, seed]);
+  sh(origin, 'init', '--bare', '-q');
+  sh(seed, 'init', '-q');
+  writeFileSync(join(seed, 'a.txt'), 'one\nshared\nthree\n');
+  writeFileSync(join(seed, 'b.txt'), 'untouched\n');
+  sh(seed, 'add', '.');
+  sh(seed, 'commit', '-qm', 'base');
+  sh(seed, 'checkout', '-qb', 'feature');
+  writeFileSync(join(seed, 'a.txt'), 'one\nfeature change\nthree\n');
+  sh(seed, 'commit', '-qam', 'feature');
+  sh(seed, 'checkout', '-q', 'main');
+  writeFileSync(join(seed, conflict ? 'a.txt' : 'b.txt'), conflict ? 'one\nmain change\nthree\n' : 'main only\n');
+  sh(seed, 'commit', '-qam', 'main');
+  sh(seed, 'remote', 'add', 'origin', origin);
+  sh(seed, 'push', '-q', 'origin', 'main', 'feature');
+  // The user's own checkout, mapped in Settings (Brian never clones in these tests).
+  const checkout = join(root, 'checkout');
+  sh(root, 'clone', '-q', origin, checkout);
+  return { origin, checkout };
+}
+
+/** Stands in for Claude Code: keeps both sides of every conflict hunk. */
+class FakeAgent {
+  calls: { cwd: string; prompt: string; allowedTools: string[] }[] = [];
+  mode: 'resolve' | 'leave' = 'resolve';
+  async *agent(_a: Account, opts: { cwd: string; prompt: string; allowedTools: string[] }): AsyncIterable<StreamEvent> {
+    this.calls.push(opts);
+    if (this.mode === 'resolve') {
+      const text = await readFile(join(opts.cwd, 'a.txt'), 'utf8');
+      await writeFile(join(opts.cwd, 'a.txt'), text.replace(/^(<{7}|={7}|>{7}).*\n/gm, ''));
+    }
+    yield { type: 'text_delta', text: 'Let me look at the files.' };
+    yield { type: 'text_delta', text: '## Summary\nKept both lines.\n\n## Files\n### a.txt\nBoth.\n\n## Risks\nNone.' };
+    yield { type: 'usage', usage: { input: 1000, output: 100, cacheRead: 0, cacheWrite: 0, reportedCostUsd: 0.03 } };
+    yield { type: 'done', servedModel: 'claude-sonnet-5' };
+  }
+}
+
+class WriteGh extends GhClient {
+  merged: string[] = [];
+  closed: string[] = [];
+  constructor() {
+    super(async () => '');
+  }
+  override async mergePr(url: string, method: string) {
+    this.merged.push(`${url} ${method}`);
+  }
+  override async closePr(url: string) {
+    this.closed.push(url);
+  }
+}
+
+function setup(localRepos: Record<string, string> = {}) {
+  const { db, repos, tracker } = testDb();
+  const gh = new WriteGh();
+  const agent = new FakeAgent();
+  const notes: string[] = [];
+  const usage: number[] = [];
+  const acct = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max', config: { configDir: null } });
+  repos.settings.set('github_local_repos', JSON.stringify(localRepos));
+  const resolver = new ConflictResolver({
+    repos,
+    gh,
+    claude: agent,
+    userDataDir: join(tmp, `ud-${Math.random().toString(36).slice(2)}`),
+    shellPath: async () => process.env.PATH ?? '',
+    notifier: {
+      notify: (n: { title: string }) => {
+        notes.push(n.title);
+        return true;
+      },
+    },
+    tracker,
+    recordUsage: (_a, _m, _s, u) => usage.push(u.reportedCostUsd ?? 0),
+    onChanged: () => {},
+  });
+  const base = {
+    repo: 'o/r',
+    title: 'Feature',
+    url: 'https://github.com/o/r/pull/9',
+    authorLogin: 'me',
+    reviewDecision: 'APPROVED' as const,
+    headRef: 'feature',
+    headSha: 's1',
+    mergeable: 'CONFLICTING',
+    mergeState: 'DIRTY',
+    nodeId: 'PR_n',
+  };
+  repos.prs.upsert(prRow({ ...base, number: 9, isMine: true }), Date.now());
+  repos.prs.upsert(prRow({ ...base, number: 10, isMine: false, authorLogin: 'bob' }), Date.now());
+  return { db, repos, tracker, gh, agent, resolver, acct, notes, usage };
+}
+
+describe('merge badge', () => {
+  it('separates approval from mergeability', () => {
+    const b = (mergeState: string | null, mergeable: string | null = null, isDraft = false) => mergeBadge({ mergeState, mergeable, isDraft, closedAt: null });
+    expect(b('CLEAN')).toMatchObject({ label: 'mergeable', tone: 'ok', canMerge: true, conflicts: false });
+    expect(b('HAS_HOOKS')?.canMerge).toBe(true);
+    expect(b('UNSTABLE')).toMatchObject({ label: 'mergeable · checks failing', canMerge: true });
+    expect(b('BEHIND')).toMatchObject({ label: 'behind base', canMerge: false });
+    expect(b('BLOCKED')).toMatchObject({ label: 'blocked', canMerge: false });
+    expect(b('DIRTY')).toMatchObject({ label: 'conflicts', conflicts: true, canMerge: false });
+    expect(b('UNKNOWN', 'CONFLICTING')?.conflicts).toBe(true);
+    expect(b('UNKNOWN')).toMatchObject({ tone: 'muted', canMerge: false });
+    expect(b('DRAFT', null, true)).toBeNull();
+    expect(mergeBadge({ mergeState: 'CLEAN', mergeable: null, isDraft: false, closedAt: 5 })).toBeNull();
+  });
+});
+
+describe('ConflictResolver', () => {
+  it('resolves in a worktree, commits locally, reports, and pushes only when allowed (plain push)', async () => {
+    const { origin, checkout } = makeOrigin('happy');
+    const { repos, agent, resolver, notes, usage, db } = setup({ 'o/r': checkout });
+    const originHead = sh(origin, 'rev-parse', 'feature').trim();
+    expect(() => resolver.start('o/r#10', { accountId: null, modelId: null })).toThrow(/your own PRs/);
+
+    const r = await resolver.start('o/r#9', { accountId: null, modelId: null }).done;
+    expect(r).toMatchObject({ status: 'ready', files: ['a.txt'], modelId: 'claude-sonnet-5', errorText: null });
+    expect(agent.calls[0]!.allowedTools).toEqual(AGENT_ALLOWED_TOOLS);
+    expect(agent.calls[0]!.prompt).toContain('- a.txt');
+    expect(existsSync(r.worktreePath!)).toBe(true);
+    const merged = readFileSync(join(r.worktreePath!, 'a.txt'), 'utf8');
+    expect(hasConflictMarkers(merged)).toBe(false);
+    expect(merged).toContain('feature change');
+    expect(merged).toContain('main change');
+    // A two-parent merge commit exists locally; nothing reached origin yet.
+    expect(sh(r.worktreePath!, 'rev-list', '--parents', '-n1', 'HEAD').trim().split(' ')).toHaveLength(3);
+    expect(sh(origin, 'rev-parse', 'feature').trim()).toBe(originHead);
+    // The user's checkout is untouched (still on main, clean).
+    expect(sh(checkout, 'status', '--porcelain')).toBe('');
+
+    const note = repos.brainNotes.get(r.noteId!)!;
+    expect(note.kind).toBe('conflict_resolution');
+    expect(note.body.startsWith('## Summary\nKept both lines.')).toBe(true);
+    expect(note.body).toContain('## How the conflicts were resolved');
+    expect(notes).toEqual(['Conflicts resolved (not pushed): o/r#9']);
+    expect(usage).toEqual([0.03]);
+    expect((db.prepare("SELECT COUNT(*) AS n FROM app_events WHERE kind = 'pr_conflicts_resolved'").get() as { n: number }).n).toBe(1);
+
+    expect(sh(origin, 'rev-parse', 'feature').trim()).toBe(originHead);
+    await resolver.push(r.id);
+    const pushed = repos.conflicts.get(r.id)!;
+    expect(pushed).toMatchObject({ status: 'pushed', worktreePath: null });
+    // The conflicts badge clears at once (GitHub recomputes; the next poll brings the real state).
+    expect(repos.prs.get('o/r#9')).toMatchObject({ mergeState: 'UNKNOWN', mergeable: 'UNKNOWN' });
+    expect(existsSync(r.worktreePath!)).toBe(false);
+    const newHead = sh(origin, 'rev-parse', 'feature').trim();
+    expect(sh(origin, 'merge-base', '--is-ancestor', originHead, newHead)).toBe(''); // fast-forward, no force
+    expect(sh(origin, 'merge-base', '--is-ancestor', 'main', newHead)).toBe('');
+    const audit = db.prepare("SELECT result FROM audit_log WHERE task_kind = 'github.push'").all() as { result: string }[];
+    expect(audit.map((a) => a.result)).toEqual(['ok']);
+  });
+
+  it('refuses to push over a branch that moved on GitHub', async () => {
+    const { origin, checkout } = makeOrigin('moved');
+    const { repos, resolver, db } = setup({ 'o/r': checkout });
+    const r = await resolver.start('o/r#9', { accountId: null, modelId: null }).done;
+    // Someone pushes to the PR branch meanwhile.
+    const other = join(tmp, 'moved', 'other');
+    sh(join(tmp, 'moved'), 'clone', '-q', '-b', 'feature', origin, other);
+    writeFileSync(join(other, 'c.txt'), 'new\n');
+    sh(other, 'add', '.');
+    sh(other, '-c', 'user.name=O', 'commit', '-qm', 'more');
+    sh(other, 'push', '-q', 'origin', 'feature');
+    const moved = sh(origin, 'rev-parse', 'feature').trim();
+    await expect(resolver.push(r.id)).rejects.toThrow(/changed on GitHub/);
+    expect(sh(origin, 'rev-parse', 'feature').trim()).toBe(moved);
+    expect(repos.conflicts.get(r.id)!.status).toBe('ready');
+    expect((db.prepare("SELECT result FROM audit_log WHERE task_kind = 'github.push'").get() as { result: string }).result).toBe('error');
+  });
+
+  it('fails (keeping the worktree) when markers remain, and reports a clean merge without the agent', async () => {
+    const { checkout } = makeOrigin('left');
+    const s = setup({ 'o/r': checkout });
+    s.agent.mode = 'leave';
+    const r = await s.resolver.start('o/r#9', { accountId: null, modelId: null }).done;
+    expect(r.status).toBe('error');
+    expect(r.errorText).toMatch(/left conflict markers in: a\.txt/);
+    expect(existsSync(r.worktreePath!)).toBe(true);
+    await s.resolver.discard(r.id);
+    expect(existsSync(r.worktreePath!)).toBe(false);
+
+    const clean = makeOrigin('clean', false);
+    const c = setup({ 'o/r': clean.checkout });
+    const r2 = await c.resolver.start('o/r#9', { accountId: null, modelId: null }).done;
+    expect(r2).toMatchObject({ status: 'clean', files: [] });
+    expect(c.agent.calls).toHaveLength(0);
+  });
+
+  it('marks runs interrupted by a quit as failed at startup', async () => {
+    const { repos, resolver } = setup();
+    const r = repos.conflicts.create({ prId: 'o/r#9', headRef: 'feature', baseRef: 'main', headSha: null, accountId: null, modelId: null });
+    await resolver.recoverInterrupted();
+    expect(repos.conflicts.get(r.id)).toMatchObject({ status: 'error', errorText: 'Interrupted (app quit)' });
+  });
+});
+
+describe('PrActions', () => {
+  it('merges and closes only my PRs, in write mode, when mergeable, with audit', async () => {
+    const { repos, gh, tracker, db } = setup();
+    let polls = 0;
+    let changes = 0;
+    // The background poll never resolves here: merge must not wait for it.
+    const prActions = new PrActions({ repos, gh, tracker, afterWrite: () => (polls++, new Promise<void>(() => {})), onChanged: () => changes++ });
+    await expect(prActions.close('o/r#10')).rejects.toThrow(/your own PRs/);
+    await expect(prActions.merge('o/r#9')).rejects.toThrow(/Not mergeable right now \(conflicts\)/);
+    const pr = repos.prs.get('o/r#9')!;
+    repos.prs.upsert({ ...pr, mergeable: 'MERGEABLE', mergeState: 'CLEAN' }, Date.now());
+    // A double click while the first merge is in flight is refused.
+    const first = prActions.merge('o/r#9');
+    await expect(prActions.merge('o/r#9')).rejects.toThrow(/Already merging/);
+    await first;
+    // Out of the open list immediately, marked merged; no waiting for the next poll.
+    expect(repos.prs.listOpen().map((p) => p.id)).not.toContain('o/r#9');
+    expect(repos.prs.get('o/r#9')).toMatchObject({ closedAt: expect.any(Number) });
+    expect(polls).toBe(1);
+    expect(changes).toBe(1);
+    await expect(prActions.close('o/r#9')).rejects.toThrow(/already closed/);
+    repos.prs.upsert({ ...repos.prs.get('o/r#10')!, isMine: true, url: 'https://github.com/o/r/pull/10' }, Date.now());
+    await prActions.close('o/r#10');
+    expect(repos.prs.listOpen().map((p) => p.id)).not.toContain('o/r#10');
+    expect(gh.merged).toEqual(['https://github.com/o/r/pull/9 SQUASH']);
+    expect(gh.closed).toEqual(['https://github.com/o/r/pull/10']);
+    expect(polls).toBe(2);
+    const audit = db.prepare('SELECT task_kind, result FROM audit_log ORDER BY rowid').all();
+    expect(audit).toEqual([
+      { task_kind: 'github.merge', result: 'ok' },
+      { task_kind: 'github.close', result: 'ok' },
+    ]);
+  });
+});

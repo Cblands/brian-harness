@@ -1,3 +1,5 @@
+import type { PrCommentReview } from './commentReviews';
+import type { ConflictResolution } from './conflicts';
 import type { PrReviewInfo, ReviewEffort } from './reviews';
 
 // ---------------------------------------------------------------- GitHub PRs
@@ -12,6 +14,8 @@ export interface PrRow {
   title: string;
   url: string;
   authorLogin: string | null;
+  /** Author is a bot account (Dependabot, Renovate, github-actions, …). */
+  authorIsBot: boolean;
   isMine: boolean;
   inTeam: boolean;
   isDraft: boolean;
@@ -26,6 +30,10 @@ export interface PrRow {
   headSha: string | null;
   /** MERGEABLE | CONFLICTING | UNKNOWN */
   mergeable: string | null;
+  /** GitHub mergeStateStatus: CLEAN | BLOCKED | BEHIND | DIRTY | UNSTABLE | HAS_HOOKS | DRAFT | UNKNOWN */
+  mergeState: string | null;
+  /** The viewer's default merge method for the repo: MERGE | SQUASH | REBASE */
+  mergeMethod: string | null;
   /** GraphQL node id (for batched activity lookups). */
   nodeId: string | null;
   createdAt: number;
@@ -41,6 +49,10 @@ export interface PrListItem extends PrRow {
   reviewOutdated: boolean;
   /** Open inbox items about this PR (approvals, comments, CI, …). */
   unseen: number;
+  /** Unresolved review threads (null until first checked). */
+  unresolvedThreads: number | null;
+  latestCommentReview: Pick<PrCommentReview, 'id' | 'status' | 'createdAt' | 'errorText'> | null;
+  latestConflictResolution: Pick<ConflictResolution, 'id' | 'status' | 'createdAt' | 'errorText' | 'progress'> | null;
 }
 
 export interface GitHubSettings {
@@ -52,8 +64,12 @@ export interface GitHubSettings {
   pollMinutes: number;
   /** Cap on the diff sent with a review (whole files, source first). */
   maxDiffChars: number;
-  /** Claude Code --effort for reviews ('default' = the CLI's own). */
+  /** Claude Code --effort for reviews, comment reviews and conflict resolution ('default' = the CLI's own). */
   reviewEffort: ReviewEffort;
+  /** Optional "owner/repo" → local checkout path; otherwise Brian keeps its own clone. */
+  localRepos: Record<string, string>;
+  /** Include PRs opened by bots (Dependabot, Renovate, …). Off by default. */
+  includeBots: boolean;
   /** Include PRs authored by every member of the selected teams (fetched from GitHub). */
   autoTeammates: boolean;
   /** Logins whose PRs get their own "Starred" section (also always subscribed). */

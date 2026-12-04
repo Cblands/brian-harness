@@ -6,16 +6,24 @@ import m003 from './migrations/003_app_events.sql?raw';
 import m004 from './migrations/004_usage_sync.sql?raw';
 import m005 from './migrations/005_prs_brain.sql?raw';
 import m006 from './migrations/006_pr_notifications.sql?raw';
+import m007 from './migrations/007_comment_reviews.sql?raw';
+import m008 from './migrations/008_bot_prs.sql?raw';
+import m009 from './migrations/009_merge_conflicts.sql?raw';
+import m010 from './migrations/010_review_drafts.sql?raw';
+import prCommentResolver from '../personas/pr-comment-resolver.md?raw';
 import codeReviewEngineer from '../personas/code-review-engineer.md?raw';
 import { DEFAULT_PERSONAS, DEFAULT_SETTINGS, SEED_MODELS } from './seed';
 
 export type DB = Database.Database;
 
 /** Ordered migrations; index + 1 is the PRAGMA user_version after applying. Append only. */
-export const MIGRATIONS: string[] = [m001, m002, m003, m004, m005, m006];
+export const MIGRATIONS: string[] = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010];
 
 /** Built-in personas: inserted once by key; user edits are kept; they can't be deleted. */
-export const BUILTIN_PERSONAS = [{ key: 'code-review-engineer', name: 'Code Review Engineer', systemPrompt: codeReviewEngineer.trim() }];
+export const BUILTIN_PERSONAS = [
+  { key: 'code-review-engineer', name: 'Code Review Engineer', systemPrompt: codeReviewEngineer.trim() },
+  { key: 'pr-comment-resolver', name: 'PR Comment Resolver', systemPrompt: prCommentResolver.trim() },
+];
 
 export function openDatabase(path: string): DB {
   const db = new Database(path);

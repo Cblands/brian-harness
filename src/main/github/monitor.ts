@@ -24,6 +24,8 @@ export function readGitHubSettings(repos: Repos): GitHubSettings {
     reviewEffort: ((REVIEW_EFFORTS as readonly string[]).includes(repos.settings.get('github_review_effort') ?? '')
       ? repos.settings.get('github_review_effort')
       : 'high') as ReviewEffort,
+    includeBots: repos.settings.get('github_include_bots') === '1',
+    localRepos: readJsonSetting<Record<string, string> | null>(repos.settings, 'github_local_repos', null) ?? {},
     autoTeammates: repos.settings.get('github_auto_teammates') !== '0',
     starred: list('github_starred'),
   };
@@ -76,7 +78,10 @@ export const STALE_PER_POLL = 60;
 export function fromStored(prev: PrRow, stub: GhPrStub): GhSearchPr {
   return {
     nodeId: stub.nodeId,
+    isBot: stub.isBot,
     mergeable: prev.mergeable,
+    mergeState: prev.mergeState,
+    mergeMethod: prev.mergeMethod,
     repo: stub.repo,
     number: stub.number,
     title: prev.title,
@@ -151,6 +156,7 @@ export interface PrEvent {
 }
 
 const DAY = 86_400_000;
+const THREADS_TTL_MS = 3_600_000;
 
 type Classified = GhSearchPr & { isMine: boolean; inTeam: boolean; myReviewRequested: boolean };
 
@@ -281,7 +287,7 @@ export class GitHubPrMonitor implements Monitor {
    * trigger one follow-up poll, so the promise resolves on data that reflects their request.
    */
   /**
-   * `manual` (the Refresh button): also re-fetch details of every
+   * `manual` (the Refresh button, and writes that just changed GitHub): also re-fetch details of every
    * PR active in the last 7 days (what the list shows by default), so badges are current at once.
    */
   poll(opts: { manual?: boolean } = {}): Promise<void> {
@@ -342,6 +348,9 @@ export class GitHubPrMonitor implements Monitor {
       const results = await mapLimit(queries, 3, async ({ key, q }) => ({ key, list: await gh.searchPrStubs(q) }));
       for (const { key, list } of results) {
         for (const stub of list) {
+          // Bot PRs (Dependabot, Renovate, …) are dropped unless opted in: not stored, no
+          // notifications, no API spent on their details or comment counts.
+          if (stub.isBot && !settings.includeBots) continue;
           const id = `${stub.repo}#${stub.number}`;
           const entry = stubs.get(id) ?? { stub, keys: new Set<string>() };
           entry.keys.add(key);
@@ -411,6 +420,7 @@ export class GitHubPrMonitor implements Monitor {
           title: pr.title,
           url: pr.url,
           authorLogin: pr.authorLogin,
+          authorIsBot: pr.isBot,
           isMine: pr.isMine,
           inTeam: pr.inTeam,
           isDraft: pr.isDraft,
@@ -424,6 +434,8 @@ export class GitHubPrMonitor implements Monitor {
           baseRef: pr.baseRef,
           headSha: pr.headSha,
           mergeable: pr.mergeable,
+          mergeState: pr.mergeState,
+          mergeMethod: pr.mergeMethod,
           nodeId: pr.nodeId,
           createdAt: pr.createdAt,
           updatedAt: pr.updatedAt,
@@ -458,10 +470,46 @@ export class GitHubPrMonitor implements Monitor {
       }
     }
 
+    // Unresolved review-thread counts: my PRs every poll (resolving a thread may not move
+    // updatedAt), others when they changed or hourly. Shown in the PRs table.
+    this.deps.onChanged();
+    const counts = repos.prs.threadCounts();
+    const stale = rows.filter((r) => {
+      const c = counts.get(r.id);
+      return r.cur.isMine || !c?.checkedAt || !r.prev || r.cur.updatedAt > r.prev.updatedAt || now - c.checkedAt > THREADS_TTL_MS;
+    });
+    // Mine and never-checked PRs first (a table of "not checked yet" is useless), then the rest;
+    // the table refreshes after each batch instead of only when the whole poll ends.
+    const first = stale.filter((r) => r.cur.isMine || !counts.get(r.id)?.checkedAt);
+    const rest = stale.filter((r) => !first.includes(r));
+    for (const batch of [first, rest]) {
+      if (!batch.length) continue;
+      try {
+        await this.refreshCounts(batch.map((r) => r.id));
+      } catch (e) {
+        pollError ??= `Unresolved-comment counts failed: ${e instanceof Error ? e.message : String(e)}`;
+      }
+      this.deps.onChanged();
+    }
+
     for (const e of events) this.raise(e, now);
     if (!baselineAt) repos.settings.set('github_baseline_at', String(now));
     repos.settings.set('github_last_poll_at', String(now));
     this.state = { ...this.state, lastPollAt: now, lastPollError: pollError };
+  }
+
+  /** Re-checks unresolved review threads for these PRs (also used right after actions run). */
+  async refreshCounts(prIds: string[]): Promise<void> {
+    const { repos, gh } = this.deps;
+    const byNode = new Map<string, string>();
+    for (const id of prIds) {
+      const nodeId = repos.prs.get(id)?.nodeId;
+      if (nodeId) byNode.set(nodeId, id);
+    }
+    if (!byNode.size) return;
+    const counts = await gh.unresolvedCounts([...byNode.keys()]);
+    const at = Date.now();
+    for (const [nodeId, n] of counts) repos.prs.setUnresolved(byNode.get(nodeId)!, n, at);
   }
 
   /** Every event goes to onEvent and to the inbox. */

@@ -158,6 +158,35 @@ export class CodexCliBackend implements ChatBackend {
     return { status: 'no_data', detail: 'No Codex turns recorded for this account yet; limits appear after its first turn' };
   }
 
+  /**
+   * Runs Codex as a coding agent in `cwd` (a throwaway worktree). `writable` = the
+   * workspace-write sandbox (edits and commands inside the worktree, no network); otherwise
+   * read-only. Like chat turns, the account's own config.toml is ignored.
+   */
+  async *agent(
+    account: Account,
+    opts: { cwd: string; prompt: string; model: string | null; system: string; writable: boolean; effort?: string | null },
+    signal: AbortSignal,
+  ): AsyncIterable<StreamEvent> {
+    const bin = await this.binary();
+    if (!bin) {
+      yield { type: 'error', kind: 'unavailable', message: 'codex CLI not found on PATH (npm i -g @openai/codex)' };
+      return;
+    }
+    const parser = new CodexStreamParser();
+    yield* runNdjson({
+      procs: this.ctx.procs,
+      command: bin,
+      args: codexAgentArgs(opts),
+      env: await this.env(account),
+      cwd: opts.cwd,
+      stdin: opts.prompt,
+      signal,
+      onLine: (obj) => parser.parse(obj),
+      onExit: (code, stderr) => cliExitEvent('codex', code, stderr, stderr.slice(-1000)),
+    });
+  }
+
   async *stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<StreamEvent> {
     const bin = await this.binary();
     if (!bin) {
@@ -178,6 +207,22 @@ export class CodexCliBackend implements ChatBackend {
       onExit: (code, stderr) => cliExitEvent('codex', code, stderr, stderr.slice(-1000)),
     });
   }
+}
+
+/** Codex's reasoning effort for an --effort-style level (it has no xhigh/max). */
+export function codexEffort(e: string | null | undefined): string | null {
+  if (!e) return null;
+  return e === 'low' || e === 'medium' || e === 'high' ? e : 'high';
+}
+
+export function codexAgentArgs(opts: { model: string | null; system: string; writable: boolean; effort?: string | null }): string[] {
+  const args = ['exec', '--json', '--ignore-user-config', '--skip-git-repo-check', '-c', `sandbox_mode="${opts.writable ? 'workspace-write' : 'read-only'}"`];
+  if (opts.model) args.push('-m', opts.model);
+  const effort = codexEffort(opts.effort);
+  if (effort) args.push('-c', `model_reasoning_effort="${effort}"`);
+  if (opts.system) args.push('-c', `developer_instructions=${JSON.stringify(opts.system)}`);
+  args.push('-');
+  return args;
 }
 
 /** Newest session logs under sessions/YYYY/MM/DD, by modification time. */

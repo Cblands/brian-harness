@@ -9,10 +9,19 @@ export const prsRequests = {
   /** markOpened: the user is viewing it (counts pr_review_opened once per open). */
   'prs:getReview': z.object({ reviewId: id, markOpened: z.boolean().optional() }),
   'prs:reviewDefaults': z.void(),
+  /** Posts the (edited) draft of a local review to GitHub as the gh user. */
+  'prs:postReview': z.object({
+    reviewId: id,
+    event: z.enum(['COMMENT', 'APPROVE', 'REQUEST_CHANGES', 'PENDING']),
+    body: z.string().max(60_000),
+    comments: z.array(z.object({ id: z.string().min(1).max(20), body: z.string().max(60_000) })).max(200),
+  }),
   /** The user opened the PR on GitHub: resolves its open inbox items. */
   'prs:seen': z.object({ prId: z.string().min(1).max(300) }),
   /** Who approved / requested changes / is still requested (fetched from GitHub on demand). */
   'prs:reviewers': z.object({ prId: z.string().min(1).max(300) }),
+  'prs:merge': z.object({ prId: z.string().min(1).max(300) }),
+  'prs:close': z.object({ prId: z.string().min(1).max(300) }),
 } as const;
 
 export interface PrsResponses {
@@ -25,9 +34,12 @@ export interface PrsResponses {
     note: BrainNote | null;
     history: PrReviewInfo[];
   };
+  'prs:postReview': { url: string | null };
   'prs:reviewDefaults': { accountId: string | null; providerId: string | null; modelId: string | null };
   'prs:seen': number;
   'prs:reviewers': PrReviewers;
+  'prs:merge': void;
+  'prs:close': void;
 }
 
 export interface PrsPushes {
