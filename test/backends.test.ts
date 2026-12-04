@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { StreamEvent } from '@shared/types';
+import type { Message, StreamEvent } from '@shared/types';
 import { ClaudeStreamParser, claudeArgs } from '../src/main/backends/claude-cli';
 import { CodexStreamParser, codexArgs } from '../src/main/backends/codex-cli';
 import { runNdjson } from '../src/main/backends/cliRunner';
 import { classifyErrorText } from '../src/main/backends/errors';
 import type { TurnRequest } from '../src/main/backends/types';
-import { serializeForCli } from '../src/main/chat/transcript';
+import { buildHistory, resumableSession, serializeForCli } from '../src/main/chat/transcript';
 import { ProcessRegistry } from '../src/main/platform/procs';
 
 // Shapes captured from claude 2.1.212 and codex-cli 0.158.0 on 2026-09-28.
@@ -158,7 +158,47 @@ describe('error classification', () => {
   });
 });
 
+const msg = (seq: number, role: Message['role'], text: string, over: Partial<Message> = {}): Message => ({
+  id: `M${seq}`,
+  conversationId: 'C',
+  seq,
+  role,
+  content: { blocks: [{ type: 'text', text }] },
+  accountId: null,
+  modelId: null,
+  backendSessionId: null,
+  status: 'complete',
+  errorText: null,
+  meta: {},
+  createdAt: seq,
+  ...over,
+});
+
 describe('transcript', () => {
+  it('drops failed turns, merges consecutive users, keeps aborted partials', () => {
+    const h = buildHistory([
+      msg(1, 'user', 'q1'),
+      msg(2, 'assistant', '', { status: 'error' }),
+      msg(3, 'user', 'q1 again'),
+      msg(4, 'assistant', 'partial', { status: 'aborted' }),
+      msg(5, 'user', 'q2'),
+      msg(6, 'assistant', 'a2'),
+    ]);
+    expect(h).toEqual([
+      { role: 'user', text: 'q1\n\nq1 again' },
+      { role: 'assistant', text: 'partial\n\n[response interrupted]' },
+      { role: 'user', text: 'q2' },
+      { role: 'assistant', text: 'a2' },
+    ]);
+  });
+
+  it('resumes only when the previous assistant turn was this account', () => {
+    const ms = [msg(1, 'user', 'q'), msg(2, 'assistant', 'a', { accountId: 'A1', backendSessionId: 'S1' })];
+    expect(resumableSession(ms, 'A1')).toBe('S1');
+    expect(resumableSession(ms, 'A2')).toBeNull();
+    expect(resumableSession([...ms, msg(3, 'user', 'q'), msg(4, 'assistant', 'b', { accountId: 'A2' })], 'A1')).toBeNull();
+  });
+
   it('serializes history for CLI replay', () => {
     expect(serializeForCli([], 'hi')).toBe('hi');
     const s = serializeForCli(

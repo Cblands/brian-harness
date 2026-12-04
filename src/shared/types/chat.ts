@@ -65,3 +65,17 @@ export type StreamEvent =
   | { type: 'rate_limited'; resetsAt: number | null; message: string }
   | { type: 'done'; stopReason?: string; servedModel?: string; raw?: unknown }
   | { type: 'error'; kind: ErrorKind; message: string };
+
+/** Orchestrator-level events pushed to the renderer on `chat:event`. */
+export type TurnEvent =
+  | StreamEvent
+  | { type: 'attempt'; accountId: string; modelId: string | null }
+  | { type: 'failover'; fromAccountId: string; reason: string }
+  | { type: 'final'; message: Message };
+
+export interface ChatEvent {
+  turnId: string;
+  conversationId: string;
+  messageId: string;
+  events: TurnEvent[];
+}

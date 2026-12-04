@@ -1,24 +1,33 @@
 import type { DB } from '../db';
 import { createProvidersRepo } from './providers';
+import { createAccountsRepo } from './accounts';
 import { createPersonasRepo } from './personas';
 import { createConversationsRepo } from './conversations';
+import { createUsageRepo } from './usage';
 import { createSettingsRepo } from './settings';
 import { createSearchRepo } from './search';
 
+export { messageBodyText } from './conversations';
 export { toFtsQuery } from './search';
 
 export function createRepos(db: DB) {
   const { models } = createProvidersRepo(db);
+  const { accounts, secrets, rateLimits } = createAccountsRepo(db);
   const { personas } = createPersonasRepo(db);
   const { conversations, messages } = createConversationsRepo(db);
+  const { usage } = createUsageRepo(db);
   const { settings } = createSettingsRepo(db);
   const { search } = createSearchRepo(db);
 
   return {
+    accounts,
+    secrets,
     models,
     personas,
     conversations,
     messages,
+    usage,
+    rateLimits,
     settings,
     search,
   };

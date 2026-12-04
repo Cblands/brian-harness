@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { app } from 'electron';
 import { ProcessRegistry } from './platform/procs';
+import { wireOrchestrator } from './app/chat';
 import { wireCore } from './app/core';
 import { wireIpc } from './app/ipc';
 import { wireShutdown } from './app/lifecycle';
@@ -26,9 +27,10 @@ app.whenReady().then(() => {
   // Packaged builds get the crane from the bundle's .icns; dev runs borrow the source PNG.
   if (!app.isPackaged) app.dock?.setIcon(join(__dirname, '../../build/icon.png'));
 
-  // ---- Core ----
+  // ---- Core, chat ----
   const core = wireCore({ procs });
   const windows = mainWindowController({ paths, rendererUrl, isQuitting: () => quitting });
+  const orchestrator = wireOrchestrator({ core });
 
   // ---- IPC, window ----
   wireIpc();
@@ -43,6 +45,7 @@ app.whenReady().then(() => {
   wireShutdown({
     core,
     setQuitting: () => (quitting = true),
+    orchestrator,
   });
 });
 

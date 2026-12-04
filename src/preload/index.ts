@@ -2,7 +2,12 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { HarnessBridge, InvokeResult, PushChannel } from '@shared/ipc';
 
 // Record<PushChannel, true> makes the compiler insist every push channel is listed here.
-const PUSH_CHANNEL_SET: Record<PushChannel, true> = {};
+const PUSH_CHANNEL_SET: Record<PushChannel, true> = {
+  'chat:event': true,
+  'usage:changed': true,
+  'accounts:changed': true,
+  'conversations:changed': true,
+};
 const PUSH_CHANNELS = Object.keys(PUSH_CHANNEL_SET) as PushChannel[];
 
 const bridge: HarnessBridge = {

@@ -8,9 +8,10 @@ import { createRepos } from '../db/repos/index';
 import type { ProcessRegistry } from '../platform/procs';
 import { PushBus } from '../platform/push';
 import { resolveShellPath } from '../platform/shellEnv';
-import type { Core } from './context';
+import { KeychainSecrets } from '../providers/secrets';
+import type { Changed, Core } from './context';
 
-/** The data folder, the database and its repos, the push bus, backends. */
+/** The data folder, the database and its repos, the push bus, backends, secrets. */
 export function wireCore(d: { procs: ProcessRegistry }): Core {
   const { procs } = d;
   const userDataDir = app.getPath('userData');
@@ -30,6 +31,9 @@ export function wireCore(d: { procs: ProcessRegistry }): Core {
   };
   void resolveShellPath();
   const registry = new BackendRegistry(ctx);
+  const secrets = new KeychainSecrets(repos);
 
-  return { userDataDir, db, repos, push, ctx, registry, procs };
+  const changed: Changed = (what) => push.send(`${what}:changed`, undefined);
+
+  return { userDataDir, db, repos, push, ctx, registry, secrets, procs, changed };
 }

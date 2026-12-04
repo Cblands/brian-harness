@@ -56,9 +56,25 @@ export function createConversationsRepo(db: DB) {
       ).run(id, input.title ?? 'New chat', input.personaId ?? null, input.accountId ?? null, input.modelId ?? null, now, now);
       return this.get(id)!;
     },
+    update(id: string, patch: Partial<Pick<Conversation, 'title' | 'personaId' | 'defaultAccountId' | 'defaultModelId' | 'archived'>>): Conversation {
+      const cur = this.get(id);
+      if (!cur) throw new Error(`Unknown conversation ${id}`);
+      const next = { ...cur, ...patch };
+      db.prepare(
+        `UPDATE conversations SET title = ?, persona_id = ?, default_account_id = ?, default_model_id = ?,
+           archived = ?, updated_at = ? WHERE id = ?`,
+      ).run(next.title, next.personaId, next.defaultAccountId, next.defaultModelId, next.archived ? 1 : 0, Date.now(), id);
+      return this.get(id)!;
+    },
+    touch(id: string): void {
+      db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(Date.now(), id);
+    },
   };
 
   const messages = {
+    list(conversationId: string): Message[] {
+      return (db.prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY seq').all(conversationId) as Row[]).map(toMessage);
+    },
     get(id: string): Message | null {
       const r = db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Row | undefined;
       return r ? toMessage(r) : null;
@@ -92,6 +108,16 @@ export function createConversationsRepo(db: DB) {
           Date.now(),
         );
       })();
+      return this.get(id)!;
+    },
+    update(id: string, patch: Partial<Pick<Message, 'content' | 'accountId' | 'modelId' | 'backendSessionId' | 'status' | 'errorText' | 'meta'>>): Message {
+      const cur = this.get(id);
+      if (!cur) throw new Error(`Unknown message ${id}`);
+      const next = { ...cur, ...patch };
+      db.prepare(
+        `UPDATE messages SET content_json = ?, account_id = ?, model_id = ?, backend_session_id = ?, status = ?, error_text = ?, meta_json = ?
+         WHERE id = ?`,
+      ).run(JSON.stringify(next.content), next.accountId, next.modelId, next.backendSessionId, next.status, next.errorText, JSON.stringify(next.meta), id);
       return this.get(id)!;
     },
     index(message: Message): void {

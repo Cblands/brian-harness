@@ -19,6 +19,13 @@ function toModel(r: Row): ModelInfo {
 export function createProvidersRepo(db: DB) {
   type PriceFields = Pick<ModelInfo, 'inPrice' | 'outPrice' | 'cacheReadPrice' | 'cacheWritePrice'>;
   const models = {
+    /** All models for a provider, or every provider. */
+    list(provider?: Provider): ModelInfo[] {
+      const rows = provider
+        ? db.prepare('SELECT * FROM models WHERE provider = ? ORDER BY display_name').all(provider)
+        : db.prepare('SELECT * FROM models ORDER BY provider, display_name').all();
+      return (rows as Row[]).map(toModel);
+    },
     get(provider: Provider, id: string): ModelInfo | null {
       const r = db.prepare('SELECT * FROM models WHERE provider = ? AND id = ?').get(provider, id) as Row | undefined;
       return r ? toModel(r) : null;

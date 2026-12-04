@@ -29,3 +29,14 @@ export interface Account {
   budgetPeriod: BudgetPeriod;
   createdAt: number;
 }
+
+export interface RateLimitWindow {
+  accountId: string;
+  /** five_hour | seven_day | seven_day_<model> | window_<n>m */
+  kind: string;
+  resetsAt: number | null;
+  /** Fraction of the window left, 0..1. Null when only a status is known. */
+  remaining: number | null;
+  status: string | null;
+  updatedAt: number;
+}

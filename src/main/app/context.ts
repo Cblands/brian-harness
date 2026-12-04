@@ -4,18 +4,24 @@ import type { DB } from '../db/db';
 import type { Repos } from '../db/repos/index';
 import type { ProcessRegistry } from '../platform/procs';
 import type { PushBus } from '../platform/push';
+import type { KeychainSecrets } from '../providers/secrets';
+
+/** Tells every renderer that one of the app-wide lists changed. */
+export type Changed = (what: 'accounts' | 'conversations' | 'usage') => void;
 
 /**
  * What nearly every wiring stage needs: storage, the push bus to the renderers, the
- * backends. Built once by wireCore (core.ts) and never mutated.
+ * backends and the secret stores. Built once by wireCore (core.ts) and never mutated.
  */
 export interface Core {
   userDataDir: string;
   db: DB;
   repos: Repos;
   push: PushBus;
-  /** The context every backend gets. */
+  /** The context every backend gets (called `ctx` in the handler deps). */
   ctx: BackendContext;
   registry: BackendRegistry;
+  secrets: KeychainSecrets;
   procs: ProcessRegistry;
+  changed: Changed;
 }

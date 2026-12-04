@@ -1,0 +1,359 @@
+import { ulid } from 'ulid';
+import type { Account, ContentBlock, Message, MessageMeta, Provider, StreamEvent, TurnAttempt, TurnEvent, UsageReport } from '@shared/types';
+import type { Repos } from '../db/repos/index';
+import type { BackendRegistry } from '../backends/registry';
+import type { ChatBackend, TurnRequest } from '../backends/types';
+import { computeCost, periodStart, resolveModel } from '../usage/usage';
+import { orderCandidates } from './accountPolicy';
+import { buildSystemPrompt } from './systemPrompt';
+import { buildHistory, resumableSession } from './transcript';
+
+/** Cooldown when a limit signal carries no reset time. */
+export const DEFAULT_COOLDOWN_MS = 15 * 60_000;
+
+export interface SecretStore {
+  get(accountId: string): string | null;
+  has(accountId: string): boolean;
+}
+
+export interface OrchestratorDeps {
+  repos: Repos;
+  registry: BackendRegistry;
+  secrets: SecretStore;
+  /** Streams turn events to the UI (batched by the caller). */
+  emit(turnId: string, conversationId: string, messageId: string, event: TurnEvent): void;
+  /** Called after every finished turn (usage, accounts, conversations may have changed). */
+  onTurnFinished?(message: Message): void;
+  now?(): number;
+}
+
+export interface SendInput {
+  conversationId: string;
+  text: string;
+  /** null = policy (Auto). */
+  accountId: string | null;
+  /** null = backend default. */
+  modelId: string | null;
+}
+
+interface ActiveTurn {
+  controller: AbortController;
+  conversationId: string;
+  messageId: string;
+}
+
+export class Orchestrator {
+  private readonly active = new Map<string, ActiveTurn>();
+  private readonly now: () => number;
+
+  constructor(private readonly deps: OrchestratorDeps) {
+    this.now = deps.now ?? Date.now;
+  }
+
+  /**
+   * Persists the user message and an assistant placeholder, then runs the turn in the
+   * background. `done` resolves with the final assistant message.
+   */
+  send(input: SendInput): { turnId: string; userMessage: Message; assistantMessage: Message; done: Promise<Message> } {
+    const { repos } = this.deps;
+    const conv = repos.conversations.get(input.conversationId);
+    if (!conv) throw new Error('Conversation not found');
+    for (const t of this.active.values()) {
+      if (t.conversationId === conv.id) throw new Error('A turn is already running in this conversation');
+    }
+    const prior = repos.messages.list(conv.id);
+    const userMessage = repos.messages.append({
+      conversationId: conv.id,
+      role: 'user',
+      content: { blocks: [{ type: 'text', text: input.text }] },
+      status: 'complete',
+    });
+    repos.messages.index(userMessage);
+    const assistantMessage = repos.messages.append({
+      conversationId: conv.id,
+      role: 'assistant',
+      content: { blocks: [] },
+      status: 'streaming',
+      accountId: input.accountId,
+      modelId: input.modelId,
+    });
+    if (conv.title === 'New chat') {
+      repos.conversations.update(conv.id, { title: titleFrom(input.text) });
+    } else {
+      repos.conversations.touch(conv.id);
+    }
+    const turnId = ulid();
+    const controller = new AbortController();
+    this.active.set(turnId, { controller, conversationId: conv.id, messageId: assistantMessage.id });
+    const done = this.run(turnId, input, prior, assistantMessage, controller.signal)
+      .catch((err: unknown) =>
+        this.finish(turnId, assistantMessage.id, {
+          status: 'error',
+          errorText: err instanceof Error ? err.message : String(err),
+        }),
+      )
+      .finally(() => this.active.delete(turnId));
+    return { turnId, userMessage, assistantMessage, done };
+  }
+
+  abort(turnId: string): void {
+    this.active.get(turnId)?.controller.abort();
+  }
+
+  abortAll(): void {
+    for (const t of this.active.values()) t.controller.abort();
+  }
+
+  activeTurns() {
+    return [...this.active.entries()].map(([turnId, t]) => ({ turnId, conversationId: t.conversationId, messageId: t.messageId }));
+  }
+
+  private async run(turnId: string, input: SendInput, prior: Message[], placeholder: Message, signal: AbortSignal): Promise<Message> {
+    const { repos, registry, secrets } = this.deps;
+    const conv = repos.conversations.get(input.conversationId)!;
+    const persona = conv.personaId ? repos.personas.get(conv.personaId) : null;
+    const system = buildSystemPrompt({ persona });
+    const history = buildHistory(prior);
+    const emit = (e: TurnEvent) => this.deps.emit(turnId, conv.id, placeholder.id, e);
+
+    const provider = this.resolveProvider(input);
+    const modelId = input.modelId;
+    const allAccounts = repos.accounts.list();
+    const { candidates, skipped } = orderCandidates({
+      accounts: allAccounts,
+      provider,
+      preferredAccountId: input.accountId,
+      now: this.now(),
+      spend: (id) => this.periodSpend(allAccounts.find((a) => a.id === id)!),
+      hasSecret: (id) => secrets.has(id),
+    });
+    const meta: MessageMeta = { ...placeholder.meta, attempts: [], skipped };
+    const attempts = meta.attempts!;
+
+    if (candidates.length === 0) {
+      const why = skipped.length ? skipped.map((s) => `${labelOf(allAccounts, s.accountId)}: ${s.reason}`).join('; ') : `no ${provider} accounts configured`;
+      return this.finish(turnId, placeholder.id, { status: 'error', errorText: `No eligible account: ${why}`, meta });
+    }
+
+    for (let i = 0; i < candidates.length; i++) {
+      const account = candidates[i]!;
+      const backend = registry.forAccount(account);
+      const secret = account.kind === 'api' ? secrets.get(account.id) : null;
+      const resumeSessionId = account.kind === 'cli' ? resumableSession(prior, account.id) : null;
+      emit({ type: 'attempt', accountId: account.id, modelId: modelId });
+      repos.messages.update(placeholder.id, { accountId: account.id, modelId: modelId, meta });
+
+      let result = await this.attempt(
+        backend,
+        {
+          account,
+          secret,
+          model: modelId,
+          system,
+          history,
+          prompt: input.text,
+          resumeSessionId,
+        },
+        signal,
+        emit,
+      );
+
+      // A stale CLI session (deleted or expired) shouldn't fail the turn: replay instead.
+      if (resumeSessionId && result.terminal.type === 'error' && result.terminal.kind === 'other' && !result.text) {
+        attempts.push(attemptOf(account, modelId, 'error', `resume failed, replaying: ${result.terminal.message}`, this.now()));
+        emit({ type: 'failover', fromAccountId: account.id, reason: 'session resume failed; replaying history' });
+        result = await this.attempt(
+          backend,
+          {
+            account,
+            secret,
+            model: modelId,
+            system,
+            history,
+            prompt: input.text,
+            resumeSessionId: null,
+          },
+          signal,
+          emit,
+        );
+      }
+
+      const { terminal, text, thinking, usage, sessionId } = result;
+      if (usage) this.recordUsage(placeholder.id, account, modelId, terminal, usage);
+
+      if (terminal.type === 'done') {
+        attempts.push(attemptOf(account, modelId, 'ok', undefined, this.now()));
+        meta.servedModel = terminal.servedModel;
+        meta.stopReason = terminal.stopReason;
+        const blocks: ContentBlock[] = [];
+        if (thinking) blocks.push({ type: 'thinking', text: thinking });
+        blocks.push({ type: 'text', text: text || (terminal.stopReason === 'refusal' ? '[The model declined to answer]' : '') });
+        return this.finish(turnId, placeholder.id, {
+          status: 'complete',
+          content: { blocks, raw: terminal.raw },
+          accountId: account.id,
+          backendSessionId: sessionId,
+          meta,
+        });
+      }
+
+      if (terminal.type === 'rate_limited') {
+        const until = terminal.resetsAt && terminal.resetsAt > this.now() ? terminal.resetsAt : this.now() + DEFAULT_COOLDOWN_MS;
+        repos.accounts.setCooldown(account.id, until, truncate(terminal.message, 200));
+        attempts.push(attemptOf(account, modelId, 'rate_limited', terminal.message, this.now()));
+        if (i < candidates.length - 1) emit({ type: 'failover', fromAccountId: account.id, reason: `rate limited: ${terminal.message}` });
+        continue;
+      }
+
+      // terminal.type === 'error'
+      if (terminal.kind === 'aborted') {
+        attempts.push(attemptOf(account, modelId, 'aborted', undefined, this.now()));
+        const blocks: ContentBlock[] = [];
+        if (thinking) blocks.push({ type: 'thinking', text: thinking });
+        blocks.push({ type: 'text', text });
+        return this.finish(turnId, placeholder.id, {
+          status: 'aborted',
+          content: { blocks },
+          accountId: account.id,
+          backendSessionId: null,
+          meta,
+        });
+      }
+      if (terminal.kind === 'auth' || terminal.kind === 'unavailable') {
+        attempts.push(attemptOf(account, modelId, terminal.kind, terminal.message, this.now()));
+        if (i < candidates.length - 1) emit({ type: 'failover', fromAccountId: account.id, reason: `${terminal.kind}: ${terminal.message}` });
+        continue;
+      }
+      attempts.push(attemptOf(account, modelId, 'error', terminal.message, this.now()));
+      return this.finish(turnId, placeholder.id, {
+        status: 'error',
+        errorText: terminal.message,
+        content: { blocks: text ? [{ type: 'text', text }] : [] },
+        accountId: account.id,
+        meta,
+      });
+    }
+
+    const summary = attempts.map((a) => `${labelOf(allAccounts, a.accountId)}: ${a.outcome}`).join('; ');
+    return this.finish(turnId, placeholder.id, { status: 'error', errorText: `All accounts failed: ${summary}`, meta });
+  }
+
+  /** Streams one backend attempt, forwarding UI events and collecting the result. */
+  private async attempt(backend: ChatBackend, req: TurnRequest, signal: AbortSignal, emit: (e: TurnEvent) => void) {
+    let text = '';
+    let thinking = '';
+    let usage: UsageReport | null = null;
+    let sessionId: string | null = null;
+    let terminal: Extract<StreamEvent, { type: 'done' | 'error' | 'rate_limited' }> | null = null;
+    for await (const ev of backend.stream(req, signal)) {
+      switch (ev.type) {
+        case 'text_delta':
+          text += ev.text;
+          emit(ev);
+          break;
+        case 'thinking_delta':
+          thinking += ev.text;
+          emit(ev);
+          break;
+        case 'usage':
+          usage = ev.usage;
+          break;
+        case 'session':
+          sessionId = ev.sessionId;
+          break;
+        case 'rate_limit_window':
+          this.deps.repos.rateLimits.upsertFromStream({
+            accountId: req.account.id,
+            kind: ev.kind,
+            resetsAt: ev.resetsAt,
+            remaining: ev.remaining ?? null,
+            status: ev.status,
+          });
+          break;
+        case 'done':
+        case 'error':
+        case 'rate_limited':
+          terminal = ev;
+          break;
+        default:
+          emit(ev);
+      }
+      if (terminal) break;
+    }
+    terminal ??= signal.aborted
+      ? { type: 'error', kind: 'aborted', message: 'Aborted' }
+      : { type: 'error', kind: 'other', message: 'Backend ended without a result' };
+    return { terminal, text, thinking, usage, sessionId };
+  }
+
+  private recordUsage(messageId: string, account: Account, requestedModel: string | null, terminal: StreamEvent, usage: UsageReport): number {
+    const { repos } = this.deps;
+    const servedModel = terminal.type === 'done' ? terminal.servedModel : undefined;
+    const model = resolveModel(servedModel ?? requestedModel, (id) => repos.models.get(account.provider, id));
+    const { costUsd, costSource } = computeCost(usage, model, account);
+    repos.usage.insert({
+      messageId,
+      accountId: account.id,
+      modelId: model?.id ?? servedModel ?? requestedModel,
+      input: usage.input,
+      output: usage.output,
+      cacheRead: usage.cacheRead,
+      cacheWrite: usage.cacheWrite,
+      costUsd,
+      costSource,
+    });
+    return costUsd;
+  }
+
+  private periodSpend(account: Account): number {
+    return this.deps.repos.usage.spendSince(account.id, periodStart(account.budgetPeriod, this.now()));
+  }
+
+  private resolveProvider(input: SendInput): Provider {
+    const { repos } = this.deps;
+    const acct = input.accountId ? repos.accounts.get(input.accountId) : null;
+    if (acct && input.modelId) {
+      const own = repos.models.get(acct.provider, input.modelId);
+      const elsewhere = repos.models.list().find((m) => m.id === input.modelId && m.provider !== acct.provider);
+      if (!own && elsewhere) throw new Error(`${elsewhere.displayName} is not served by ${acct.label} (${acct.provider})`);
+    }
+    if (acct) return acct.provider;
+    if (input.modelId) {
+      const owners = repos.models.list().filter((m) => m.id === input.modelId);
+      if (owners.length === 1) return owners[0]!.provider;
+      return input.modelId.startsWith('claude') ? 'anthropic' : 'openai';
+    }
+    return 'anthropic';
+  }
+
+  private finish(
+    turnId: string,
+    messageId: string,
+    patch: Partial<Pick<Message, 'content' | 'accountId' | 'backendSessionId' | 'status' | 'errorText' | 'meta'>>,
+  ): Message {
+    const { repos } = this.deps;
+    const message = repos.messages.update(messageId, patch);
+    repos.messages.index(message);
+    repos.conversations.touch(message.conversationId);
+    this.deps.emit(turnId, message.conversationId, message.id, { type: 'final', message });
+    this.deps.onTurnFinished?.(message);
+    return message;
+  }
+}
+
+function attemptOf(account: Account, modelId: string | null, outcome: TurnAttempt['outcome'], detail: string | undefined, at: number): TurnAttempt {
+  return { accountId: account.id, modelId, outcome, detail: detail ? truncate(detail, 300) : undefined, at };
+}
+
+function labelOf(accounts: Account[], id: string): string {
+  return accounts.find((a) => a.id === id)?.label ?? id;
+}
+
+function truncate(s: string, n: number): string {
+  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
+}
+
+function titleFrom(text: string): string {
+  const line = text.trim().split('\n')[0]!.trim();
+  return truncate(line || 'New chat', 60);
+}
