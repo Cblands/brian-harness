@@ -16,7 +16,7 @@ interface ChatState {
   messages: Record<string, Message[]>;
   live: Record<string, LiveTurn>; // by messageId
   loadConversation(id: string): Promise<void>;
-  send(input: { conversationId: string; text: string; accountId: string | null; modelId: string | null }): Promise<void>;
+  send(input: { conversationId: string; text: string; accountId: string | null; providerId: string | null; modelId: string | null }): Promise<void>;
   abort(turnId: string): Promise<void>;
   liveFor(conversationId: string): LiveTurn | undefined;
 }

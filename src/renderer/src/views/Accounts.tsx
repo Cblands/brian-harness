@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import type { AccountKind, AccountView, BudgetPeriod, Provider } from '@shared/types';
+import type { AccountKind, AccountView, BudgetPeriod, ProviderInfo } from '@shared/types';
 import { api, formatRelative, formatUsd } from '../api';
 import { EditableText } from '../components/EditableText';
 import { LimitBars } from '../components/LimitBars';
-import { PROVIDERS, useData } from '../stores/data';
+import { useData } from '../stores/data';
 
-/** The Accounts page. Grouped by provider; failover never leaves a provider. */
+/** Settings › Accounts. Grouped by provider; failover never leaves a provider. */
 export function AccountsPanel({ focusId }: { focusId?: string }) {
-  const { accounts, backends, showError, loadAccounts } = useData();
+  const { accounts, providers, backends, showError, loadAccounts } = useData();
 
   const move = (list: AccountView[], idx: number, dir: -1 | 1) => {
     const ids = list.map((a) => a.id);
@@ -17,7 +17,7 @@ export function AccountsPanel({ focusId }: { focusId?: string }) {
     api.invoke('accounts:reorder', { ids }).then(loadAccounts).catch(showError);
   };
 
-  const groups = PROVIDERS.map((p) => ({ provider: p, list: accounts.filter((a) => a.provider === p.id) })).filter((g) => g.list.length > 0);
+  const groups = providers.map((p) => ({ provider: p, list: accounts.filter((a) => a.provider === p.id) })).filter((g) => g.list.length > 0);
 
   return (
     <div>
@@ -37,7 +37,9 @@ export function AccountsPanel({ focusId }: { focusId?: string }) {
         const keys = list.filter((a) => a.kind === 'api');
         return (
           <section key={provider.id}>
-            <h2>{provider.label}</h2>
+            <h2>
+              {provider.label} {!provider.enabled && <span className="chip warn">provider disabled</span>}
+            </h2>
             <div className="stack">
               {[...cli, ...keys].map((a) => {
                 const peers = a.kind === 'cli' ? cli : keys;
@@ -67,23 +69,13 @@ function loginChip(a: AccountView) {
   );
 }
 
-function AccountCard({
-  account: a,
-  provider,
-  focused,
-  onMove,
-}: {
-  account: AccountView;
-  provider: (typeof PROVIDERS)[number];
-  focused: boolean;
-  onMove(dir: -1 | 1): void;
-}) {
+function AccountCard({ account: a, provider, focused, onMove }: { account: AccountView; provider: ProviderInfo; focused: boolean; onMove(dir: -1 | 1): void }) {
   const { showError, notify, loadAccounts, loadModels } = useData();
   const [key, setKey] = useState('');
   const [budget, setBudget] = useState(a.budgetUsd?.toString() ?? '');
   const run = (p: Promise<unknown>) => p.then(loadAccounts).catch(showError);
   const inCooldown = a.cooldownUntil && a.cooldownUntil > Date.now();
-  const cliName = a.provider === 'anthropic' ? 'claude CLI' : 'codex CLI';
+  const cliName = a.family === 'anthropic' ? 'claude CLI' : 'codex CLI';
 
   return (
     <div className="card" style={focused ? { borderColor: 'var(--accent)' } : undefined}>
@@ -112,7 +104,7 @@ function AccountCard({
       </div>
       {a.kind === 'cli' && (
         <div className="muted small" style={{ marginTop: 6 }}>
-          Config dir: <code>{a.config.configDir ?? `${a.provider === 'anthropic' ? '~/.claude' : '~/.codex'} (CLI default)`}</code>
+          Config dir: <code>{a.config.configDir ?? `${a.family === 'anthropic' ? '~/.claude' : '~/.codex'} (CLI default)`}</code>
         </div>
       )}
       {a.kind === 'cli' && (
@@ -120,9 +112,9 @@ function AccountCard({
           <LimitBars account={a} />
         </div>
       )}
-      {a.kind === 'api' && a.config.baseUrl && (
+      {a.kind === 'api' && (a.config.baseUrl || provider.baseUrl) && (
         <div className="muted small" style={{ marginTop: 6 }}>
-          Endpoint: <code>{a.config.baseUrl}</code>
+          Endpoint: <code>{a.config.baseUrl || provider.baseUrl}</code>
         </div>
       )}
       <div className="row wrap" style={{ marginTop: 10 }}>
@@ -130,7 +122,12 @@ function AccountCard({
           <button onClick={() => run(api.invoke('accounts:login', { id: a.id }))}>Log in (Terminal)</button>
         ) : (
           <>
-            <input type="password" placeholder={a.hasSecret ? 'Replace API key…' : 'Paste API key'} value={key} onChange={(e) => setKey(e.target.value)} />
+            <input
+              type="password"
+              placeholder={a.hasSecret ? 'Replace API key…' : provider.builtin ? 'Paste API key' : 'API key (optional)'}
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+            />
             <button
               disabled={!key.trim()}
               onClick={() => {
@@ -211,15 +208,17 @@ function AccountCard({
 }
 
 function AddAccount() {
-  const { showError, loadAccounts } = useData();
-  const [providerId, setProviderId] = useState<Provider>('anthropic');
-  const provider = PROVIDERS.find((p) => p.id === providerId)!;
-  const [kind, setKind] = useState<AccountKind>('cli');
+  const { providers, showError, loadAccounts } = useData();
+  const [providerId, setProviderId] = useState('anthropic');
+  const provider = providers.find((p) => p.id === providerId) ?? providers[0];
+  const [kindChoice, setKind] = useState<AccountKind>('cli');
+  const kind: AccountKind = provider?.builtin ? kindChoice : 'api';
   const [label, setLabel] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [dirMode, setDirMode] = useState<'isolated' | 'default' | 'custom'>('isolated');
   const [customDir, setCustomDir] = useState('');
-  const isAnthropic = provider.id === 'anthropic';
+  if (!provider) return null;
+  const isAnthropic = provider.family === 'anthropic';
 
   const create = async () => {
     try {
@@ -242,21 +241,30 @@ function AddAccount() {
   return (
     <div className="card stack">
       <div className="row wrap">
-        <select value={provider.id} onChange={(e) => setProviderId(e.target.value as Provider)}>
-          {PROVIDERS.map((p) => (
+        <select value={provider.id} onChange={(e) => setProviderId(e.target.value)}>
+          {providers.map((p) => (
             <option key={p.id} value={p.id}>
               {p.label}
             </option>
           ))}
         </select>
-        <select value={kind} onChange={(e) => setKind(e.target.value as AccountKind)}>
-          <option value="cli">Subscription ({isAnthropic ? 'Claude via claude CLI' : 'ChatGPT via codex CLI'})</option>
-          <option value="api">API key</option>
-        </select>
+        {provider.builtin ? (
+          <select value={kind} onChange={(e) => setKind(e.target.value as AccountKind)}>
+            <option value="cli">Subscription ({isAnthropic ? 'Claude via claude CLI' : 'ChatGPT via codex CLI'})</option>
+            <option value="api">API key</option>
+          </select>
+        ) : (
+          <span className="chip">API key · {provider.baseUrl ?? 'no base URL set'}</span>
+        )}
         <input placeholder="Label, e.g. Work — personal plan" value={label} onChange={(e) => setLabel(e.target.value)} style={{ flex: 1, minWidth: 160 }} />
       </div>
       {kind === 'api' ? (
-        <input type="password" placeholder="API key (stored encrypted via the macOS Keychain)" value={apiKey} onChange={(e) => setApiKey(e.target.value)} />
+        <input
+          type="password"
+          placeholder={provider.builtin ? 'API key (stored encrypted via the macOS Keychain)' : 'API key — leave empty for keyless local servers'}
+          value={apiKey}
+          onChange={(e) => setApiKey(e.target.value)}
+        />
       ) : (
         <div className="row wrap small">
           <label className="row">
@@ -276,7 +284,7 @@ function AddAccount() {
         <button
           className="primary"
           onClick={() => void create()}
-          disabled={(kind === 'api' && !apiKey.trim()) || (kind === 'cli' && dirMode === 'custom' && !customDir.trim())}
+          disabled={(kind === 'api' && provider.builtin && !apiKey.trim()) || (kind === 'cli' && dirMode === 'custom' && !customDir.trim())}
         >
           Add account
         </button>

@@ -61,14 +61,19 @@ export class AccountsService {
     this.login.delete(id);
   }
 
+  /** Provider base URL/enabled changes can flip every account on it. */
+  forgetAllLogins(): void {
+    this.login.clear();
+  }
+
   /** Opens Terminal with the account's isolated config env and runs the CLI's login flow. */
   async openLoginTerminal(id: string): Promise<void> {
     const a = this.repos.accounts.get(id);
     if (!a) throw new Error('Unknown account');
     if (a.kind !== 'cli') throw new Error('API accounts authenticate with a key, not a login');
     const dir = cliConfigDir(a, this.ctx);
-    const envVar = a.provider === 'anthropic' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME';
-    const login = a.provider === 'anthropic' ? 'claude auth login' : 'codex login';
+    const envVar = a.family === 'anthropic' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME';
+    const login = a.family === 'anthropic' ? 'claude auth login' : 'codex login';
     const script = [
       `echo ${shq(`Brian: logging in "${a.label}"${dir ? ` (${envVar}=${dir})` : ' (default config)'}`)}`,
       dir ? `mkdir -p ${shq(dir)} && export ${envVar}=${shq(dir)}` : `unset ${envVar}`,

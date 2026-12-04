@@ -1,4 +1,4 @@
-import { nativeTheme } from 'electron';
+import { dialog, nativeTheme, shell } from 'electron';
 import type { Orchestrator } from '../chat/orchestrator';
 import type { Inbox } from '../inbox/inbox';
 import { createHandlers } from '../ipc/handlers';
@@ -20,7 +20,7 @@ export interface IpcDeps {
 
 /** Assembles the handler deps (adding the dialogs, the theme switch and a few adapters) and registers every channel. */
 export function wireIpc(d: IpcDeps): void {
-  const { repos, registry, secrets, ctx, push, changed } = d.core;
+  const { db, repos, registry, secrets, ctx, push, changed } = d.core;
   const { openMain } = d.windows;
   const { inbox, accounts, orchestrator } = d;
 
@@ -35,6 +35,19 @@ export function wireIpc(d: IpcDeps): void {
       ctx,
       openMain,
       hidePopover: () => d.hidePopover(),
+      db,
+      openPath: async (path) => {
+        const err = await shell.openPath(path);
+        if (err) throw new Error(err);
+      },
+      pickSavePath: async (defaultName) => {
+        const r = await dialog.showSaveDialog({ defaultPath: defaultName, filters: [{ name: 'JSON', extensions: ['json'] }] });
+        return r.canceled || !r.filePath ? null : r.filePath;
+      },
+      pickOpenPath: async () => {
+        const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] });
+        return r.canceled ? null : (r.filePaths[0] ?? null);
+      },
       setTheme: (theme) => {
         nativeTheme.themeSource = theme;
         push.send('theme:changed', theme);

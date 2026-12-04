@@ -14,7 +14,12 @@ export function accountsHandlers(d: HandlerDeps, h: Helpers) {
   return {
     'accounts:list': () => d.accounts.list(),
     'accounts:create': (r) => {
-      if (r.kind === 'api' && !r.apiKey) throw new Error('An API key is required');
+      const provider = repos.providers.get(r.provider);
+      if (!provider) throw new Error(`Unknown provider ${r.provider}`);
+      if (r.kind === 'cli' && !provider.builtin) {
+        throw new Error('Subscription (CLI) accounts only work with the built-in Anthropic and OpenAI providers');
+      }
+      if (r.kind === 'api' && !r.apiKey && provider.builtin) throw new Error('An API key is required');
       const a = repos.accounts.create({
         provider: r.provider,
         kind: r.kind,

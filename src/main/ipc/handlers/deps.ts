@@ -4,6 +4,7 @@ import type { NavTarget, ThemePref } from '@shared/types';
 import type { BackendRegistry } from '../../backends/registry';
 import type { BackendContext } from '../../backends/types';
 import type { Orchestrator } from '../../chat/orchestrator';
+import type { DB } from '../../db/db';
 import type { Repos } from '../../db/repos/index';
 import type { Inbox } from '../../inbox/inbox';
 import type { AccountsService } from '../../providers/accounts';
@@ -20,7 +21,12 @@ export interface HandlerDeps {
   openMain(target?: NavTarget): void;
   hidePopover(): void;
   setTheme(theme: ThemePref): void;
-  changed(what: 'accounts' | 'conversations' | 'usage' | 'models'): void;
+  changed(what: 'accounts' | 'conversations' | 'usage' | 'providers' | 'models'): void;
+  db: DB;
+  openPath(path: string): Promise<void>;
+  /** File dialogs; resolve null when cancelled. */
+  pickSavePath(defaultName: string): Promise<string | null>;
+  pickOpenPath(): Promise<string | null>;
 }
 
 type Req<C extends InvokeChannel> = z.output<(typeof requestSchemas)[C]>;

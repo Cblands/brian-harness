@@ -10,3 +10,5 @@ export * from './nav';
 export * from './inbox';
 export * from './search';
 export * from './app';
+export * from './configExport';
+export * from './tools';

@@ -1,5 +1,5 @@
 import { ulid } from 'ulid';
-import type { Account, AccountConfig, AccountKind, BudgetPeriod, Provider, RateLimitWindow } from '@shared/types';
+import type { Account, AccountConfig, AccountKind, AccountRecord, BudgetPeriod, Provider, ProviderFamily, RateLimitWindow } from '@shared/types';
 import type { DB } from '../db';
 import { bool, num, str, type Row } from './row';
 
@@ -17,6 +17,10 @@ function toAccount(r: Row): Account {
     budgetUsd: num(r.budget_usd_period),
     budgetPeriod: r.budget_period as BudgetPeriod,
     createdAt: Number(r.created_at),
+    family: r.p_family as ProviderFamily,
+    providerBaseUrl: str(r.p_base_url),
+    providerBuiltin: bool(r.p_builtin),
+    providerEnabled: bool(r.p_enabled),
   };
 }
 
@@ -32,16 +36,19 @@ function toWindow(r: Row): RateLimitWindow {
 }
 
 export function createAccountsRepo(db: DB) {
+  const ACCOUNT_SELECT = `SELECT a.*, p.family AS p_family, p.base_url AS p_base_url, p.builtin AS p_builtin, p.enabled AS p_enabled
+    FROM accounts a JOIN providers p ON p.id = a.provider`;
+
   const accounts = {
     list(): Account[] {
-      return (db.prepare('SELECT * FROM accounts ORDER BY kind DESC, priority ASC, created_at ASC').all() as Row[]).map(toAccount);
+      return (db.prepare(`${ACCOUNT_SELECT} ORDER BY a.kind DESC, a.priority ASC, a.created_at ASC`).all() as Row[]).map(toAccount);
     },
     get(id: string): Account | null {
-      const r = db.prepare('SELECT * FROM accounts WHERE id = ?').get(id) as Row | undefined;
+      const r = db.prepare(`${ACCOUNT_SELECT} WHERE a.id = ?`).get(id) as Row | undefined;
       return r ? toAccount(r) : null;
     },
-    create(input: { provider: Provider; kind: AccountKind; label: string; config: AccountConfig }): Account {
-      const id = ulid();
+    create(input: { provider: Provider; kind: AccountKind; label: string; config: AccountConfig; id?: string }): Account {
+      const id = input.id ?? ulid();
       const maxPriority = (db.prepare('SELECT COALESCE(MAX(priority), 0) AS p FROM accounts WHERE kind = ?').get(input.kind) as { p: number }).p;
       db.prepare(
         `INSERT INTO accounts (id, provider, kind, label, config_json, priority, created_at)
@@ -49,7 +56,7 @@ export function createAccountsRepo(db: DB) {
       ).run(id, input.provider, input.kind, input.label, JSON.stringify(input.config), maxPriority + 10, Date.now());
       return this.get(id)!;
     },
-    update(id: string, patch: Partial<Pick<Account, 'label' | 'enabled' | 'priority' | 'budgetUsd' | 'budgetPeriod' | 'config'>>): Account {
+    update(id: string, patch: Partial<Pick<AccountRecord, 'label' | 'enabled' | 'priority' | 'budgetUsd' | 'budgetPeriod' | 'config'>>): Account {
       const cur = this.get(id);
       if (!cur) throw new Error(`Unknown account ${id}`);
       const next = { ...cur, ...patch };

@@ -5,6 +5,7 @@ export interface Conversation {
   title: string;
   personaId: string | null;
   defaultAccountId: string | null;
+  defaultProviderId: string | null;
   defaultModelId: string | null;
   archived: boolean;
   createdAt: number;
@@ -33,6 +34,8 @@ export interface TurnAttempt {
 }
 
 export interface MessageMeta {
+  /** Provider the turn was resolved to (model ids aren't unique across providers). */
+  providerId?: string;
   attempts?: TurnAttempt[];
   skipped?: { accountId: string; reason: string }[];
   servedModel?: string;

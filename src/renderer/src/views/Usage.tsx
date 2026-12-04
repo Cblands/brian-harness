@@ -33,7 +33,7 @@ export function UsageView({ focusId }: { focusId?: string }) {
       </div>
       <p className="muted small">
         {formatUsd(total)} since {summary ? new Date(summary.since).toLocaleDateString() : '…'}. Subscription costs are API-equivalent (claude reports it; codex
-        is estimated from model prices) and count toward that account's budget.
+        is estimated from Settings › Models prices) and count toward that account's budget.
       </p>
 
       <h2>Accounts</h2>
@@ -51,7 +51,12 @@ export function UsageView({ focusId }: { focusId?: string }) {
         </thead>
         <tbody>
           {summary?.accounts.map((a) => (
-            <AccountRow key={a.accountId} a={a} focused={a.accountId === focusId} onOpen={() => navigate({ view: 'accounts', accountId: a.accountId })} />
+            <AccountRow
+              key={a.accountId}
+              a={a}
+              focused={a.accountId === focusId}
+              onOpen={() => navigate({ view: 'settings', tab: 'accounts', accountId: a.accountId })}
+            />
           ))}
         </tbody>
       </table>
@@ -114,6 +119,12 @@ export function UsageView({ focusId }: { focusId?: string }) {
           ))}
         </tbody>
       </table>
+
+      <p className="small">
+        <button className="link" onClick={() => navigate({ view: 'settings', tab: 'models' })}>
+          Edit prices → Settings › Models
+        </button>
+      </p>
     </div>
   );
 }

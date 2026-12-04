@@ -43,21 +43,25 @@ export interface BackendContext {
   knownModels(provider: Provider): ModelInfo[];
 }
 
-/** Endpoint for an API account: account override, else official. */
+/** Endpoint for an API account: account override, else the provider's base URL, else official. */
 export function apiBaseUrl(account: Account): string | undefined {
-  return account.config.baseUrl || undefined;
+  return account.config.baseUrl || account.providerBaseUrl || undefined;
 }
 
-/** API accounts need a stored key. */
-export function apiKeyFor(secret: string | null): string {
+/**
+ * API key requirement: builtin providers need one; user-added providers may be keyless
+ * (e.g. a local Ollama). SDKs insist on a value, so keyless requests send a placeholder.
+ */
+export function apiKeyFor(account: Account, secret: string | null): string {
   if (secret) return secret;
-  throw new Error('No API key stored for this account');
+  if (account.providerBuiltin) throw new Error('No API key stored for this account');
+  return 'not-needed';
 }
 
 /** Resolves an account's CLI config dir: explicit path, CLI default (null), or allocated. */
 export function cliConfigDir(account: Account, ctx: BackendContext): string | null {
   if (account.config.configDir === null) return null;
   if (account.config.configDir) return account.config.configDir;
-  const sub = account.provider === 'anthropic' ? 'claude-accounts' : 'codex-accounts';
+  const sub = account.family === 'anthropic' ? 'claude-accounts' : 'codex-accounts';
   return `${ctx.userDataDir}/${sub}/${account.id}`;
 }

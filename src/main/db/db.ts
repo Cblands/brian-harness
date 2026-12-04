@@ -1,12 +1,13 @@
 import Database from 'better-sqlite3';
 import { ulid } from 'ulid';
 import m001 from './migrations/001_core.sql?raw';
+import m002 from './migrations/002_providers.sql?raw';
 import { DEFAULT_PERSONAS, DEFAULT_SETTINGS, SEED_MODELS } from './seed';
 
 export type DB = Database.Database;
 
 /** Ordered migrations; index + 1 is the PRAGMA user_version after applying. Append only. */
-export const MIGRATIONS: string[] = [m001];
+export const MIGRATIONS: string[] = [m001, m002];
 
 export function openDatabase(path: string): DB {
   const db = new Database(path);
@@ -18,24 +19,38 @@ export function openDatabase(path: string): DB {
   return db;
 }
 
-/** Applies pending migrations, each in its own transaction. */
-export function migrate(db: DB): void {
-  const current = db.pragma('user_version', { simple: true }) as number;
-  for (let v = current; v < MIGRATIONS.length; v++) {
-    db.transaction(() => {
-      db.exec(MIGRATIONS[v]!);
-      db.pragma(`user_version = ${v + 1}`);
-    })();
+/**
+ * Applies pending migrations. Foreign keys are off while migrating (table rebuilds need it;
+ * the pragma is a no-op inside a transaction), and each migration must pass
+ * foreign_key_check before it commits.
+ */
+export function migrate(db: DB, upTo = MIGRATIONS.length): void {
+  const fk = db.pragma('foreign_keys', { simple: true }) as number;
+  db.pragma('foreign_keys = OFF');
+  try {
+    const current = db.pragma('user_version', { simple: true }) as number;
+    for (let v = current; v < upTo; v++) {
+      db.transaction(() => {
+        db.exec(MIGRATIONS[v]!);
+        const broken = db.pragma('foreign_key_check') as unknown[];
+        if (broken.length) throw new Error(`Migration ${v + 1} left ${broken.length} broken foreign keys`);
+        db.pragma(`user_version = ${v + 1}`);
+      })();
+    }
+  } finally {
+    if (fk) db.pragma('foreign_keys = ON');
   }
 }
 
 function seed(db: DB): void {
   const now = Date.now();
-  // Seed prices refresh on every start unless the user edited them (source 'user').
+  // Seed prices refresh on every start unless the user edited them (source 'user') or
+  // deleted the model (tombstone). Seeds only target builtin providers.
   const upsertModel = db.prepare(`
     INSERT INTO models (provider, id, display_name, in_price, out_price, cache_price, cache_write_price, context_window, source)
-    VALUES (@provider, @id, @displayName, @inPrice, @outPrice, @cacheReadPrice, @cacheWritePrice, @contextWindow, 'seed')
-    ON CONFLICT (id) DO UPDATE SET
+    SELECT @provider, @id, @displayName, @inPrice, @outPrice, @cacheReadPrice, @cacheWritePrice, @contextWindow, 'seed'
+    WHERE NOT EXISTS (SELECT 1 FROM model_tombstones t WHERE t.provider = @provider AND t.id = @id)
+    ON CONFLICT (provider, id) DO UPDATE SET
       display_name = excluded.display_name,
       in_price = excluded.in_price, out_price = excluded.out_price,
       cache_price = excluded.cache_price, cache_write_price = excluded.cache_write_price,

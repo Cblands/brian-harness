@@ -1,6 +1,6 @@
 import type { ModelInfo } from '@shared/types';
 
-type Seed = Omit<ModelInfo, 'source'>;
+type Seed = Omit<ModelInfo, 'source' | 'enabled'>;
 
 // Anthropic: first-party API rates (claude-api skill, cached 2026-06-24). Cache writes are
 // the 5-minute TTL rate (1.25x input); cache reads 0.1x input except Fable 5.1 (0.025x) and

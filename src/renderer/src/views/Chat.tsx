@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { AccountView, Conversation, Message, ModelInfo, TurnAttempt } from '@shared/types';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { AccountView, Conversation, Message, ModelInfo, ProviderInfo, TurnAttempt } from '@shared/types';
 import { api, formatRelative, formatTime } from '../api';
 import { Markdown } from '../components/Markdown';
 import { useShallow } from 'zustand/react/shallow';
 import { useChat, type LiveTurn } from '../stores/chat';
-import { PROVIDERS, useData } from '../stores/data';
+import { modelKey, parseModelKey, selectableModels, useData } from '../stores/data';
 
 export function ChatView({ conversationId, messageId }: { conversationId?: string; messageId?: string }) {
   const { conversations, navigate, showError, personas } = useData();
@@ -20,6 +20,7 @@ export function ChatView({ conversationId, messageId }: { conversationId?: strin
       const c = await api.invoke('conversations:create', {
         personaId: last?.personaId ?? personas.find((p) => p.name === 'Default')?.id ?? null,
         accountId: last?.defaultAccountId ?? null,
+        providerId: last?.defaultProviderId ?? null,
         modelId: last?.defaultModelId ?? null,
       });
       await useData.getState().loadConversations();
@@ -61,13 +62,17 @@ export function ChatView({ conversationId, messageId }: { conversationId?: strin
 }
 
 function Thread({ conversation, highlightId }: { conversation: Conversation; highlightId?: string }) {
-  const { accounts, models, personas, showError, navigate } = useData();
+  const { accounts, models: allModels, providers, personas, showError, navigate } = useData();
+  const models = useMemo(() => selectableModels(allModels, providers), [allModels, providers]);
   const messages = useChat((s) => s.messages[conversation.id]);
   const live = useChat(useShallow((s) => Object.values(s.live).filter((l) => l.conversationId === conversation.id)));
   const liveTurn = live[0];
   const [accountId, setAccountId] = useState<string | null>(conversation.defaultAccountId);
-  // Model id; '' = default.
-  const [modelChoice, setModelChoice] = useState<string>(conversation.defaultModelId ?? '');
+  // "provider::id" so the same model id under two providers stays distinct; '' = default.
+  const [modelChoice, setModelChoice] = useState<string>(
+    conversation.defaultModelId ? modelKey(conversation.defaultProviderId ?? '', conversation.defaultModelId) : '',
+  );
+  const choice = parseModelKey(modelChoice);
   const [text, setText] = useState('');
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -98,7 +103,8 @@ function Thread({ conversation, highlightId }: { conversation: Conversation; hig
         conversationId: conversation.id,
         text: body,
         accountId,
-        modelId: modelChoice || null,
+        providerId: choice?.providerId || null,
+        modelId: choice?.modelId ?? null,
       });
     } catch (e) {
       setText(body);
@@ -174,14 +180,15 @@ function Thread({ conversation, highlightId }: { conversation: Conversation; hig
         <div className="controls">
           <AccountPicker
             accounts={accounts}
+            providers={providers}
             value={accountId}
             onChange={(id) => {
               setAccountId(id);
               const acct = accounts.find((a) => a.id === id);
-              if (acct && modelChoice && models.find((m) => m.id === modelChoice)?.provider !== acct.provider) setModelChoice('');
+              if (acct && choice && choice.providerId !== acct.provider) setModelChoice('');
             }}
           />
-          <ModelPicker models={models} account={account} value={modelChoice} onChange={setModelChoice} />
+          <ModelPicker models={models} providers={providers} account={account} value={modelChoice} onChange={setModelChoice} />
           <span className="spacer" />
           {liveTurn ? (
             <button className="danger" onClick={() => void useChat.getState().abort(liveTurn.turnId).catch(showError)}>
@@ -207,8 +214,18 @@ function accountSuffix(a: AccountView): string {
   return flags.length ? ` — ${flags.join(', ')}` : '';
 }
 
-export function AccountPicker({ accounts, value, onChange }: { accounts: AccountView[]; value: string | null; onChange(id: string | null): void }) {
-  const groups = PROVIDERS.map((p) => [p, accounts.filter((a) => a.provider === p.id)] as const).filter(([, list]) => list.length);
+export function AccountPicker({
+  accounts,
+  providers,
+  value,
+  onChange,
+}: {
+  accounts: AccountView[];
+  providers: ProviderInfo[];
+  value: string | null;
+  onChange(id: string | null): void;
+}) {
+  const groups = providers.map((p) => [p, accounts.filter((a) => a.provider === p.id)] as const).filter(([, list]) => list.length);
   return (
     <select value={value ?? ''} onChange={(e) => onChange(e.target.value || null)} title="Account for this turn (failover still applies)">
       <option value="">Auto account (subscriptions first)</option>
@@ -227,27 +244,29 @@ export function AccountPicker({ accounts, value, onChange }: { accounts: Account
 
 export function ModelPicker({
   models,
+  providers,
   account,
   value,
   onChange,
 }: {
   models: ModelInfo[];
+  providers: ProviderInfo[];
   account: AccountView | null;
   value: string;
   onChange(key: string): void;
 }) {
   const visible = account ? models.filter((m) => m.provider === account.provider) : models;
-  const groups = PROVIDERS.map((p) => [p, visible.filter((m) => m.provider === p.id)] as const).filter(([, l]) => l.length);
+  const groups = providers.map((p) => [p, visible.filter((m) => m.provider === p.id)] as const).filter(([, l]) => l.length);
   // A default that was deleted or disabled still shows, so the select isn't silently blank.
-  const missing = value && !visible.some((m) => m.id === value);
+  const missing = value && !visible.some((m) => modelKey(m.provider, m.id) === value);
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)} title="Model for this turn">
       <option value="">{account ? 'Default model' : 'Default model (Anthropic)'}</option>
-      {missing && <option value={value}>{value} (unavailable)</option>}
+      {missing && <option value={value}>{parseModelKey(value)?.modelId} (unavailable)</option>}
       {groups.map(([provider, list]) => (
         <optgroup key={provider.id} label={provider.label}>
           {list.map((m) => (
-            <option key={m.id} value={m.id}>
+            <option key={m.id} value={modelKey(m.provider, m.id)}>
               {m.displayName}
             </option>
           ))}

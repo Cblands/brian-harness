@@ -23,7 +23,7 @@ export class BackendRegistry {
   }
 
   forAccount(account: Account): ChatBackend {
-    return this.backends.get(backendIdFor(account.provider, account.kind))!;
+    return this.backends.get(backendIdFor(account.family, account.kind))!;
   }
 
   async status(): Promise<BackendStatus[]> {

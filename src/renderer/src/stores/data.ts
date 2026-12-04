@@ -1,9 +1,10 @@
 import { create } from 'zustand';
-import type { AccountView, BackendStatus, Conversation, ModelInfo, NavTarget, Persona, Provider } from '@shared/types';
+import type { AccountView, BackendStatus, Conversation, ModelInfo, NavTarget, Persona, ProviderInfo } from '@shared/types';
 import { api } from '../api';
 
 interface DataState {
   accounts: AccountView[];
+  providers: ProviderInfo[];
   models: ModelInfo[];
   personas: Persona[];
   conversations: Conversation[];
@@ -16,6 +17,7 @@ interface DataState {
   notify(text: string): void;
   clearToast(): void;
   loadAccounts(): Promise<void>;
+  loadProviders(): Promise<void>;
   loadModels(): Promise<void>;
   loadPersonas(): Promise<void>;
   loadConversations(): Promise<void>;
@@ -25,6 +27,7 @@ interface DataState {
 
 export const useData = create<DataState>((set, get) => ({
   accounts: [],
+  providers: [],
   models: [],
   personas: [],
   conversations: [],
@@ -43,6 +46,7 @@ export const useData = create<DataState>((set, get) => ({
   },
   clearToast: () => set({ toast: null }),
   loadAccounts: async () => set({ accounts: await api.invoke('accounts:list') }),
+  loadProviders: async () => set({ providers: await api.invoke('providers:list') }),
   loadModels: async () => set({ models: await api.invoke('models:list') }),
   loadPersonas: async () => set({ personas: await api.invoke('personas:list') }),
   loadConversations: async () => set({ conversations: await api.invoke('conversations:list') }),
@@ -54,10 +58,11 @@ export const useData = create<DataState>((set, get) => ({
 export function initDataSync(): () => void {
   const s = useData.getState();
   const guard = (p: Promise<unknown>) => p.catch(s.showError);
-  void guard(Promise.all([s.loadAccounts(), s.loadModels(), s.loadPersonas(), s.loadConversations(), s.loadBackends(), s.loadInboxCount()]));
+  void guard(Promise.all([s.loadAccounts(), s.loadProviders(), s.loadModels(), s.loadPersonas(), s.loadConversations(), s.loadBackends(), s.loadInboxCount()]));
   const offs = [
     api.on('accounts:changed', () => void guard(s.loadAccounts())),
     api.on('conversations:changed', () => void guard(s.loadConversations())),
+    api.on('providers:changed', () => void guard(Promise.all([s.loadProviders(), s.loadAccounts()]))),
     api.on('models:changed', () => void guard(s.loadModels())),
     api.on('inbox:changed', ({ count }) => useData.setState({ inboxCount: count })),
     api.on('app:navigate', (target) => s.navigate(target)),
@@ -70,8 +75,14 @@ export function initDataSync(): () => void {
   };
 }
 
-/** The two providers, in the order the Accounts page and the pickers list them. */
-export const PROVIDERS: { id: Provider; label: string }[] = [
-  { id: 'anthropic', label: 'Anthropic' },
-  { id: 'openai', label: 'OpenAI' },
-];
+/** Models a picker may offer: enabled model on an enabled provider. */
+export function selectableModels(models: ModelInfo[], providers: ProviderInfo[]): ModelInfo[] {
+  const on = new Set(providers.filter((p) => p.enabled).map((p) => p.id));
+  return models.filter((m) => m.enabled && on.has(m.provider));
+}
+
+export const modelKey = (provider: string, id: string) => `${provider}::${id}`;
+export function parseModelKey(key: string): { providerId: string; modelId: string } | null {
+  const i = key.indexOf('::');
+  return i < 0 ? null : { providerId: key.slice(0, i), modelId: key.slice(i + 2) };
+}

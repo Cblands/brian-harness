@@ -45,7 +45,9 @@ export interface SendInput {
   text: string;
   /** null = policy (Auto). */
   accountId: string | null;
-  /** null = backend default. */
+  /** Provider of `modelId` (model ids aren't unique across providers). null = infer. */
+  providerId?: string | null;
+  /** null = backend default (builtin providers) or the provider's first enabled model. */
   modelId: string | null;
 }
 
@@ -130,7 +132,7 @@ export class Orchestrator {
     const emit = (e: TurnEvent) => this.deps.emit(turnId, conv.id, placeholder.id, e);
 
     const provider = this.resolveProvider(input);
-    const modelId = input.modelId;
+    const modelId = this.resolveModelId(provider, input.modelId);
     const allAccounts = repos.accounts.list();
     const { candidates, skipped } = orderCandidates({
       accounts: allAccounts,
@@ -140,7 +142,7 @@ export class Orchestrator {
       spend: (id) => this.periodSpend(allAccounts.find((a) => a.id === id)!),
       hasSecret: (id) => secrets.has(id),
     });
-    const meta: MessageMeta = { ...placeholder.meta, attempts: [], skipped };
+    const meta: MessageMeta = { ...placeholder.meta, providerId: provider, attempts: [], skipped };
     const attempts = meta.attempts!;
 
     if (candidates.length === 0) {
@@ -247,7 +249,7 @@ export class Orchestrator {
           dedupeKey: `account-${terminal.kind}:${account.id}:${periodStart('day', this.now())}`,
           title: `${account.label}: ${terminal.kind === 'auth' ? 'needs login or a valid key' : 'unavailable'}`,
           body: truncate(terminal.message, 300),
-          target: { view: 'accounts', accountId: account.id },
+          target: { view: 'settings', tab: 'accounts', accountId: account.id },
         });
         if (i < candidates.length - 1) emit({ type: 'failover', fromAccountId: account.id, reason: `${terminal.kind}: ${terminal.message}` });
         continue;
@@ -370,18 +372,32 @@ export class Orchestrator {
   private resolveProvider(input: SendInput): Provider {
     const { repos } = this.deps;
     const acct = input.accountId ? repos.accounts.get(input.accountId) : null;
-    if (acct && input.modelId) {
+    if (acct && input.providerId && input.providerId !== acct.provider) {
+      throw new Error(`${input.modelId ?? 'That model'} is from ${input.providerId}, but ${acct.label} is a ${acct.provider} account`);
+    }
+    if (acct && input.modelId && !input.providerId) {
       const own = repos.models.get(acct.provider, input.modelId);
       const elsewhere = repos.models.list().find((m) => m.id === input.modelId && m.provider !== acct.provider);
       if (!own && elsewhere) throw new Error(`${elsewhere.displayName} is not served by ${acct.label} (${acct.provider})`);
     }
     if (acct) return acct.provider;
+    if (input.providerId) return input.providerId;
     if (input.modelId) {
       const owners = repos.models.list().filter((m) => m.id === input.modelId);
       if (owners.length === 1) return owners[0]!.provider;
       return input.modelId.startsWith('claude') ? 'anthropic' : 'openai';
     }
     return 'anthropic';
+  }
+
+  /** Builtin backends have their own default model; user-added providers need a concrete one. */
+  private resolveModelId(provider: Provider, modelId: string | null): string | null {
+    if (modelId) return modelId;
+    const info = this.deps.repos.providers.get(provider);
+    if (!info || info.builtin) return null;
+    const first = this.deps.repos.models.list(provider).find((m) => m.enabled);
+    if (!first) throw new Error(`${info.label} has no models yet; add one in Settings › Models`);
+    return first.id;
   }
 
   private finish(

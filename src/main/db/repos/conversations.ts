@@ -9,6 +9,7 @@ function toConversation(r: Row): Conversation {
     title: String(r.title),
     personaId: str(r.persona_id),
     defaultAccountId: str(r.default_account_id),
+    defaultProviderId: str(r.default_provider_id),
     defaultModelId: str(r.default_model_id),
     archived: bool(r.archived),
     createdAt: Number(r.created_at),
@@ -50,23 +51,35 @@ export function createConversationsRepo(db: DB) {
       const r = db.prepare('SELECT * FROM conversations WHERE id = ?').get(id) as Row | undefined;
       return r ? toConversation(r) : null;
     },
-    create(input: { personaId?: string | null; accountId?: string | null; modelId?: string | null; title?: string }): Conversation {
+    create(input: { personaId?: string | null; accountId?: string | null; providerId?: string | null; modelId?: string | null; title?: string }): Conversation {
       const id = ulid();
       const now = Date.now();
       db.prepare(
-        `INSERT INTO conversations (id, title, persona_id, default_account_id, default_model_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      ).run(id, input.title ?? 'New chat', input.personaId ?? null, input.accountId ?? null, input.modelId ?? null, now, now);
+        `INSERT INTO conversations (id, title, persona_id, default_account_id, default_provider_id, default_model_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        id,
+        input.title ?? 'New chat',
+        input.personaId ?? null,
+        input.accountId ?? null,
+        input.modelId ? (input.providerId ?? null) : null,
+        input.modelId ?? null,
+        now,
+        now,
+      );
       return this.get(id)!;
     },
-    update(id: string, patch: Partial<Pick<Conversation, 'title' | 'personaId' | 'defaultAccountId' | 'defaultModelId' | 'archived'>>): Conversation {
+    update(
+      id: string,
+      patch: Partial<Pick<Conversation, 'title' | 'personaId' | 'defaultAccountId' | 'defaultProviderId' | 'defaultModelId' | 'archived'>>,
+    ): Conversation {
       const cur = this.get(id);
       if (!cur) throw new Error(`Unknown conversation ${id}`);
       const next = { ...cur, ...patch };
       db.prepare(
-        `UPDATE conversations SET title = ?, persona_id = ?, default_account_id = ?, default_model_id = ?,
+        `UPDATE conversations SET title = ?, persona_id = ?, default_account_id = ?, default_provider_id = ?, default_model_id = ?,
            archived = ?, updated_at = ? WHERE id = ?`,
-      ).run(next.title, next.personaId, next.defaultAccountId, next.defaultModelId, next.archived ? 1 : 0, Date.now(), id);
+      ).run(next.title, next.personaId, next.defaultAccountId, next.defaultProviderId, next.defaultModelId, next.archived ? 1 : 0, Date.now(), id);
       return this.get(id)!;
     },
     touch(id: string): void {

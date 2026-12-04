@@ -5,6 +5,7 @@ import { chatRequests, type ChatPushes, type ChatResponses } from './chat';
 import { inboxRequests, type InboxPushes, type InboxResponses } from './inbox';
 import { modelsRequests, type ModelsPushes, type ModelsResponses } from './models';
 import { settingsRequests, type SettingsPushes, type SettingsResponses } from './settings';
+import { setupRequests, type SetupResponses } from './setup';
 import { usageRequests, type UsagePushes, type UsageResponses } from './usage';
 
 /**
@@ -18,13 +19,15 @@ export const requestSchemas = {
   ...inboxRequests,
   ...modelsRequests,
   ...settingsRequests,
+  ...setupRequests,
   ...usageRequests,
 } as const;
 
 export type InvokeChannel = keyof typeof requestSchemas;
 export type InvokeRequest<C extends InvokeChannel> = z.input<(typeof requestSchemas)[C]>;
 
-export interface InvokeResponses extends AccountsResponses, AppResponses, ChatResponses, InboxResponses, ModelsResponses, SettingsResponses, UsageResponses {}
+export interface InvokeResponses
+  extends AccountsResponses, AppResponses, ChatResponses, InboxResponses, ModelsResponses, SettingsResponses, SetupResponses, UsageResponses {}
 
 export type InvokeResponse<C extends InvokeChannel> = InvokeResponses[C];
 
@@ -48,6 +51,7 @@ type _ContractChecks = Distinct<
       Area<typeof inboxRequests, InboxResponses>,
       Area<typeof modelsRequests, ModelsResponses>,
       Area<typeof settingsRequests, SettingsResponses>,
+      Area<typeof setupRequests, SetupResponses>,
       Area<typeof usageRequests, UsageResponses>,
     ]
   >

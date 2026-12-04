@@ -202,6 +202,9 @@ th.num {
 .chip.danger {
   color: var(--danger);
 }
+.nowrap {
+  white-space: nowrap;
+}
 .card {
   background: var(--bg-elev);
   border: 1px solid var(--border);
@@ -654,6 +657,27 @@ body.popover-body {
   align-items: flex-start;
 }
 
+/* Settings › General: command-line tools */
+table.tools {
+  width: 100%;
+  border-collapse: collapse;
+}
+table.tools td {
+  padding: 6px 8px 6px 0;
+  vertical-align: top;
+  border-top: 1px solid var(--border);
+}
+table.tools tr:first-child td {
+  border-top: none;
+}
+table.tools .tools-detail {
+  overflow-wrap: anywhere;
+}
+table.tools .tools-detail button.link {
+  text-align: left;
+  padding: 0;
+}
+
 /* Title-bar crane and its speech bubble */
 .title-crane {
   position: relative;
@@ -723,4 +747,30 @@ body.popover-body {
   .crane-bubble {
     animation: none;
   }
+}
+
+/* "How this works" help at the top of a page */
+details.howto > summary {
+  cursor: pointer;
+}
+details.howto .howto-body {
+  margin-top: 8px;
+  line-height: 1.5;
+}
+details.howto .howto-body h4 {
+  margin: 10px 0 4px;
+  font-size: 13px;
+}
+details.howto .howto-body ol,
+details.howto .howto-body ul {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+details.howto .howto-body code {
+  font-size: 11px;
+}
+
+.nowrap > button,
+button.nowrap {
+  white-space: nowrap;
 }

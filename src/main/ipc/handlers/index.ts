@@ -6,6 +6,7 @@ import { createHelpers } from './helpers';
 import { inboxHandlers } from './inbox';
 import { modelsHandlers } from './models';
 import { settingsHandlers } from './settings';
+import { setupHandlers } from './setup';
 import { usageHandlers } from './usage';
 
 export type { HandlerDeps, Handlers } from './deps';
@@ -23,6 +24,7 @@ export function createHandlers(d: HandlerDeps): Handlers {
     ...inboxHandlers(d),
     ...modelsHandlers(d),
     ...settingsHandlers(d),
+    ...setupHandlers(d, h),
     ...usageHandlers(d),
   };
 }

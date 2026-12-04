@@ -24,7 +24,7 @@ export class OpenAIApiBackend implements ChatBackend {
   constructor(private readonly ctx: BackendContext) {}
 
   private client(account: Account, secret: string | null): OpenAI {
-    return new OpenAI({ apiKey: apiKeyFor(secret), baseURL: apiBaseUrl(account), maxRetries: 1 });
+    return new OpenAI({ apiKey: apiKeyFor(account, secret), baseURL: apiBaseUrl(account), maxRetries: 1 });
   }
 
   async availability() {
@@ -32,10 +32,10 @@ export class OpenAIApiBackend implements ChatBackend {
   }
 
   async loginState(account: Account, secret: string | null): Promise<LoginState> {
-    if (!secret) return { status: 'logged_out', detail: 'No API key' };
+    if (!secret && account.providerBuiltin) return { status: 'logged_out', detail: 'No API key' };
     try {
       await this.client(account, secret).models.list();
-      return { status: 'logged_in', detail: 'API key valid' };
+      return { status: 'logged_in', detail: secret ? 'API key valid' : 'Endpoint reachable (no key)' };
     } catch (e) {
       if (e instanceof OpenAI.AuthenticationError || e instanceof OpenAI.PermissionDeniedError) {
         return { status: 'logged_out', detail: e.message };
@@ -49,8 +49,8 @@ export class OpenAIApiBackend implements ChatBackend {
     const known = new Map(this.ctx.knownModels(account.provider).map((m) => [m.id, m]));
     const out: ModelInfo[] = [];
     for await (const m of client.models.list()) {
-      // OpenAI's own list mixes in embeddings/audio/images.
-      if (!CHAT_MODEL.test(m.id) || NON_CHAT.test(m.id)) continue;
+      // OpenAI's own list mixes in embeddings/audio/images; other providers name models freely.
+      if (account.providerBuiltin && (!CHAT_MODEL.test(m.id) || NON_CHAT.test(m.id))) continue;
       out.push(
         known.get(m.id) ?? {
           id: m.id,
@@ -62,6 +62,7 @@ export class OpenAIApiBackend implements ChatBackend {
           cacheWritePrice: null,
           contextWindow: null,
           source: 'api',
+          enabled: true,
         },
       );
     }
@@ -75,6 +76,12 @@ export class OpenAIApiBackend implements ChatBackend {
       client = this.client(req.account, req.secret);
     } catch (e) {
       yield { type: 'error', kind: 'auth', message: (e as Error).message };
+      return;
+    }
+    // OpenAI itself gets the Responses API; OpenAI-compatible providers (Ollama, Groq,
+    // OpenRouter, vLLM, ...) broadly support only Chat Completions.
+    if (!req.account.providerBuiltin || apiBaseUrl(req.account)) {
+      yield* this.streamChatCompletions(client, model, req, signal);
       return;
     }
     try {
@@ -123,6 +130,38 @@ export class OpenAIApiBackend implements ChatBackend {
         yield { type: 'usage', usage: { input: Math.max(0, u.input_tokens - cached), output: u.output_tokens, cacheRead: cached, cacheWrite: 0 } };
       }
       yield { type: 'done', stopReason: incomplete ? (final.incomplete_details?.reason ?? 'incomplete') : 'completed', servedModel: final.model };
+    } catch (e) {
+      yield openaiErrorEvent(e);
+    }
+  }
+
+  private async *streamChatCompletions(client: OpenAI, model: string, req: TurnRequest, signal: AbortSignal): AsyncIterable<StreamEvent> {
+    const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
+      ...(req.system ? [{ role: 'system' as const, content: req.system }] : []),
+      ...req.history.map((t) => ({ role: t.role, content: t.text })),
+      { role: 'user', content: req.prompt },
+    ];
+    try {
+      const stream = await client.chat.completions.create({ model, messages, stream: true, stream_options: { include_usage: true } }, { signal });
+      let served: string | undefined;
+      let finish: string | undefined;
+      let usage: OpenAI.Completions.CompletionUsage | undefined;
+      for await (const chunk of stream) {
+        served ??= chunk.model;
+        if (chunk.usage) usage = chunk.usage;
+        const choice = chunk.choices[0];
+        if (!choice) continue;
+        const delta = choice.delta as { content?: string | null; reasoning_content?: string | null; reasoning?: string | null };
+        const reasoning = delta.reasoning_content ?? delta.reasoning;
+        if (reasoning) yield { type: 'thinking_delta', text: reasoning };
+        if (delta.content) yield { type: 'text_delta', text: delta.content };
+        if (choice.finish_reason) finish = choice.finish_reason;
+      }
+      if (usage) {
+        const cached = usage.prompt_tokens_details?.cached_tokens ?? 0;
+        yield { type: 'usage', usage: { input: Math.max(0, usage.prompt_tokens - cached), output: usage.completion_tokens, cacheRead: cached, cacheWrite: 0 } };
+      }
+      yield { type: 'done', stopReason: finish ?? 'stop', servedModel: served };
     } catch (e) {
       yield openaiErrorEvent(e);
     }

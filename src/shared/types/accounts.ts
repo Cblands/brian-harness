@@ -1,4 +1,4 @@
-import type { Provider } from './providers';
+import type { Provider, ProviderFamily } from './providers';
 
 export type AccountKind = 'api' | 'cli';
 export type BudgetPeriod = 'day' | 'week' | 'month';
@@ -28,7 +28,15 @@ export interface Account {
   budgetUsd: number | null;
   budgetPeriod: BudgetPeriod;
   createdAt: number;
+  /** Joined from providers (read-only). */
+  family: ProviderFamily;
+  providerBaseUrl: string | null;
+  providerBuiltin: boolean;
+  providerEnabled: boolean;
 }
+
+/** Account fields that are stored (the joined provider fields are derived). */
+export type AccountRecord = Omit<Account, 'family' | 'providerBaseUrl' | 'providerBuiltin' | 'providerEnabled'>;
 
 export type LoginState =
   | { status: 'logged_in'; detail?: string }

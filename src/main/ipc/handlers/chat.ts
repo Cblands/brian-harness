@@ -16,7 +16,7 @@ export function chatHandlers(d: HandlerDeps) {
       return { conversation, messages: repos.messages.list(r.id) };
     },
     'conversations:create': (r) => {
-      const c = repos.conversations.create({ personaId: r?.personaId, accountId: r?.accountId, modelId: r?.modelId });
+      const c = repos.conversations.create({ personaId: r?.personaId, accountId: r?.accountId, providerId: r?.providerId, modelId: r?.modelId });
       d.changed('conversations');
       return c;
     },
@@ -34,6 +34,7 @@ export function chatHandlers(d: HandlerDeps) {
       // The per-turn picker becomes the conversation default for the next turn.
       repos.conversations.update(r.conversationId, {
         defaultAccountId: r.accountId,
+        defaultProviderId: r.modelId ? (r.providerId ?? null) : null,
         defaultModelId: r.modelId,
       });
       const { turnId, userMessage, assistantMessage } = d.orchestrator.send(r);

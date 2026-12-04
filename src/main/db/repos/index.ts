@@ -13,7 +13,7 @@ export { toFtsQuery } from './search';
 export type { NotificationRow } from './notifications';
 
 export function createRepos(db: DB) {
-  const { models } = createProvidersRepo(db);
+  const { providers, models } = createProvidersRepo(db);
   const { accounts, secrets, rateLimits } = createAccountsRepo(db);
   const { personas } = createPersonasRepo(db);
   const { conversations, messages } = createConversationsRepo(db);
@@ -23,6 +23,7 @@ export function createRepos(db: DB) {
   const { search } = createSearchRepo(db);
 
   return {
+    providers,
     accounts,
     secrets,
     models,

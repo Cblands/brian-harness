@@ -1,10 +1,10 @@
 import type { AccountKind } from './accounts';
-import type { Provider } from './providers';
+import type { ProviderFamily } from './providers';
 
 export type BackendId = 'anthropic-api' | 'openai-api' | 'claude-cli' | 'codex-cli';
 
-export function backendIdFor(provider: Provider, kind: AccountKind): BackendId {
-  if (provider === 'anthropic') return kind === 'api' ? 'anthropic-api' : 'claude-cli';
+export function backendIdFor(family: ProviderFamily, kind: AccountKind): BackendId {
+  if (family === 'anthropic') return kind === 'api' ? 'anthropic-api' : 'claude-cli';
   return kind === 'api' ? 'openai-api' : 'codex-cli';
 }
 

@@ -33,7 +33,7 @@ export class AnthropicApiBackend implements ChatBackend {
   constructor(private readonly ctx: BackendContext) {}
 
   private client(account: Account, secret: string | null): Anthropic {
-    return new Anthropic({ apiKey: apiKeyFor(secret), baseURL: apiBaseUrl(account), maxRetries: 1 });
+    return new Anthropic({ apiKey: apiKeyFor(account, secret), baseURL: apiBaseUrl(account), maxRetries: 1 });
   }
 
   async availability() {
@@ -41,7 +41,7 @@ export class AnthropicApiBackend implements ChatBackend {
   }
 
   async loginState(account: Account, secret: string | null): Promise<LoginState> {
-    if (!secret) return { status: 'logged_out', detail: 'No API key' };
+    if (!secret && account.providerBuiltin) return { status: 'logged_out', detail: 'No API key' };
     try {
       await this.client(account, secret).models.list({ limit: 1 });
       return { status: 'logged_in', detail: 'API key valid' };
@@ -71,6 +71,7 @@ export class AnthropicApiBackend implements ChatBackend {
           cacheWritePrice: null,
           contextWindow: ctxWindow,
           source: 'api',
+          enabled: true,
         },
       );
     }
@@ -87,7 +88,7 @@ export class AnthropicApiBackend implements ChatBackend {
       return;
     }
     // Beta features only against Anthropic's own API; proxies may reject unknown fields.
-    const official = !apiBaseUrl(req.account);
+    const official = req.account.providerBuiltin && !apiBaseUrl(req.account);
     const fallback = official && wantsRefusalFallback(model);
     const params: Anthropic.Beta.MessageCreateParamsStreaming = {
       model,

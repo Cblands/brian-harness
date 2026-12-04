@@ -6,10 +6,10 @@ import { ThemeSwitch } from './components/ThemeSwitch';
 import { Popover } from './popover/Popover';
 import { initChatSync } from './stores/chat';
 import { initDataSync, useData } from './stores/data';
-import { AccountsPanel } from './views/Accounts';
 import { ChatView } from './views/Chat';
 import { PersonasView } from './views/Personas';
 import { SearchView } from './views/Search';
+import { SettingsView } from './views/Settings';
 import { UsageView } from './views/Usage';
 
 const NAV: { view: NavTarget['view']; label: string }[] = [
@@ -18,7 +18,7 @@ const NAV: { view: NavTarget['view']; label: string }[] = [
   { view: 'search', label: 'Search' },
   { view: 'usage', label: 'Usage' },
   { view: 'personas', label: 'Personas' },
-  { view: 'accounts', label: 'Accounts' },
+  { view: 'settings', label: 'Settings' },
 ];
 
 const isPopover = window.location.hash === '#popover';
@@ -95,12 +95,7 @@ function Shell() {
         {view.view === 'chat' && <ChatView conversationId={view.conversationId} messageId={view.messageId} />}
         {view.view === 'search' && <SearchView initial={view.q} />}
         {view.view === 'usage' && <UsageView focusId={view.accountId} />}
-        {view.view === 'accounts' && (
-          <div className="page">
-            <h1>Accounts</h1>
-            <AccountsPanel focusId={view.accountId} />
-          </div>
-        )}
+        {view.view === 'settings' && <SettingsView tab={view.tab} accountId={view.accountId} />}
         {view.view === 'personas' && <PersonasView />}
       </main>
       {statusbar}

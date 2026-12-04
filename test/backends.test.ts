@@ -49,6 +49,10 @@ const account = {
   budgetUsd: null,
   budgetPeriod: 'month' as const,
   createdAt: 0,
+  family: 'anthropic' as const,
+  providerBaseUrl: null,
+  providerBuiltin: true,
+  providerEnabled: true,
 };
 
 const req = (over: Partial<TurnRequest> = {}): TurnRequest => ({

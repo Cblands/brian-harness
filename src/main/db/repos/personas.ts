@@ -38,6 +38,13 @@ export function createPersonasRepo(db: DB) {
     delete(id: string): void {
       db.prepare('DELETE FROM personas WHERE id = ?').run(id);
     },
+    upsert(p: Pick<Persona, 'id' | 'name' | 'systemPrompt'>): void {
+      const now = Date.now();
+      db.prepare(
+        `INSERT INTO personas (id, name, system_prompt, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, system_prompt = excluded.system_prompt, updated_at = excluded.updated_at`,
+      ).run(p.id, p.name, p.systemPrompt, now, now);
+    },
   };
   return { personas };
 }
