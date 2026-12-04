@@ -12,7 +12,7 @@ export function wireInbox(d: {
   proposalsRef: Ref<Proposals>;
   pipelineRef: Ref<PipelineEngine>;
   openMain(target?: NavTarget): void;
-  /** The tray is made after everything else; the count reaches it through this. */
+  /** Writes the count to the tray title. It is called during startup too, so the tray must already exist. */
   setTrayCount(count: number): void;
 }) {
   const { repos, push, tracker } = d.core;

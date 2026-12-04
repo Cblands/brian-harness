@@ -6,7 +6,7 @@ export interface MainWindowDeps {
   paths: { preload: string; rendererFile: string };
   rendererUrl: string | undefined;
   push: PushBus;
-  /** The tray is made after the window helpers; this reaches it when a window is opened. */
+  /** The tray is made right after the window helpers; this reaches it when a window is opened. */
   hidePopover(): void;
   /** True once the app is really quitting (closing the window otherwise only hides it). */
   isQuitting(): boolean;

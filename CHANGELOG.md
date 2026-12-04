@@ -4,6 +4,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
 (`npm run dist`) bumps the minor version.
 
 ## [Unreleased]
+### Fixed
+- **Brian opens after a proposal expired while it was closed**: startup marked the proposal
+  expired and updated the menu-bar count before the menu-bar icon existed, which stopped startup
+  before the window opened. Proposals expire after seven days, so this hit after a week away with
+  an undecided proposal.
 
 ## [0.10.0] - 2026-11-10
 ### Added

@@ -39,6 +39,7 @@ import { reviewFollowUp } from './areas/review-follow-up.mjs';
 import { draftAndPostReview, failedReview, largeDiffReview } from './areas/reviews.mjs';
 import { settingsPages } from './areas/settings.mjs';
 import { skills } from './areas/skills.mjs';
+import { expiredProposalAtStartup } from './areas/startup.mjs';
 import { chatTools, mcpServers } from './areas/tools-and-mcp.mjs';
 import { usageSync } from './areas/usage-sync.mjs';
 import { startFakeOAuthMcp } from './fakes/fake-mcp-oauth.mjs';
@@ -99,6 +100,7 @@ await withApp('metrics and usage sync', await launch(profile, { wipe: true }), a
   await usageSync(c);
 });
 await brain(ctx);
+await expiredProposalAtStartup(ctx);
 {
   // Chat tools, MCP servers, skills, the model catalogue and agents share one profile and one mock account.
   const fakeOAuth = await startFakeOAuthMcp();

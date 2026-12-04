@@ -30,7 +30,7 @@ import type { MainWindowController } from './window';
 export interface IpcDeps {
   core: Core;
   windows: MainWindowController;
-  /** The tray's popover (the tray is made just before this stage). */
+  /** Hides the tray's popover. */
   hidePopover(): void;
   inbox: Inbox;
   accounts: AccountsService;

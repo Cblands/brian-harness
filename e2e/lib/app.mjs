@@ -24,7 +24,11 @@ export function createLauncher({ outDir, executablePath }) {
       env,
       colorScheme: null,
     });
-    const page = await app.firstWindow();
+    // An app that never opens a window is closed here, so a failed launch leaves no process behind.
+    const page = await app.firstWindow().catch(async (e) => {
+      await app.close().catch(() => {});
+      throw e;
+    });
     await page.waitForLoadState('domcontentloaded');
     await page.setViewportSize({ width: 1200, height: 800 });
     const invoke = (channel, payload) => page.evaluate(([c, p]) => window.harness.invoke(c, p), [channel, payload]);

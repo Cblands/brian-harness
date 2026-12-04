@@ -63,8 +63,15 @@ app.whenReady().then(() => {
 
   // ---- Core, inbox, chat ----
   const core = wireCore({ procs });
-  // The tray is made last (below): the window helpers and the inbox reach it when they are called.
   const windows = mainWindowController({ paths, rendererUrl, push: core.push, hidePopover: () => tray.hidePopover(), isQuitting: () => quitting });
+  // The tray exists before any service that can change the inbox count: startup itself changes it
+  // (a proposal that expired while Brian was closed), and the count is written to the tray title.
+  const tray = new HarnessTray({
+    ...paths,
+    rendererUrl,
+    openMain: () => windows.openMain(),
+    quit: () => app.quit(),
+  });
   // The inbox and proposals need each other (rows list proposals; proposals recount the inbox).
   const proposalsRef: Ref<Proposals> = { current: null };
   // Pipelines need the proposals queue, and proposals tell pipelines when a push is decided.
@@ -174,13 +181,7 @@ app.whenReady().then(() => {
     oncallChanged: oncall.oncallChanged,
   });
 
-  // ---- Tray, IPC, window ----
-  const tray = new HarnessTray({
-    ...paths,
-    rendererUrl,
-    openMain: () => windows.openMain(),
-    quit: () => app.quit(),
-  });
+  // ---- IPC, window ----
   wireIpc({
     core,
     windows,

@@ -127,7 +127,7 @@ The default checks always run. Each flag adds an area; flags can be combined.
 
 | Flag | What it covers | What it needs |
 | --- | --- | --- |
-| (none) | First-run wizard start; IPC payload validation; a custom provider and its model list; provider and model delete rules; settings export, wipe and import; the Autonomy page; themes; the popover; Metrics; usage sync; the brain (sqlite-vec loading, embedding backfill, hybrid search, auto-context, digests, trimming); agents on schedules and events; the tool registry; stdio and OAuth MCP servers; skill sync; the model catalogue refresh. | `claude` installed and logged in (one usage-sync check). |
+| (none) | First-run wizard start; IPC payload validation; a custom provider and its model list; provider and model delete rules; settings export, wipe and import; the Autonomy page; themes; the popover; Metrics; usage sync; the brain (sqlite-vec loading, embedding backfill, hybrid search, auto-context, digests, trimming); startup after a proposal expired; agents on schedules and events; the tool registry; stdio and OAuth MCP servers; skill sync; the model catalogue refresh. | `claude` installed and logged in (one usage-sync check). |
 | `--onboarding` | The whole setup wizard: skipping every step, running setup again, the model test, the GitHub test while logged out, quitting and resuming, the logs step, finishing. | Nothing extra. |
 | `--reset` | Full reset: refused from the popover and without the typed word, both dialogs and the delay, the restart into an emptied folder, and a marker naming another folder being ignored. | Nothing extra. |
 | `--gh-events` | PR events played through the fake `gh`: inbox rows and tiers, reviews and drafts, posting, comment reviews, review follow-up, discussions, merge and close, the Processes tab, the tools card. Also runs `--pipeline`. | `git`, `claude` (the tools card compares its version). |
@@ -190,6 +190,7 @@ The areas, in the order they first run:
 | `popover.mjs` | The tray popover. | (none) |
 | `metrics.mjs`, `usage-sync.mjs` | The Metrics page; usage sync on the default logins. | (none) |
 | `brain.mjs` | sqlite-vec loading, embedding backfill, search, auto-context, digests, the built-in brain agents, trimming. | (none) |
+| `startup.mjs` | Startup with a proposal that expired while the app was closed. | (none) |
 | `tools-and-mcp.mjs`, `skills.mjs`, `model-catalogue.mjs`, `agents.mjs` | Tools in chat and the registry; stdio and OAuth MCP servers; skill sync and the Skills chip; the catalogue refresh; agents on schedules and events. | (none); `--agent-minutes` adds one check to `agents.mjs` |
 | `github.mjs` | The PRs tab against your real GitHub account. | `--github` |
 | `pull-requests.mjs`, `pr-inbox.mjs` | Settings › GitHub, the PR list, merge and close, the reviewers chip, a failed refresh; PR events as Inbox rows and their tiers. | `--gh-events` |
@@ -202,7 +203,7 @@ The areas, in the order they first run:
 | `reset.mjs` | Full reset. | `--reset` |
 
 There are two kinds of area. One launches its own app and closes it: `brain.mjs`,
-`pipelines.mjs`, `onboarding.mjs`, `reset.mjs`, `github.mjs`, `on-call-live.mjs` and the import
+`startup.mjs`, `pipelines.mjs`, `onboarding.mjs`, `reset.mjs`, `github.mjs`, `on-call-live.mjs` and the import
 half of `config-export-import.mjs`. The others share one launched app with their neighbours,
 because each builds on what the one before left behind: the runner opens the app in a
 `withApp(...)` block and calls them in order. The PR areas share one app and one fake GitHub; the
