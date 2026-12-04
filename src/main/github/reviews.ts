@@ -1,12 +1,14 @@
-import type { GitHubSettings, PrRow, PrReviewInfo } from '@shared/types';
+import type { GitHubSettings, PrRow, PrReviewInfo, ReviewDraft } from '@shared/types';
 import type { Orchestrator, Notifier } from '../chat/orchestrator';
 import { messageBodyText } from '../db/repos';
 import type { Repos } from '../db/repos/index';
 import type { Tracker } from '../metrics/metrics';
-import { effortArg } from './jobLog';
+import type { JobHandle, Jobs } from '../jobs/jobs';
+import { effortArg, logTurnResult, logTurnStart } from './jobLog';
 import type { GhClient, GhPrDetails, GhReviewPayload } from './client';
 import { readGitHubSettings } from './monitor';
 import { diffLineMap, type DiffLineMap } from './diff';
+import { startPrJob } from './prJob';
 import { buildReviewPayload, type ReviewPostSelection } from './reviewPayload';
 import { buildReviewPrompt, parseReviewDraft } from './reviewPrompt';
 
@@ -35,6 +37,7 @@ export class PrReviewer {
       orchestrator: Orchestrator;
       notifier: Notifier;
       tracker: Pick<Tracker, 'track'>;
+      jobs: Jobs;
       onChanged(): void;
     },
   ) {}
@@ -51,20 +54,30 @@ export class PrReviewer {
     repos.settings.set('pr_review_account_id', choice.accountId ?? '');
     repos.settings.set('pr_review_provider_id', choice.providerId ?? '');
     repos.settings.set('pr_review_model_id', choice.modelId ?? '');
-    this.deps.onChanged();
-    const done = this.run(pr, review, persona?.id ?? null, choice).catch((e) =>
-      repos.prReviews.update(review.id, { status: 'error', errorText: e instanceof Error ? e.message : String(e) }),
-    );
-    void done.then(() => this.deps.onChanged());
+    const done = startPrJob(this.deps, pr, {
+      id: review.id,
+      kind: 'pr_review',
+      title: 'Review',
+      target: { view: 'prReview', reviewId: review.id },
+      args: { prId, ...choice },
+      accountId: choice.accountId,
+      modelId: choice.modelId,
+      run: (job) => this.run(pr, review, persona?.id ?? null, choice, job),
+      failed: (e) => repos.prReviews.update(review.id, { status: 'error', errorText: e instanceof Error ? e.message : String(e) }),
+    });
     return { review, done };
   }
 
-  private async run(pr: PrRow, review: PrReviewInfo, personaId: string | null, choice: ReviewChoice): Promise<PrReviewInfo> {
+  private async run(pr: PrRow, review: PrReviewInfo, personaId: string | null, choice: ReviewChoice, job: JobHandle): Promise<PrReviewInfo> {
     const { repos, gh } = this.deps;
+    await job.ready;
+    job.progress('Fetching the diff');
     const [details, diff] = await Promise.all([gh.prDetails(pr.url), gh.prDiff(pr.url)]);
+    job.check();
     const settings = readGitHubSettings(repos);
     const lineMap = diffLineMap(diff);
-    return this.runDiff(pr, review, personaId, choice, details, diff, lineMap, settings);
+    job.log(`Diff: ${diff.length.toLocaleString('en-US')} characters across ${details.files.length} files, head ${(details.headRefOid ?? '').slice(0, 7)}`);
+    return this.runDiff(pr, review, personaId, choice, job, details, diff, lineMap, settings);
   }
 
   private async runDiff(
@@ -72,13 +85,15 @@ export class PrReviewer {
     review: PrReviewInfo,
     personaId: string | null,
     choice: ReviewChoice,
+    job: JobHandle,
     details: GhPrDetails,
     diff: string,
     lineMap: DiffLineMap,
     settings: GitHubSettings,
   ): Promise<PrReviewInfo> {
     const { repos, orchestrator } = this.deps;
-    const { prompt, truncated } = buildReviewPrompt(pr, details, diff, settings.maxDiffChars);
+    const { prompt, truncated, notReviewed } = buildReviewPrompt(pr, details, diff, settings.maxDiffChars);
+    if (truncated) job.log(`Over the ${settings.maxDiffChars.toLocaleString('en-US')}-character cap; not sent: ${notReviewed.join(', ')}`, 'warn');
 
     const conv = repos.conversations.create({ title: `Review: ${pr.repo}#${pr.number}`, personaId });
     repos.conversations.update(conv.id, { archived: true }); // hidden from Chat; reachable from the review
@@ -93,8 +108,13 @@ export class PrReviewer {
       origin: { kind: 'pr_review', prId: pr.id, reviewId: review.id },
       effort: effortArg(settings.reviewEffort),
     });
+    job.onCancel(() => orchestrator.abort(turn.turnId));
+    logTurnStart(job, repos, choice.accountId, choice.modelId, prompt.length);
+    job.progress('Model reviewing the diff');
     const message = await turn.done;
+    job.check();
     const text = messageBodyText(message.content).trim();
+    logTurnResult(job, repos, message, text.length);
     if (message.status !== 'complete' || !text) {
       return repos.prReviews.update(review.id, {
         status: 'error',
@@ -103,13 +123,14 @@ export class PrReviewer {
         errorText: message.errorText ?? `Review turn ended: ${message.status}`,
       });
     }
-    return this.finish(pr, review, text, details, lineMap, truncated, message.accountId, message.meta.servedModel ?? message.modelId);
+    return this.finish(pr, review, job, text, details, lineMap, truncated, message.accountId, message.meta.servedModel ?? message.modelId);
   }
 
   /** Common tail: parse the draft, store the note, notify and track. */
   private finish(
     pr: PrRow,
     review: PrReviewInfo,
+    job: JobHandle,
     text: string,
     details: GhPrDetails,
     lineMap: DiffLineMap,
@@ -122,6 +143,13 @@ export class PrReviewer {
       text,
       lineMap,
       details.files.map((f) => f.path),
+    );
+    const count = (pred: (c: ReviewDraft['comments'][number]) => boolean) => draft.comments.filter(pred).length;
+    job.log(
+      draft.parseError
+        ? `No postable draft: ${draft.parseError}`
+        : `Draft review: ${draft.event.toLowerCase().replace('_', ' ')}, ${count((c) => c.kind !== 'question')} finding(s) and ${count((c) => c.kind === 'question')} question(s) as comments (${count((c) => c.anchor === 'line')} inline, ${count((c) => c.anchor === 'file')} file-level, ${count((c) => c.anchor === 'body')} in the overall comment)`,
+      draft.parseError ? 'warn' : 'info',
     );
     const note = repos.brainNotes.create({ kind: 'review', title: `${pr.repo}#${pr.number}: ${pr.title}`, body: doc, sourceRef: pr.url });
     const done = repos.prReviews.update(review.id, { status: 'done', noteId: note.id, accountId, modelId, draft, truncated });

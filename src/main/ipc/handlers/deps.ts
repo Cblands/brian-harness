@@ -13,6 +13,7 @@ import type { GitHubPrMonitor } from '../../github/monitor';
 import type { PrActions } from '../../github/prActions';
 import type { PrReviewer } from '../../github/reviews';
 import type { Inbox } from '../../inbox/inbox';
+import type { Jobs } from '../../jobs/jobs';
 import type { Tracker } from '../../metrics/metrics';
 import type { AccountsService } from '../../providers/accounts';
 import type { KeychainSecrets } from '../../providers/secrets';
@@ -39,6 +40,7 @@ export interface HandlerDeps {
   commentReviewer: CommentReviewer;
   conflictResolver: ConflictResolver;
   prActions: PrActions;
+  jobs: Jobs;
   inboxChanged(): void;
   rescheduleGitHub(): void;
   adminKeys: AdminKeys;

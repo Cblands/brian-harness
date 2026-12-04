@@ -182,7 +182,7 @@ export class CodexCliBackend implements ChatBackend {
       cwd: opts.cwd,
       stdin: opts.prompt,
       signal,
-      onLine: (obj) => parser.parse(obj),
+      onLine: (obj) => [...codexAgentToolEvents(obj), ...parser.parse(obj)],
       onExit: (code, stderr) => cliExitEvent('codex', code, stderr, stderr.slice(-1000)),
     });
   }
@@ -223,6 +223,28 @@ export function codexAgentArgs(opts: { model: string | null; system: string; wri
   if (opts.system) args.push('-c', `developer_instructions=${JSON.stringify(opts.system)}`);
   args.push('-');
   return args;
+}
+
+/** Commands and file edits from a Codex agent run (for its process log); failed commands as errors. */
+export function codexAgentToolEvents(obj: unknown): StreamEvent[] {
+  if (!obj || typeof obj !== 'object') return [];
+  const o = obj as { type?: string; item?: Record<string, unknown> };
+  const item = o.item;
+  if (!item || typeof item !== 'object') return [];
+  const id = String(item.id ?? '');
+  if (item.type === 'command_execution') {
+    if (o.type === 'item.started') return [{ type: 'tool_use', id, name: 'Bash', input: { command: String(item.command ?? '') } }];
+    if (o.type === 'item.completed' && typeof item.exit_code === 'number' && item.exit_code !== 0) {
+      const out = String(item.aggregated_output ?? '');
+      return [{ type: 'tool_result', toolUseId: id, output: `exit ${item.exit_code}: ${out.slice(-1000)}`, isError: true }];
+    }
+    return [];
+  }
+  if (item.type === 'file_change' && o.type === 'item.completed') {
+    const changes = Array.isArray(item.changes) ? (item.changes as { path?: string; kind?: string }[]) : [];
+    return [{ type: 'tool_use', id, name: 'Edit', input: { path: changes.map((c) => `${c.kind ?? 'update'} ${c.path ?? '?'}`).join(', ') } }];
+  }
+  return [];
 }
 
 /** Newest session logs under sessions/YYYY/MM/DD, by modification time. */

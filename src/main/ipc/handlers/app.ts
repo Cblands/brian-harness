@@ -3,6 +3,8 @@ import { toolVersions } from '../../platform/cliTools';
 import type { AreaHandlers, HandlerDeps } from './deps';
 
 export function appHandlers(d: HandlerDeps) {
+  const { repos } = d;
+
   return {
     'backends:status': () => d.registry.status(),
     'app:openMain': (r) => d.openMain(r?.target),
@@ -16,7 +18,7 @@ export function appHandlers(d: HandlerDeps) {
           error_text: string;
         }[]
       ).map((r) => r.error_text);
-      return toolVersions(await d.ctx.shellPath(), chatErrors);
+      return toolVersions(await d.ctx.shellPath(), [...repos.processes.recentErrors(since), ...chatErrors]);
     },
     'app:openDataFolder': () => d.openPath(d.ctx.userDataDir),
   } satisfies AreaHandlers<typeof appRequests>;

@@ -1,6 +1,6 @@
 /**
- * A plain-language next step for errors we recognise (null when there isn't one). Used next
- * to failures in the UI.
+ * A plain-language next step for errors we recognise (null when there isn't one). Used in
+ * process logs and next to failures in the UI.
  */
 export function errorHint(error: string | null | undefined): string | null {
   if (!error) return null;

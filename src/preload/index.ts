@@ -9,6 +9,7 @@ const PUSH_CHANNEL_SET: Record<PushChannel, true> = {
   'accounts:changed': true,
   'providers:changed': true,
   'prs:changed': true,
+  'jobs:changed': true,
   'models:changed': true,
   'conversations:changed': true,
   'app:navigate': true,

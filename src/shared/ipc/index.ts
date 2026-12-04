@@ -9,6 +9,7 @@ import { inboxRequests, type InboxPushes, type InboxResponses } from './inbox';
 import { metricsRequests, type MetricsResponses } from './metrics';
 import { modelsRequests, type ModelsPushes, type ModelsResponses } from './models';
 import { notesRequests, type NotesResponses } from './notes';
+import { processesRequests, type ProcessesPushes, type ProcessesResponses } from './processes';
 import { prsRequests, type PrsPushes, type PrsResponses } from './prs';
 import { settingsRequests, type SettingsPushes, type SettingsResponses } from './settings';
 import { setupRequests, type SetupResponses } from './setup';
@@ -29,6 +30,7 @@ export const requestSchemas = {
   ...metricsRequests,
   ...modelsRequests,
   ...notesRequests,
+  ...processesRequests,
   ...prsRequests,
   ...settingsRequests,
   ...setupRequests,
@@ -50,6 +52,7 @@ export interface InvokeResponses
     MetricsResponses,
     ModelsResponses,
     NotesResponses,
+    ProcessesResponses,
     PrsResponses,
     SettingsResponses,
     SetupResponses,
@@ -81,6 +84,7 @@ type _ContractChecks = Distinct<
       Area<typeof metricsRequests, MetricsResponses>,
       Area<typeof modelsRequests, ModelsResponses>,
       Area<typeof notesRequests, NotesResponses>,
+      Area<typeof processesRequests, ProcessesResponses>,
       Area<typeof prsRequests, PrsResponses>,
       Area<typeof settingsRequests, SettingsResponses>,
       Area<typeof setupRequests, SetupResponses>,
@@ -90,7 +94,8 @@ type _ContractChecks = Distinct<
 >;
 
 /** Main → renderer push channels. */
-export interface PushPayloads extends AccountsPushes, AppPushes, ChatPushes, InboxPushes, ModelsPushes, PrsPushes, SettingsPushes, UsagePushes {}
+export interface PushPayloads
+  extends AccountsPushes, AppPushes, ChatPushes, InboxPushes, ModelsPushes, ProcessesPushes, PrsPushes, SettingsPushes, UsagePushes {}
 
 export type PushChannel = keyof PushPayloads;
 

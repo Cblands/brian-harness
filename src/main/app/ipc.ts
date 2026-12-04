@@ -4,6 +4,7 @@ import type { GhClient } from '../github/client';
 import type { Inbox } from '../inbox/inbox';
 import { createHandlers } from '../ipc/handlers';
 import { registerIpc } from '../ipc/register';
+import type { Jobs } from '../jobs/jobs';
 import type { AccountsService } from '../providers/accounts';
 import type { UsageSync } from '../usage/usageSync';
 import type { Core } from './context';
@@ -20,6 +21,7 @@ export interface IpcDeps {
   accounts: AccountsService;
   usageSync: UsageSync;
   orchestrator: Orchestrator;
+  jobs: Jobs;
   gh: GhClient;
   prs: GitHubWiring;
   rescheduleGitHub(): void;
@@ -29,7 +31,7 @@ export interface IpcDeps {
 export function wireIpc(d: IpcDeps): void {
   const { db, repos, registry, secrets, ctx, tracker, adminKeys, push, changed } = d.core;
   const { openMain } = d.windows;
-  const { inbox, accounts, usageSync, orchestrator, gh, rescheduleGitHub } = d;
+  const { inbox, accounts, usageSync, orchestrator, jobs, gh, rescheduleGitHub } = d;
   const { github, reviewer, commentReviewer, conflictResolver, prActions } = d.prs;
 
   registerIpc(
@@ -53,6 +55,7 @@ export function wireIpc(d: IpcDeps): void {
       commentReviewer,
       conflictResolver,
       prActions,
+      jobs,
       inboxChanged: () => inbox.changed(),
       rescheduleGitHub,
       openPath: async (path) => {

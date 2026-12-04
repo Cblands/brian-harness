@@ -66,6 +66,8 @@ export type ErrorKind = 'rate_limit' | 'auth' | 'unavailable' | 'overloaded' | '
 export type StreamEvent =
   | { type: 'text_delta'; text: string }
   | { type: 'thinking_delta'; text: string }
+  | { type: 'tool_use'; id: string; name: string; input: unknown }
+  | { type: 'tool_result'; toolUseId: string; output: string; isError: boolean }
   | { type: 'usage'; usage: UsageReport }
   | { type: 'session'; sessionId: string }
   | { type: 'rate_limit_window'; kind: string; resetsAt: number | null; status: string | null; remaining?: number | null; label?: string | null }

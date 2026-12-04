@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, formatTime } from '../api';
+import { useJob } from '../components/Jobs';
 import { Markdown } from '../components/Markdown';
 import { PrRunPage, RunProgress } from '../components/PrRunPage';
 import { useIpcQuery } from '../hooks/useIpcQuery';
@@ -10,6 +11,7 @@ export function ConflictResolutionView({ id }: { id: string }) {
   const { showError, notify, navigate } = useData();
   const { data, reload: load } = useIpcQuery('prs:getConflictResolution', { args: { id }, on: 'prs:changed', onError: showError });
   const [busy, setBusy] = useState(false);
+  const job = useJob(data?.run.status === 'running' ? id : null);
 
   if (!data) return <div className="page" />;
   const { run, pr, note, account } = data;
@@ -63,10 +65,10 @@ export function ConflictResolutionView({ id }: { id: string }) {
         </>
       }
     >
-      {run.status === 'running' && <RunProgress card text={run.progress ?? 'Working'} />}
+      {run.status === 'running' && <RunProgress card text={job?.progress ?? run.progress ?? 'Working'} job={job} />}
       {run.status === 'error' && (
         <div className="card stack" style={{ marginTop: 16 }}>
-          <span className="error-text">{`Failed: ${run.errorText}`}</span>
+          <span className="error-text">{run.errorText === 'Stopped by you' ? 'Stopped.' : `Failed: ${run.errorText}`}</span>
           {run.worktreePath && (
             <span className="small muted">
               The worktree is kept for inspection at <code>{run.worktreePath}</code>.{' '}

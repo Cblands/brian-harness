@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { InvokeResponse } from '@shared/ipc';
 import type { DraftReviewComment, PrReviewInfo, PrRow, ReviewEvent } from '@shared/types';
 import { api, formatRelative, formatTime } from '../api';
+import { useJob } from '../components/Jobs';
 import { Markdown } from '../components/Markdown';
 import { PrRunPage, RunProgress } from '../components/PrRunPage';
 import { useData } from '../stores/data';
@@ -31,6 +32,7 @@ export function PrReviewView({ reviewId }: { reviewId: string }) {
     return api.on('prs:changed', load);
   }, [load]);
 
+  const job = useJob(data?.review.status === 'running' ? reviewId : null);
   if (!data) return <div className="page" />;
   const { review, pr, note, history } = data;
   const account = accounts.find((a) => a.id === review.accountId);
@@ -65,8 +67,12 @@ export function PrReviewView({ reviewId }: { reviewId: string }) {
       )}
       {review.status === 'done' && <DraftPanel review={review} pr={pr} onPosted={load} />}
       <div className="card" style={{ marginTop: 16 }}>
-        {review.status === 'running' && <RunProgress card={false} text="Reviewing" />}
-        {review.status === 'error' && <div className="error-text">{`Review failed: ${review.errorText}`}</div>}
+        {review.status === 'running' && <RunProgress card={false} text={job?.progress ?? 'Reviewing'} job={job} stopLabel="Stop review" />}
+        {review.status === 'error' && (
+          <div className={review.errorText === 'Stopped by you' ? 'muted' : 'error-text'}>
+            {review.errorText === 'Stopped by you' ? 'Review stopped.' : `Review failed: ${review.errorText}`}
+          </div>
+        )}
         {note && <Markdown text={note.body} />}
       </div>
     </PrRunPage>

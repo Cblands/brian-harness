@@ -3,6 +3,7 @@ import type { InvokeResponse } from '@shared/ipc';
 import { buildFixPrompt } from '@shared/agentPrompt';
 import type { CommentAction, CommentActionKind, PrCommentReview, PrRow } from '@shared/types';
 import { api, formatTime } from '../api';
+import { StopButton, useActionsJob, useJob } from '../components/Jobs';
 import { Markdown } from '../components/Markdown';
 import { PrRunPage, RunProgress } from '../components/PrRunPage';
 import { useData } from '../stores/data';
@@ -57,6 +58,8 @@ export function PrCommentReviewView({ id }: { id: string }) {
     return api.on('prs:changed', load);
   }, [load]);
 
+  const job = useJob(data?.review.status === 'running' ? id : null);
+  const posting = useActionsJob(id);
   if (!data) return <div className="page" />;
   const { review, pr, note } = data;
   const account = accounts.find((a) => a.id === review.accountId);
@@ -99,10 +102,10 @@ export function PrCommentReviewView({ id }: { id: string }) {
         </>
       }
     >
-      {review.status === 'running' && <RunProgress card text="Reviewing comments" />}
+      {review.status === 'running' && <RunProgress card text={job?.progress ?? 'Reviewing comments'} job={job} stopLabel="Stop review" />}
       {review.status === 'error' && !note && (
-        <div className="card error-text" style={{ marginTop: 16 }}>
-          {`Comment review failed: ${review.errorText}`}
+        <div className={`card ${review.errorText === 'Stopped by you' ? 'muted' : 'error-text'}`} style={{ marginTop: 16 }}>
+          {review.errorText === 'Stopped by you' ? 'Comment review stopped.' : `Comment review failed: ${review.errorText}`}
         </div>
       )}
 
@@ -111,6 +114,7 @@ export function PrCommentReviewView({ id }: { id: string }) {
           <div className="row">
             <strong>Actions</strong>
             <span className="spacer" />
+            {posting && <StopButton job={posting} label="Stop posting" />}
             <button className="primary" disabled={busy || selected.length === 0} onClick={perform}>
               {busy ? 'Performing…' : `Perform ${selected.length} action${selected.length === 1 ? '' : 's'}`}
             </button>

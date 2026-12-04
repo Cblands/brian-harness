@@ -17,4 +17,5 @@ export * from './prs';
 export * from './reviews';
 export * from './commentReviews';
 export * from './conflicts';
+export * from './jobs';
 export * from './tools';

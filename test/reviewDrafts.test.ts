@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GhClient, type GhPrDetails } from '../src/main/github/client';
 import { PrReviewer, buildReviewPayload, buildReviewPrompt, diffLineMap, numberDiff, parseReviewDraft } from '../src/main/github/reviews';
+import { Jobs } from '../src/main/jobs/jobs';
 import { FakeBackend } from './helpers/backends';
 import { prRow, testDb } from './helpers/db';
 import { testOrchestrator } from './helpers/orchestrator';
@@ -168,6 +169,7 @@ function setup() {
     orchestrator,
     notifier: { notify: () => {} },
     tracker,
+    jobs: new Jobs(repos, () => {}),
     onChanged: () => {},
   });
   const acct = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max', config: { configDir: null } });

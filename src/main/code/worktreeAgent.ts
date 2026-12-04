@@ -5,7 +5,9 @@ import type { ClaudeCliBackend } from '../backends/claude-cli';
 import type { CodexCliBackend } from '../backends/codex-cli';
 import type { Repos } from '../db/repos/index';
 import { git } from '../platform/git';
+import { JobCancelled, type JobHandle } from '../jobs/jobs';
 import { ensureRepoClone } from '../github/workspace';
+import { toolSummary } from '../github/jobLog';
 import type { GhClient } from '../github/client';
 
 export interface WorktreeAgentDeps {
@@ -49,6 +51,7 @@ export type AgentRunResult =
       /** Everything the agent wrote. */
       text: string;
       servedModel?: string;
+      toolCalls: number;
       costUsd: number;
     }
   | { ok: false; error: string; retryable: boolean; costUsd: number };
@@ -106,16 +109,24 @@ export class WorktreeAgent {
     await rm(worktree, { recursive: true, force: true });
   }
 
-  /** Runs one agent (Claude Code or Codex, by account) in `opts.cwd`. */
-  async run(account: Account, opts: AgentRunOptions): Promise<AgentRunResult> {
+  /** Runs one agent (Claude Code or Codex, by account) in `opts.cwd`, logging to the job. */
+  async run(account: Account, opts: AgentRunOptions, job: JobHandle): Promise<AgentRunResult> {
+    job.check(); // stopped while the worktree was being prepared: don't start an agent
     const kind = agentKind(account);
     if (!kind)
       return { ok: false, error: `${account.label} can't run a coding agent (needs a Claude Code or Codex subscription account)`, retryable: true, costUsd: 0 };
     if (kind === 'codex' && !this.deps.codex) return { ok: false, error: 'Codex agents are not available here', retryable: true, costUsd: 0 };
     const timeout = AbortSignal.timeout(opts.timeoutMs);
+    const signal = AbortSignal.any([job.signal, timeout]);
     let text = '';
+    let pending = '';
     let served: string | undefined;
+    let tools = 0;
     let costUsd = 0;
+    const flush = () => {
+      if (pending.trim()) job.log(pending.trim(), 'agent');
+      pending = '';
+    };
     const events: AsyncIterable<StreamEvent> =
       kind === 'claude'
         ? this.deps.claude.agent(
@@ -128,29 +139,50 @@ export class WorktreeAgent {
               allowedTools: opts.allowedTools,
               effort: opts.effort ?? null,
             },
-            timeout,
+            signal,
           )
         : this.deps.codex!.agent(
             account,
             { cwd: opts.cwd, prompt: opts.prompt, model: opts.model, system: opts.system, writable: opts.writable, effort: opts.effort ?? null },
-            timeout,
+            signal,
           );
-    for await (const ev of events) {
-      if (ev.type === 'text_delta') {
-        text += ev.text;
-      } else if (ev.type === 'usage') {
-        const c = this.deps.recordUsage(account, opts.model, served, ev.usage);
-        costUsd += typeof c === 'number' ? c : (ev.usage.reportedCostUsd ?? 0);
-      } else if (ev.type === 'done') served = ev.servedModel ?? served;
-      else if (ev.type === 'rate_limited') {
-        return { ok: false, error: `${account.label} hit its usage limit: ${ev.message}`, retryable: true, costUsd };
-      } else if (ev.type === 'error') {
-        if (timeout.aborted)
-          return { ok: false, error: `The ${opts.label} did not finish within ${Math.round(opts.timeoutMs / 60_000)} minutes`, retryable: false, costUsd };
-        return { ok: false, error: ev.message, retryable: ev.kind === 'auth' || ev.kind === 'unavailable', costUsd };
+    try {
+      for await (const ev of events) {
+        if (ev.type === 'text_delta') {
+          text += ev.text;
+          pending += ev.text;
+        } else if (ev.type === 'tool_use') {
+          flush();
+          tools++;
+          job.log(`${ev.name} ${toolSummary(ev.input, opts.cwd)}`.trim(), 'tool');
+          if (tools % 5 === 0) job.progress(`${opts.label} (${tools} tool calls)`);
+        } else if (ev.type === 'tool_result' && ev.isError) job.log(`Tool error: ${ev.output.slice(0, 1000)}`, 'warn');
+        else if (ev.type === 'usage') {
+          const c = this.deps.recordUsage(account, opts.model, served, ev.usage);
+          costUsd += typeof c === 'number' ? c : (ev.usage.reportedCostUsd ?? 0);
+          job.log(
+            `Usage: ${ev.usage.input + ev.usage.cacheRead + ev.usage.cacheWrite} input / ${ev.usage.output} output tokens${ev.usage.reportedCostUsd !== undefined ? ` ($${ev.usage.reportedCostUsd.toFixed(3)} API-equivalent)` : ''}`,
+          );
+        } else if (ev.type === 'done') served = ev.servedModel ?? served;
+        else if (ev.type === 'rate_limited') {
+          flush();
+          return { ok: false, error: `${account.label} hit its usage limit: ${ev.message}`, retryable: true, costUsd };
+        } else if (ev.type === 'error') {
+          flush();
+          if (job.signal.aborted) throw new JobCancelled();
+          if (timeout.aborted)
+            return { ok: false, error: `The ${opts.label} did not finish within ${Math.round(opts.timeoutMs / 60_000)} minutes`, retryable: false, costUsd };
+          return { ok: false, error: ev.message, retryable: ev.kind === 'auth' || ev.kind === 'unavailable', costUsd };
+        }
       }
+    } catch (e) {
+      flush();
+      if (job.signal.aborted) throw new JobCancelled();
+      throw e;
     }
-    return { ok: true, text, servedModel: served, costUsd };
+    flush();
+    job.log(`Agent finished after ${tools} tool call${tools === 1 ? '' : 's'}`);
+    return { ok: true, text, servedModel: served, toolCalls: tools, costUsd };
   }
 
   /** Commits only an in-progress merge (conflict resolution), keeping the user's git identity. */

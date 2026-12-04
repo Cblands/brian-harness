@@ -10,7 +10,11 @@ import { hasConflictMarkers } from '../src/main/platform/git';
 import { GhClient } from '../src/main/github/client';
 import { AGENT_ALLOWED_TOOLS, ConflictResolver } from '../src/main/github/conflicts';
 import { PrActions } from '../src/main/github/prActions';
+import { PrReviewer } from '../src/main/github/reviews';
+import { FakeBackend } from './helpers/backends';
 import { prRow, testDb } from './helpers/db';
+import { testOrchestrator } from './helpers/orchestrator';
+import { Jobs, STOPPED } from '../src/main/jobs/jobs';
 
 const tmp = mkdtempSync(join(tmpdir(), 'brian-conflicts-'));
 afterAll(() => execFileSync('rm', ['-rf', tmp]));
@@ -47,9 +51,14 @@ function makeOrigin(name: string, conflict = true): { origin: string; checkout: 
 /** Stands in for Claude Code: keeps both sides of every conflict hunk. */
 class FakeAgent {
   calls: { cwd: string; prompt: string; allowedTools: string[] }[] = [];
-  mode: 'resolve' | 'leave' = 'resolve';
-  async *agent(_a: Account, opts: { cwd: string; prompt: string; allowedTools: string[] }): AsyncIterable<StreamEvent> {
+  mode: 'resolve' | 'leave' | 'hang' = 'resolve';
+  async *agent(_a: Account, opts: { cwd: string; prompt: string; allowedTools: string[] }, signal: AbortSignal): AsyncIterable<StreamEvent> {
     this.calls.push(opts);
+    if (this.mode === 'hang') {
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
+      yield { type: 'error', kind: 'aborted', message: 'Aborted' };
+      return;
+    }
     if (this.mode === 'resolve') {
       const text = await readFile(join(opts.cwd, 'a.txt'), 'utf8');
       await writeFile(join(opts.cwd, 'a.txt'), text.replace(/^(<{7}|={7}|>{7}).*\n/gm, ''));
@@ -73,12 +82,19 @@ class WriteGh extends GhClient {
   override async closePr(url: string) {
     this.closed.push(url);
   }
+  override async prDetails() {
+    return { title: 't', body: '', author: 'x', baseRefName: 'main', headRefName: 'f', headRefOid: 's', files: [], commits: [] };
+  }
+  override async prDiff() {
+    return 'diff';
+  }
 }
 
 function setup(localRepos: Record<string, string> = {}) {
   const { db, repos, tracker } = testDb();
   const gh = new WriteGh();
   const agent = new FakeAgent();
+  const jobs = new Jobs(repos, () => {});
   const notes: string[] = [];
   const usage: number[] = [];
   const acct = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max', config: { configDir: null } });
@@ -96,6 +112,7 @@ function setup(localRepos: Record<string, string> = {}) {
       },
     },
     tracker,
+    jobs,
     recordUsage: (_a, _m, _s, u) => usage.push(u.reportedCostUsd ?? 0),
     onChanged: () => {},
   });
@@ -113,7 +130,7 @@ function setup(localRepos: Record<string, string> = {}) {
   };
   repos.prs.upsert(prRow({ ...base, number: 9, isMine: true }), Date.now());
   repos.prs.upsert(prRow({ ...base, number: 10, isMine: false, authorLogin: 'bob' }), Date.now());
-  return { db, repos, tracker, gh, agent, resolver, acct, notes, usage };
+  return { db, repos, tracker, gh, agent, jobs, resolver, acct, notes, usage };
 }
 
 describe('merge badge', () => {
@@ -212,6 +229,21 @@ describe('ConflictResolver', () => {
     expect(c.agent.calls).toHaveLength(0);
   });
 
+  it('stops a running resolution from the jobs registry and cleans up', async () => {
+    const { checkout } = makeOrigin('stop');
+    const { resolver, agent, jobs, repos } = setup({ 'o/r': checkout });
+    agent.mode = 'hang';
+    const { run, done } = resolver.start('o/r#9', { accountId: null, modelId: null });
+    expect(() => resolver.start('o/r#9', { accountId: null, modelId: null })).toThrow(/Already resolving/);
+    await expect.poll(() => agent.calls.length).toBe(1);
+    expect(jobs.list()).toMatchObject([{ id: run.id, kind: 'conflict_resolution', title: 'Resolve conflicts o/r#9', cancellable: true }]);
+    expect(jobs.cancel(run.id)).toBe(true);
+    const r = await done;
+    expect(r).toMatchObject({ status: 'error', errorText: STOPPED, worktreePath: null });
+    expect(jobs.list()).toEqual([]);
+    expect(repos.conflicts.latestForPr('o/r#9')!.status).toBe('error');
+  });
+
   it('marks runs interrupted by a quit as failed at startup', async () => {
     const { repos, resolver } = setup();
     const r = repos.conflicts.create({ prId: 'o/r#9', headRef: 'feature', baseRef: 'main', headSha: null, accountId: null, modelId: null });
@@ -252,5 +284,29 @@ describe('PrActions', () => {
       { task_kind: 'github.merge', result: 'ok' },
       { task_kind: 'github.close', result: 'ok' },
     ]);
+  });
+});
+
+describe('Jobs', () => {
+  it('stops a running PR review and records it as stopped', async () => {
+    const { repos, jobs, tracker } = setup();
+    class Hang extends FakeBackend {
+      started = false;
+      override async *script(_req: unknown, signal: AbortSignal): AsyncIterable<StreamEvent> {
+        this.started = true;
+        await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
+        yield { type: 'error', kind: 'aborted', message: 'Aborted' };
+      }
+    }
+    const backend = new Hang('claude-cli');
+    const orchestrator = testOrchestrator({ repos, backends: [backend], tracker });
+    const reviewer = new PrReviewer({ repos, gh: new WriteGh(), orchestrator, notifier: { notify: () => {} }, tracker, jobs, onChanged: () => {} });
+    const { review, done } = reviewer.start('o/r#10', { accountId: null, providerId: 'anthropic', modelId: 'claude-sonnet-5' });
+    await expect.poll(() => backend.started).toBe(true);
+    expect(jobs.list().map((j) => [j.kind, j.title])).toEqual([['pr_review', 'Review o/r#10']]);
+    jobs.cancel(review.id);
+    expect(await done).toMatchObject({ status: 'error', errorText: STOPPED });
+    expect(jobs.list()).toEqual([]);
+    expect(jobs.cancel(review.id)).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { AccountView, BackendStatus, Conversation, ModelInfo, NavTarget, Persona, ProviderInfo } from '@shared/types';
+import type { AccountView, BackendStatus, Conversation, JobInfo, ModelInfo, NavTarget, Persona, ProviderInfo } from '@shared/types';
 import { api } from '../api';
 
 interface DataState {
@@ -10,6 +10,8 @@ interface DataState {
   conversations: Conversation[];
   backends: BackendStatus[];
   inboxCount: number;
+  /** Background work in flight (reviews, comment actions, conflict resolutions). */
+  jobs: JobInfo[];
   view: NavTarget;
   toast: { text: string; kind: 'error' | 'info' } | null;
   navigate(target: NavTarget): void;
@@ -33,6 +35,7 @@ export const useData = create<DataState>((set, get) => ({
   conversations: [],
   backends: [],
   inboxCount: 0,
+  jobs: [],
   view: { view: 'inbox' }, // home is the attention inbox (and the first-run setup card)
   toast: null,
   navigate: (view) => set({ view }),
@@ -59,6 +62,7 @@ export function initDataSync(): () => void {
   const s = useData.getState();
   const guard = (p: Promise<unknown>) => p.catch(s.showError);
   void guard(Promise.all([s.loadAccounts(), s.loadProviders(), s.loadModels(), s.loadPersonas(), s.loadConversations(), s.loadBackends(), s.loadInboxCount()]));
+  void guard(api.invoke('jobs:list').then((jobs) => useData.setState({ jobs })));
   const offs = [
     api.on('accounts:changed', () => void guard(s.loadAccounts())),
     api.on('conversations:changed', () => void guard(s.loadConversations())),
@@ -66,6 +70,7 @@ export function initDataSync(): () => void {
     api.on('models:changed', () => void guard(s.loadModels())),
     api.on('inbox:changed', ({ count }) => useData.setState({ inboxCount: count })),
     api.on('app:navigate', (target) => s.navigate(target)),
+    api.on('jobs:changed', (jobs) => useData.setState({ jobs })),
   ];
   const onFocus = () => void guard(s.loadAccounts());
   window.addEventListener('focus', onFocus);

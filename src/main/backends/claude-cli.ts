@@ -328,7 +328,7 @@ export class ClaudeCliBackend implements ChatBackend {
       cwd: opts.cwd,
       stdin: opts.prompt,
       signal,
-      onLine: (obj) => parser.parse(obj),
+      onLine: (obj) => [...agentToolEvents(obj), ...parser.parse(obj)],
       onExit: (code, stderr) => cliExitEvent('claude', code, stderr),
     });
   }
@@ -354,4 +354,27 @@ export class ClaudeCliBackend implements ChatBackend {
       onExit: (code, stderr) => cliExitEvent('claude', code, stderr),
     });
   }
+}
+
+/** Tool calls and failed tool results from an agent run's stream-json (for its process log). */
+export function agentToolEvents(obj: unknown): StreamEvent[] {
+  if (!obj || typeof obj !== 'object') return [];
+  const o = obj as { type?: string; message?: { content?: unknown } };
+  const content = Array.isArray(o.message?.content) ? (o.message!.content as Record<string, unknown>[]) : [];
+  if (o.type === 'assistant') {
+    return content
+      .filter((b) => b.type === 'tool_use')
+      .map((b) => ({ type: 'tool_use' as const, id: String(b.id ?? ''), name: String(b.name ?? 'tool'), input: b.input }));
+  }
+  if (o.type === 'user') {
+    return content
+      .filter((b) => b.type === 'tool_result' && b.is_error === true)
+      .map((b) => ({
+        type: 'tool_result' as const,
+        toolUseId: String(b.tool_use_id ?? ''),
+        output: typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((c: { text?: string }) => c.text ?? '').join('') : '',
+        isError: true,
+      }));
+  }
+  return [];
 }

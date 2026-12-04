@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ReviewThread } from '@shared/types';
 import { GhClient, GhError, type GhPrDetails } from '../src/main/github/client';
 import { CommentReviewer, buildCommentPrompt, parseCommentReview } from '../src/main/github/commentReviews';
+import { Jobs } from '../src/main/jobs/jobs';
 import { FakeBackend } from './helpers/backends';
 import { prRow, testDb } from './helpers/db';
 import { testOrchestrator } from './helpers/orchestrator';
@@ -124,7 +125,7 @@ function setup() {
     },
   };
   const orchestrator = testOrchestrator({ repos, backends: [backend], notifier, tracker });
-  const reviewer = new CommentReviewer({ repos, gh, orchestrator, notifier, tracker, onChanged: () => {} });
+  const reviewer = new CommentReviewer({ repos, gh, orchestrator, notifier, tracker, jobs: new Jobs(repos, () => {}), onChanged: () => {} });
   const acct = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Work', config: { configDir: null } });
   const base = { repo: 'o/r', title: 'Pay', url: 'https://github.com/o/r/pull/5', authorLogin: 'me', headRef: 'pay', headSha: 's1', nodeId: 'PR_node' };
   repos.prs.upsert(prRow({ ...base, number: 5, isMine: true }), Date.now());

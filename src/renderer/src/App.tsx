@@ -14,6 +14,7 @@ import { MetricsView } from './views/Metrics';
 import { PrCommentReviewView } from './views/PrCommentReview';
 import { ConflictResolutionView } from './views/ConflictResolution';
 import { NoteView } from './views/Note';
+import { ProcessesView } from './views/Processes';
 import { PrReviewView } from './views/PrReview';
 import { PrsView } from './views/Prs';
 import { UsageView } from './views/Usage';
@@ -22,6 +23,7 @@ const NAV: { view: NavTarget['view']; label: string }[] = [
   { view: 'inbox', label: 'Inbox' },
   { view: 'chat', label: 'Chat' },
   { view: 'prs', label: 'PRs' },
+  { view: 'processes', label: 'Processes' },
   { view: 'search', label: 'Search' },
   { view: 'usage', label: 'Usage' },
   { view: 'metrics', label: 'Metrics' },
@@ -44,7 +46,7 @@ export function App() {
 }
 
 function Shell() {
-  const { view, navigate, inboxCount, toast, clearToast } = useData();
+  const { view, navigate, inboxCount, toast, clearToast, jobs } = useData();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -95,6 +97,14 @@ function Shell() {
           >
             {n.label}
             {n.view === 'inbox' && inboxCount > 0 && <span className="badge">{inboxCount}</span>}
+            {n.view === 'processes' && jobs.length > 0 && (
+              <span
+                className="badge busy"
+                title={`${jobs.filter((j) => j.status === 'running').length} running, ${jobs.filter((j) => j.status === 'pending').length} pending`}
+              >
+                {jobs.length}
+              </span>
+            )}
           </button>
         ))}
         <span className="spacer" />
@@ -118,6 +128,7 @@ function Shell() {
         {view.view === 'prCommentReview' && <PrCommentReviewView id={view.id} />}
         {view.view === 'conflictResolution' && <ConflictResolutionView id={view.id} />}
         {view.view === 'note' && <NoteView id={view.id} />}
+        {view.view === 'processes' && <ProcessesView focusId={view.focusId} />}
         {view.view === 'settings' && <SettingsView tab={view.tab} accountId={view.accountId} />}
         {view.view === 'personas' && <PersonasView />}
       </main>

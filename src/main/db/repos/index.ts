@@ -8,6 +8,7 @@ import { createPrsRepo } from './prs';
 import { createPrReviewsRepo } from './prReviews';
 import { createCommentReviewsRepo } from './commentReviews';
 import { createConflictsRepo } from './conflicts';
+import { createProcessesRepo } from './processes';
 import { createAuditRepo } from './audit';
 import { createBrainNotesRepo } from './brainNotes';
 import { createNotificationsRepo } from './notifications';
@@ -29,6 +30,7 @@ export function createRepos(db: DB) {
   const { prReviews } = createPrReviewsRepo(db);
   const { commentReviews } = createCommentReviewsRepo(db);
   const { conflicts } = createConflictsRepo(db);
+  const { processes } = createProcessesRepo(db);
   const { audit } = createAuditRepo(db);
   const { brainNotes } = createBrainNotesRepo(db);
   const { notifications } = createNotificationsRepo(db);
@@ -51,6 +53,7 @@ export function createRepos(db: DB) {
     prReviews,
     commentReviews,
     conflicts,
+    processes,
     audit,
     brainNotes,
     notifications,

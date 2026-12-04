@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { Account, StreamEvent } from '@shared/types';
-import { codexAgentArgs } from '../src/main/backends/codex-cli';
+import { codexAgentArgs, codexAgentToolEvents } from '../src/main/backends/codex-cli';
 import { WorktreeAgent, agentKind } from '../src/main/code/worktreeAgent';
 import { GhClient } from '../src/main/github/client';
+import { Jobs } from '../src/main/jobs/jobs';
 import { testDb } from './helpers/db';
 
 const tmp = mkdtempSync(join(tmpdir(), 'brian-wt-'));
@@ -42,6 +43,7 @@ class FakeCli {
     this.calls.push(opts);
     await writeFile(join(String(opts.cwd), 'a.txt'), 'fixed\n');
     yield { type: 'text_delta', text: 'Looking.' };
+    yield { type: 'tool_use', id: 't1', name: 'Edit', input: { file_path: join(String(opts.cwd), 'a.txt') } };
     yield { type: 'text_delta', text: 'Done: fixed a.txt' };
     yield { type: 'usage', usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, reportedCostUsd: 0.02 } };
     yield { type: 'done', servedModel: 'm' };
@@ -63,12 +65,14 @@ function setup(localRepos: Record<string, string>) {
     codex,
     recordUsage: (_a, _m, _s, u) => (u.reportedCostUsd ?? 0) * 2,
   });
+  const jobs = new Jobs(repos, () => {});
   const claudeAcct = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max', config: { configDir: null } });
   const codexAcct = repos.accounts.create({ provider: 'openai', kind: 'cli', label: 'Codex', config: { configDir: null } });
   const apiAcct = repos.accounts.create({ provider: 'openai', kind: 'api', label: 'Key', config: {} });
   return {
     repos,
     wa,
+    jobs,
     claude,
     codex,
     accounts: { claude: repos.accounts.get(claudeAcct.id)!, codex: repos.accounts.get(codexAcct.id)!, api: repos.accounts.get(apiAcct.id)! },
@@ -78,11 +82,12 @@ function setup(localRepos: Record<string, string>) {
 describe('WorktreeAgent', () => {
   it('runs an agent in a branch worktree and pushes plainly', async () => {
     const { origin, checkout } = makeOrigin('happy');
-    const { repos, wa, claude, codex, accounts } = setup({ 'o/r': checkout });
+    const { repos, wa, jobs, claude, codex, accounts } = setup({ 'o/r': checkout });
     expect(agentKind(accounts.claude)).toBe('claude');
     expect(agentKind(accounts.codex)).toBe('codex');
     expect(agentKind(accounts.api)).toBeNull();
 
+    const job = jobs.start({ id: 'j1', kind: 'conflict_resolution', prId: 'o/r#1', title: 't', detail: null, target: null });
     const wt = await wa.branchWorktree({ repo: 'o/r', number: 1, headRef: 'feature', baseRef: 'main' }, 'x1', () => {});
     expect(wt.head).toBe(sh(origin, 'rev-parse', 'feature').trim());
     const opts = {
@@ -95,13 +100,13 @@ describe('WorktreeAgent', () => {
       timeoutMs: 60_000,
       label: 'agent',
     };
-    const r = await wa.run(accounts.claude, opts);
-    expect(r).toMatchObject({ ok: true, costUsd: 0.04 });
+    const r = await wa.run(accounts.claude, opts, job);
+    expect(r).toMatchObject({ ok: true, toolCalls: 1, costUsd: 0.04 });
     expect(claude.calls[0]).toMatchObject({ appendSystem: 'sys' });
     // Codex gets the same request in its own shape; API accounts can't run an agent.
-    await wa.run(accounts.codex, opts);
+    await wa.run(accounts.codex, opts, job);
     expect(codex.calls[0]).toMatchObject({ system: 'sys', writable: true });
-    expect(await wa.run(accounts.api, opts)).toMatchObject({ ok: false, retryable: true });
+    expect(await wa.run(accounts.api, opts, job)).toMatchObject({ ok: false, retryable: true });
 
     sh(wt.worktree, 'commit', '-qam', 'Fix a.txt');
     const sha = sh(wt.worktree, 'rev-parse', 'HEAD').trim();
@@ -119,7 +124,7 @@ describe('WorktreeAgent', () => {
 });
 
 describe('Codex agent', () => {
-  it('builds exec args with a write sandbox', () => {
+  it('builds exec args with a write sandbox and maps commands and edits to tool events', () => {
     expect(codexAgentArgs({ model: 'gpt-5', system: 'be careful', writable: true, effort: 'max' })).toEqual([
       'exec',
       '--json',
@@ -136,5 +141,17 @@ describe('Codex agent', () => {
       '-',
     ]);
     expect(codexAgentArgs({ model: null, system: '', writable: false })).toContain('sandbox_mode="read-only"');
+    expect(codexAgentToolEvents({ type: 'item.started', item: { id: 'c1', type: 'command_execution', command: 'npm test' } })).toEqual([
+      { type: 'tool_use', id: 'c1', name: 'Bash', input: { command: 'npm test' } },
+    ]);
+    expect(
+      codexAgentToolEvents({
+        type: 'item.completed',
+        item: { id: 'c1', type: 'command_execution', command: 'npm test', exit_code: 1, aggregated_output: 'FAIL' },
+      }),
+    ).toEqual([{ type: 'tool_result', toolUseId: 'c1', output: 'exit 1: FAIL', isError: true }]);
+    expect(
+      codexAgentToolEvents({ type: 'item.completed', item: { id: 'f1', type: 'file_change', changes: [{ path: 'a.ts', kind: 'update' }] } })[0],
+    ).toMatchObject({ name: 'Edit' });
   });
 });

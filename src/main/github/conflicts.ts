@@ -6,9 +6,11 @@ import type { Notifier } from '../chat/orchestrator';
 import type { Repos } from '../db/repos/index';
 import { git, hasConflictMarkers } from '../platform/git';
 import type { Tracker } from '../metrics/metrics';
+import type { JobHandle, Jobs } from '../jobs/jobs';
 import type { GhClient } from './client';
 import { readGitHubSettings } from './monitor';
 import { effortArg } from './jobLog';
+import { startPrJob } from './prJob';
 import { WorktreeAgent } from '../code/worktreeAgent';
 
 const DEFAULT_MODEL = 'claude-sonnet-5';
@@ -68,6 +70,7 @@ export class ConflictResolver {
       shellPath(): Promise<string>;
       notifier: Notifier;
       tracker: Pick<Tracker, 'track'>;
+      jobs: Jobs;
       recordUsage(account: Account, modelId: string | null, servedModel: string | undefined, usage: UsageReport): void;
       onChanged(): void;
       /** Re-polls GitHub after a push so badges update. */
@@ -101,58 +104,78 @@ export class ConflictResolver {
     const account = this.pickAccount(choice.accountId);
     const modelId = choice.modelId ?? DEFAULT_MODEL;
     const run = repos.conflicts.create({ prId, headRef: pr.headRef, baseRef: pr.baseRef, headSha: pr.headSha, accountId: account.id, modelId });
-    this.deps.onChanged();
-    const done = this.run(pr, run, account, modelId).catch(async (e) => {
-      const cur = repos.conflicts.get(run.id);
-      // Keep the worktree only when there is something to inspect (markers left behind).
-      if (cur && !(e instanceof KeepWorktree)) await this.removeWorktree(cur).catch(() => {});
-      return repos.conflicts.update(run.id, {
-        status: 'error',
-        errorText: e instanceof Error ? e.message : String(e),
-        progress: null,
-        ...(e instanceof KeepWorktree ? {} : { worktreePath: null }),
-      });
+    const done = startPrJob(this.deps, pr, {
+      id: run.id,
+      kind: 'conflict_resolution',
+      title: 'Resolve conflicts',
+      target: { view: 'conflictResolution', id: run.id },
+      args: { prId, accountId: choice.accountId, modelId: choice.modelId },
+      accountId: account.id,
+      modelId,
+      run: (job) => this.run(pr, run, account, modelId, job),
+      failed: async (e) => {
+        const cur = repos.conflicts.get(run.id);
+        // Keep the worktree only when there is something to inspect (markers left behind).
+        if (cur && !(e instanceof KeepWorktree)) await this.removeWorktree(cur).catch(() => {});
+        return repos.conflicts.update(run.id, {
+          status: 'error',
+          errorText: e instanceof Error ? e.message : String(e),
+          progress: null,
+          ...(e instanceof KeepWorktree ? {} : { worktreePath: null }),
+        });
+      },
     });
-    void done.then(() => this.deps.onChanged());
     return { run, done };
   }
 
-  private progress(id: string, text: string): void {
-    this.deps.repos.conflicts.update(id, { progress: text });
+  private progress(job: JobHandle, text: string): void {
+    job.check();
+    this.deps.repos.conflicts.update(job.id, { progress: text });
+    job.progress(text);
     this.deps.onChanged();
   }
 
-  private async run(pr: PrRow, run: ConflictResolution, account: Account, modelId: string): Promise<ConflictResolution> {
+  private async run(pr: PrRow, run: ConflictResolution, account: Account, modelId: string, job: JobHandle): Promise<ConflictResolution> {
     const { repos } = this.deps;
+    await job.ready;
+    job.log(`Account ${account.label} · ${modelId}`);
     const path = await this.deps.shellPath();
     const { repoPath, worktree: wt } = await this.agent.branchWorktree(
       { repo: pr.repo, number: pr.number, headRef: run.headRef, baseRef: run.baseRef },
       run.id.slice(-6),
-      (text) => this.progress(run.id, text),
+      (text) => this.progress(job, text),
     );
+    job.log(`Repository: ${repoPath}`);
     repos.conflicts.update(run.id, { repoPath, worktreePath: wt });
+    job.log(`Worktree: ${wt} (at origin/${run.headRef})`);
 
-    this.progress(run.id, `Merging ${run.baseRef} into ${run.headRef}`);
+    this.progress(job, `Merging ${run.baseRef} into ${run.headRef}`);
     const merge = await git(wt, ['merge', '--no-ff', '--no-commit', `origin/${run.baseRef}`], { path, allowFail: true });
     const conflicted = (await git(wt, ['diff', '--name-only', '--diff-filter=U'], { path })).stdout.split('\n').filter(Boolean);
     repos.conflicts.update(run.id, { files: conflicted });
+    job.log(
+      conflicted.length ? `Conflicted files: ${conflicted.join(', ')}` : `git merge exited ${merge.code} with no conflicted files`,
+      conflicted.length ? 'info' : 'warn',
+    );
 
     let summary: string;
     if (!conflicted.length) {
       if (merge.code !== 0) throw new Error(`Merge failed without conflicts: ${(merge.stderr || merge.stdout).trim().slice(0, 300)}`);
       summary = `## Summary\nMerging \`${run.baseRef}\` into \`${run.headRef}\` produced no conflicts locally. GitHub may not have recomputed mergeability yet, or the base branch has moved. Pushing updates the branch with the base branch merged in.`;
     } else {
-      this.progress(run.id, `Agent resolving ${conflicted.length} file${conflicted.length === 1 ? '' : 's'}`);
-      summary = await this.runAgent(pr, run, account, modelId, wt, conflicted);
+      this.progress(job, `Agent resolving ${conflicted.length} file${conflicted.length === 1 ? '' : 's'}`);
+      summary = await this.runAgent(pr, run, account, modelId, wt, conflicted, job);
+      job.check();
       const left: string[] = [];
       for (const f of conflicted) {
         const text = await readFile(join(wt, f), 'utf8').catch(() => '');
         if (hasConflictMarkers(text)) left.push(f);
       }
+      job.log(left.length ? `Conflict markers remain in: ${left.join(', ')}` : 'Checked: no conflict markers remain', left.length ? 'error' : 'info');
       if (left.length) throw new KeepWorktree(`The agent left conflict markers in: ${left.join(', ')}. The worktree is kept at ${wt} for inspection.`);
     }
 
-    this.progress(run.id, 'Committing the merge locally');
+    this.progress(job, 'Committing the merge locally');
     await this.agent.commitMerge(wt, [
       `Merge ${run.baseRef} into ${run.headRef}`,
       conflicted.length ? `Conflicts resolved with Brian (${modelId}) in: ${conflicted.join(', ')}` : 'No conflicts.',
@@ -181,18 +204,22 @@ export class ConflictResolver {
     return done;
   }
 
-  private async runAgent(pr: PrRow, run: ConflictResolution, account: Account, modelId: string, cwd: string, files: string[]): Promise<string> {
-    const r = await this.agent.run(account, {
-      cwd,
-      prompt: conflictPrompt(pr, run.baseRef, run.headRef, files),
-      model: modelId,
-      system: AGENT_SYSTEM,
-      allowedTools: AGENT_ALLOWED_TOOLS,
-      effort: effortArg(readGitHubSettings(this.deps.repos).reviewEffort),
-      writable: true,
-      timeoutMs: AGENT_TIMEOUT_MS,
-      label: 'agent',
-    });
+  private async runAgent(pr: PrRow, run: ConflictResolution, account: Account, modelId: string, cwd: string, files: string[], job: JobHandle): Promise<string> {
+    const r = await this.agent.run(
+      account,
+      {
+        cwd,
+        prompt: conflictPrompt(pr, run.baseRef, run.headRef, files),
+        model: modelId,
+        system: AGENT_SYSTEM,
+        allowedTools: AGENT_ALLOWED_TOOLS,
+        effort: effortArg(readGitHubSettings(this.deps.repos).reviewEffort),
+        writable: true,
+        timeoutMs: AGENT_TIMEOUT_MS,
+        label: 'agent',
+      },
+      job,
+    );
     if (!r.ok) throw new Error(r.error);
     // The CLI streams text across several assistant turns (tool use in between); the summary
     // is the Markdown from "## Summary" on.
@@ -228,6 +255,11 @@ export class ConflictResolver {
   async discard(id: string): Promise<ConflictResolution> {
     const r = this.deps.repos.conflicts.get(id);
     if (!r) throw new Error('Unknown conflict resolution');
+    if (r.status === 'running') {
+      // The run's error path removes the worktree and records the stop.
+      this.deps.jobs.cancel(id);
+      return r;
+    }
     await this.removeWorktree(r);
     const done = this.deps.repos.conflicts.update(id, { status: r.status === 'pushed' ? 'pushed' : 'discarded', worktreePath: null, progress: null });
     this.deps.onChanged();

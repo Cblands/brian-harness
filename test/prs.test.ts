@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GhClient, GhError, ciStateOf, type GhPrDetails, type GhSearchPr } from '../src/main/github/client';
 import { GitHubPrMonitor, MAX_QUERY_CHARS, buildQueries, readGitHubSettings, resolveTeamMembers, subscribedAuthors } from '../src/main/github/monitor';
 import { PrReviewer, buildReviewPrompt } from '../src/main/github/reviews';
+import { Jobs } from '../src/main/jobs/jobs';
 import { FakeBackend } from './helpers/backends';
 import { testDb } from './helpers/db';
 import { lightSearch } from './helpers/ghLight';
@@ -365,7 +366,7 @@ describe('PrReviewer', () => {
       },
     };
     const orchestrator = testOrchestrator({ repos, backends: [backend], notifier, tracker });
-    const reviewer = new PrReviewer({ repos, gh, orchestrator, notifier, tracker, onChanged: () => {} });
+    const reviewer = new PrReviewer({ repos, gh, orchestrator, notifier, tracker, jobs: new Jobs(repos, () => {}), onChanged: () => {} });
     const acct = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Work Max', config: { configDir: null } });
 
     gh.results.set('review-requested:me-login', [pr({ repo: 'acme/web', number: 7, authorLogin: 'teammate1', headSha: 'sha1' })]);
@@ -406,7 +407,7 @@ describe('PrReviewer', () => {
   it('refuses to review my own PRs and records gh failures as review errors', async () => {
     const { repos, tracker, gh, monitor } = setup();
     const orchestrator = testOrchestrator({ repos, backends: [echoReview()] });
-    const reviewer = new PrReviewer({ repos, gh, orchestrator, notifier: { notify: () => {} }, tracker, onChanged: () => {} });
+    const reviewer = new PrReviewer({ repos, gh, orchestrator, notifier: { notify: () => {} }, tracker, jobs: new Jobs(repos, () => {}), onChanged: () => {} });
     gh.results.set('author:me-login', [pr({ repo: 'a/b', number: 1, authorLogin: 'me-login' })]);
     gh.results.set('review-requested:me-login', [pr({ repo: 'a/b', number: 2, authorLogin: 'x' })]);
     await monitor.poll();

@@ -31,6 +31,6 @@ export function startConflicts(p: PrListItem): void {
     return;
   api
     .invoke('prs:resolveConflicts', { prId: p.id, accountId: null, modelId: null })
-    .then(() => notify('Resolving conflicts'))
+    .then(() => notify('Resolving conflicts; see Processes'))
     .catch(showError);
 }

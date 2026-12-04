@@ -7,6 +7,7 @@ import { GitHubPrMonitor, readGitHubSettings } from '../github/monitor';
 import { PrActions } from '../github/prActions';
 import { PrReviewer } from '../github/reviews';
 import type { NotificationCenter } from '../inbox/notifications';
+import type { Jobs } from '../jobs/jobs';
 import type { MonitorScheduler } from '../platform/monitors';
 import { resolveShellPath } from '../platform/shellEnv';
 import type { Core } from './context';
@@ -36,17 +37,17 @@ function wirePrMonitor(d: { core: Core; gh: GhClient; notifier: NotificationCent
 }
 
 /** Reviews of whole PRs and of single comments. */
-function wireReviews(d: { core: Core; gh: GhClient; github: GitHubPrMonitor; orchestrator: Orchestrator; notifier: NotificationCenter }) {
+function wireReviews(d: { core: Core; gh: GhClient; github: GitHubPrMonitor; orchestrator: Orchestrator; notifier: NotificationCenter; jobs: Jobs }) {
   const { repos, tracker, changed } = d.core;
-  const { gh, github, orchestrator, notifier } = d;
+  const { gh, github, orchestrator, notifier, jobs } = d;
 
-  repos.prReviews.recoverInterrupted();
   const reviewer = new PrReviewer({
     repos,
     gh,
     orchestrator,
     notifier,
     tracker,
+    jobs,
     onChanged: () => changed('prs'),
   });
   repos.commentReviews.recoverInterrupted();
@@ -56,6 +57,7 @@ function wireReviews(d: { core: Core; gh: GhClient; github: GitHubPrMonitor; orc
     orchestrator,
     notifier,
     tracker,
+    jobs,
     onChanged: () => changed('prs'),
     refreshPr: (prId) => github.refreshCounts([prId]),
   });
@@ -70,9 +72,10 @@ function wireConflictResolver(d: {
   github: GitHubPrMonitor;
   orchestrator: Orchestrator;
   notifier: NotificationCenter;
+  jobs: Jobs;
 }): ConflictResolver {
   const { repos, registry, userDataDir, tracker, changed } = d.core;
-  const { gh, github, orchestrator, notifier } = d;
+  const { gh, github, orchestrator, notifier, jobs } = d;
 
   const conflictResolver = new ConflictResolver({
     repos,
@@ -82,6 +85,7 @@ function wireConflictResolver(d: {
     shellPath: resolveShellPath,
     notifier,
     tracker,
+    jobs,
     recordUsage: (account, modelId, servedModel, usage) => orchestrator.recordAgentUsage(account, modelId, servedModel, usage),
     onChanged: () => changed('prs'),
     afterPush: () => github.poll({ manual: true }),
@@ -108,7 +112,7 @@ function wirePrActions(d: { core: Core; gh: GhClient; github: GitHubPrMonitor })
 }
 
 /** GitHub: the PR monitor, reviews, conflict resolution and PR actions, in that order. */
-export function wireGitHub(d: { core: Core; gh: GhClient; notifier: NotificationCenter; orchestrator: Orchestrator }) {
+export function wireGitHub(d: { core: Core; gh: GhClient; notifier: NotificationCenter; orchestrator: Orchestrator; jobs: Jobs }) {
   const { github } = wirePrMonitor(d);
   const { reviewer, commentReviewer } = wireReviews({ ...d, github });
   const conflictResolver = wireConflictResolver({ ...d, github });

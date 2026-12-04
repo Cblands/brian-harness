@@ -11,6 +11,7 @@ export type NavTarget =
   /** A brain note. */
   | { view: 'note'; id: string }
   | { view: 'personas' }
+  | { view: 'processes'; focusId?: string }
   | { view: 'search'; q?: string };
 
 export type SettingsTab = 'accounts' | 'providers' | 'models' | 'github' | 'general';

@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import type { JobInfo } from '@shared/types';
+import { StopButton } from './Jobs';
 
 /**
  * The page shell of a run on one PR (review, comment review, conflict resolution): the link back
@@ -56,11 +58,13 @@ export function PrRunPage({
   );
 }
 
-/** "Reviewing…": a card of its own, or (`card` false) a row inside one. */
-export function RunProgress({ text, card }: { text: string; card: boolean }) {
+/** "Reviewing…" with the job's Stop button: a card of its own, or (`card` false) a row inside one. */
+export function RunProgress({ text, job, stopLabel, card }: { text: string; job: JobInfo | null; stopLabel?: string; card: boolean }) {
   return (
     <div className={card ? 'card row' : 'row'} style={card ? { marginTop: 16 } : undefined}>
       <span className="muted cursor">{text}</span>
+      <span className="spacer" />
+      <StopButton job={job} label={stopLabel} />
     </div>
   );
 }

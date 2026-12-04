@@ -4,9 +4,11 @@ import type { Notifier, Orchestrator } from '../chat/orchestrator';
 import { messageBodyText } from '../db/repos';
 import type { Repos } from '../db/repos/index';
 import type { Tracker } from '../metrics/metrics';
-import { effortArg } from './jobLog';
+import type { JobHandle, Jobs } from '../jobs/jobs';
+import { effortArg, logTurnResult, logTurnStart } from './jobLog';
 import type { GhClient, GhPrDetails } from './client';
 import { readGitHubSettings } from './monitor';
+import { startPrJob } from './prJob';
 import type { ReviewChoice } from './reviews';
 
 export const COMMENT_RESOLVER_KEY = 'pr-comment-resolver';
@@ -125,6 +127,7 @@ export class CommentReviewer {
       orchestrator: Orchestrator;
       notifier: Notifier;
       tracker: Pick<Tracker, 'track'>;
+      jobs: Jobs;
       onChanged(): void;
       /** Re-checks unresolved counts after actions ran. */
       refreshPr?(prId: string): Promise<void>;
@@ -139,21 +142,32 @@ export class CommentReviewer {
     if (!pr.nodeId) throw new Error('PR not fully loaded yet; refresh and try again');
     if (repos.commentReviews.latestForPr(prId)?.status === 'running') throw new Error('A comment review of this PR is already running');
     const review = repos.commentReviews.create({ prId, headSha: pr.headSha });
-    this.deps.onChanged();
-    const done = this.run(pr, review, choice).catch((e) =>
-      repos.commentReviews.update(review.id, { status: 'error', errorText: e instanceof Error ? e.message : String(e) }),
-    );
-    void done.then(() => this.deps.onChanged());
+    const done = startPrJob(this.deps, pr, {
+      id: review.id,
+      kind: 'comment_review',
+      title: 'Comment review',
+      target: { view: 'prCommentReview', id: review.id },
+      args: { prId, ...choice },
+      accountId: choice.accountId,
+      modelId: choice.modelId,
+      run: (job) => this.run(pr, review, choice, job),
+      failed: (e) => repos.commentReviews.update(review.id, { status: 'error', errorText: e instanceof Error ? e.message : String(e) }),
+    });
     return { review, done };
   }
 
-  private async run(pr: PrRow, review: PrCommentReview, choice: ReviewChoice): Promise<PrCommentReview> {
+  private async run(pr: PrRow, review: PrCommentReview, choice: ReviewChoice, job: JobHandle): Promise<PrCommentReview> {
     const { repos, gh, orchestrator } = this.deps;
+    await job.ready;
+    job.progress('Fetching review threads');
     const threads = await gh.unresolvedThreads(pr.nodeId!);
+    job.check();
+    job.log(`${threads.length} unresolved review thread${threads.length === 1 ? '' : 's'}`);
     repos.prs.setUnresolved(pr.id, threads.length, Date.now());
     if (!threads.length) throw new Error('No unresolved review threads on this PR');
     repos.commentReviews.update(review.id, { threads });
     const [details, diff] = await Promise.all([gh.prDetails(pr.url), gh.prDiff(pr.url)]);
+    job.check();
     const gs = readGitHubSettings(repos);
     const prompt = buildCommentPrompt(pr, details, threads, diff, gs.maxDiffChars);
 
@@ -170,8 +184,13 @@ export class CommentReviewer {
       origin: { kind: 'pr_review', prId: pr.id, reviewId: review.id },
       effort: effortArg(gs.reviewEffort),
     });
+    job.onCancel(() => orchestrator.abort(turn.turnId));
+    logTurnStart(job, repos, choice.accountId, choice.modelId, prompt.length);
+    job.progress(`Model reviewing ${threads.length} thread${threads.length === 1 ? '' : 's'}`);
     const message = await turn.done;
+    job.check();
     const text = messageBodyText(message.content).trim();
+    logTurnResult(job, repos, message, text.length);
     const modelId = message.meta.servedModel ?? message.modelId;
     if (message.status !== 'complete' || !text) {
       return repos.commentReviews.update(review.id, {
@@ -219,7 +238,7 @@ export class CommentReviewer {
   }
 
   /**
-   * Performs the approved actions.
+   * Performs the approved actions as a Processes job (Stop leaves the rest pending).
    * Replies are posted as the gh user; resolve kinds resolve the thread after the reply.
    * change_code posts only its reply (code changes are the author's). Done actions are never
    * repeated. Throws when every attempted action failed.
@@ -228,10 +247,22 @@ export class CommentReviewer {
     const { repos, gh } = this.deps;
     const { review } = this.validatePerform(reviewId, selections);
     const actions = review.actions.map((a) => ({ ...a }));
+    // The PR row and comment review page find the posting job by this id and kind.
+    const job = this.deps.jobs.start({
+      id: `${reviewId}:actions:${Date.now().toString(36)}`,
+      kind: 'comment_actions',
+      prId: review.prId,
+      title: `Reply to review threads on ${review.prId}`,
+      detail: null,
+      target: { view: 'prCommentReview', id: reviewId },
+      queued: false,
+    });
     let failed = 0;
     let ok = 0;
     try {
       for (const sel of selections) {
+        // A stop leaves the remaining actions pending; nothing half-done is posted.
+        if (job.signal.aborted) break;
         const a = actions.find((x) => x.threadId === sel.threadId);
         if (!a || a.status === 'done' || sel.kind === 'none') continue;
         a.kind = sel.kind;
@@ -253,19 +284,23 @@ export class CommentReviewer {
           a.result = url ?? (resolve ? 'Resolved' : 'Posted');
           a.performedAt = Date.now();
           repos.audit.record({ ...audit, result: 'ok', detail: url });
+          job.log(`${a.label}: ${postReply ? 'replied' : ''}${postReply && resolve ? ' and ' : ''}${resolve ? 'resolved' : ''}${url ? ` (${url})` : ''}`);
           ok++;
           this.deps.tracker.track('review_comment_addressed', { refKind: 'pr', refId: review.prId, meta: { reviewId, kind: a.kind } });
         } catch (e) {
           a.status = 'failed';
           a.result = e instanceof Error ? e.message : String(e);
           repos.audit.record({ ...audit, result: 'error', detail: a.result });
+          job.log(`${a.label}: failed: ${a.result}`, 'error');
           failed++;
         }
         repos.commentReviews.update(reviewId, { actions });
       }
     } finally {
+      if (failed && ok) job.log(`${failed} of ${failed + ok} action(s) failed`, 'warn');
       repos.commentReviews.update(reviewId, { actions });
       await this.deps.refreshPr?.(review.prId).catch(() => {});
+      job.end({ error: failed && !ok ? `All ${failed} action(s) failed` : null });
       this.deps.onChanged();
     }
     if (failed && !ok) throw new Error(`All ${failed} action(s) failed`);

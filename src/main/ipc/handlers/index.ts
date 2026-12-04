@@ -10,6 +10,7 @@ import { inboxHandlers } from './inbox';
 import { metricsHandlers } from './metrics';
 import { modelsHandlers } from './models';
 import { notesHandlers } from './notes';
+import { processesHandlers } from './processes';
 import { prsHandlers } from './prs';
 import { settingsHandlers } from './settings';
 import { setupHandlers } from './setup';
@@ -34,6 +35,7 @@ export function createHandlers(d: HandlerDeps): Handlers {
     ...metricsHandlers(d),
     ...modelsHandlers(d),
     ...notesHandlers(d),
+    ...processesHandlers(d),
     ...prsHandlers(d),
     ...settingsHandlers(d),
     ...setupHandlers(d, h),

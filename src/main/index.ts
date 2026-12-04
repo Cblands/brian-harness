@@ -9,6 +9,7 @@ import { wireCore } from './app/core';
 import { wireGitHub, wireGitHubPolling } from './app/github';
 import { wireInbox } from './app/inbox';
 import { wireIpc } from './app/ipc';
+import { wireJobs } from './app/jobs';
 import { wireShutdown } from './app/lifecycle';
 import { installTestHooks } from './app/testHooks';
 import { HarnessTray, rendererPaths } from './app/tray';
@@ -39,10 +40,11 @@ app.whenReady().then(() => {
   const { inbox, notifier } = wireInbox({ core, openMain: windows.openMain, setTrayCount: (count) => tray.setCount(count) });
   const { accounts, usageSync } = wireAccounts({ core });
   const orchestrator = wireOrchestrator({ core, notifier, usageSync });
+  const jobs = wireJobs({ core });
 
   // ---- GitHub ----
   const gh = new GhClient(resolveShellPath);
-  const prs = wireGitHub({ core, gh, notifier, orchestrator });
+  const prs = wireGitHub({ core, gh, notifier, orchestrator, jobs });
   const monitors = new MonitorScheduler();
   const { rescheduleGitHub } = wireGitHubPolling({ core, monitors, github: prs.github });
 
@@ -61,6 +63,7 @@ app.whenReady().then(() => {
     accounts,
     usageSync,
     orchestrator,
+    jobs,
     gh,
     prs,
     rescheduleGitHub,
@@ -81,6 +84,7 @@ app.whenReady().then(() => {
     setQuitting: () => (quitting = true),
     usageSync,
     monitors,
+    jobs,
     orchestrator,
   });
 });
