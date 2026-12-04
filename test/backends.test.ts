@@ -1,0 +1,235 @@
+import { describe, expect, it } from 'vitest';
+import type { StreamEvent } from '@shared/types';
+import { ClaudeStreamParser, claudeArgs } from '../src/main/backends/claude-cli';
+import { CodexStreamParser, codexArgs } from '../src/main/backends/codex-cli';
+import { runNdjson } from '../src/main/backends/cliRunner';
+import { classifyErrorText } from '../src/main/backends/errors';
+import type { TurnRequest } from '../src/main/backends/types';
+import { serializeForCli } from '../src/main/chat/transcript';
+import { ProcessRegistry } from '../src/main/platform/procs';
+
+// Shapes captured from claude 2.1.212 and codex-cli 0.158.0 on 2026-09-28.
+const CLAUDE_LINES = [
+  { type: 'system', subtype: 'init', session_id: 'S1', model: 'claude-haiku-4-5' },
+  { type: 'stream_event', event: { type: 'message_start', message: { model: 'claude-haiku-4-5-20251001' } } },
+  { type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'hmm' } } },
+  { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', resetsAt: 1790623200, rateLimitType: 'five_hour' } },
+  { type: 'stream_event', event: { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'ok' } } },
+  { type: 'assistant', message: { model: 'claude-haiku-4-5-20251001', content: [{ type: 'text', text: 'ok' }] } },
+  { type: 'system', subtype: 'thinking_tokens', estimated_tokens: 3 },
+  {
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: 'ok',
+    stop_reason: 'end_turn',
+    session_id: 'S1',
+    total_cost_usd: 0.01355,
+    usage: { input_tokens: 9, cache_creation_input_tokens: 6380, cache_read_input_tokens: 0, output_tokens: 40 },
+  },
+];
+
+const CODEX_LINES = [
+  { type: 'thread.started', thread_id: 'T1' },
+  { type: 'turn.started' },
+  { type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: 'ok' } },
+  { type: 'turn.completed', usage: { input_tokens: 17568, cached_input_tokens: 12288, cache_write_input_tokens: 0, output_tokens: 5 } },
+];
+
+const account = {
+  id: 'A1',
+  provider: 'anthropic' as const,
+  kind: 'cli' as const,
+  label: 'x',
+  config: {},
+  enabled: true,
+  priority: 10,
+  cooldownUntil: null,
+  cooldownReason: null,
+  budgetUsd: null,
+  budgetPeriod: 'month' as const,
+  createdAt: 0,
+};
+
+const req = (over: Partial<TurnRequest> = {}): TurnRequest => ({
+  account,
+  secret: null,
+  model: 'claude-sonnet-5',
+  system: 'Be terse.',
+  history: [],
+  prompt: 'hi',
+  resumeSessionId: null,
+  ...over,
+});
+
+describe('claude stream parser', () => {
+  it('maps a captured transcript to events', () => {
+    const p = new ClaudeStreamParser();
+    const events = CLAUDE_LINES.flatMap((l) => p.parse(l));
+    expect(events.map((e) => e.type)).toEqual(['session', 'thinking_delta', 'rate_limit_window', 'text_delta', 'session', 'usage', 'done']);
+    const usage = events.find((e) => e.type === 'usage') as Extract<StreamEvent, { type: 'usage' }>;
+    expect(usage.usage).toMatchObject({ input: 9, output: 40, cacheWrite: 6380, reportedCostUsd: 0.01355 });
+    const done = events.at(-1) as Extract<StreamEvent, { type: 'done' }>;
+    expect(done.servedModel).toBe('claude-haiku-4-5-20251001');
+  });
+
+  it('treats a rejected rate-limit window as rate_limited with reset time', () => {
+    const p = new ClaudeStreamParser();
+    const ev = p.parse({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1790623200, rateLimitType: 'five_hour' } });
+    expect(ev[1]).toEqual({ type: 'rate_limited', resetsAt: 1790623200_000, message: 'Subscription five_hour limit reached' });
+  });
+
+  it('classifies error results', () => {
+    const p = new ClaudeStreamParser();
+    const limit = p.parse({ type: 'result', subtype: 'success', is_error: true, result: 'Claude AI usage limit reached|1790623200' });
+    expect(limit.at(-1)).toMatchObject({ type: 'rate_limited', resetsAt: 1790623200_000 });
+    const auth = p.parse({ type: 'result', subtype: 'success', is_error: true, result: 'Invalid API key · Please run /login' });
+    expect(auth.at(-1)).toMatchObject({ type: 'error', kind: 'auth' });
+  });
+
+  it('skips unknown and malformed lines (schema drift)', () => {
+    const p = new ClaudeStreamParser();
+    expect(p.parse({ type: 'something_new', x: 1 })).toEqual([]);
+    expect(p.parse({ type: 'result' })).toEqual([]);
+    expect(p.parse(null)).toEqual([]);
+  });
+
+  it('builds args: new session vs resume, replaced system prompt, no tools', () => {
+    const fresh = claudeArgs(req(), 'U1');
+    expect(fresh).toContain('--session-id');
+    expect(fresh).not.toContain('--resume');
+    expect(fresh[fresh.indexOf('--tools') + 1]).toBe('');
+    expect(fresh[fresh.indexOf('--system-prompt') + 1]).toBe('Be terse.');
+    expect(fresh).not.toContain('--bare');
+    const resumed = claudeArgs(req({ resumeSessionId: 'S1' }), 'U1');
+    expect(resumed[resumed.indexOf('--resume') + 1]).toBe('S1');
+    expect(resumed).not.toContain('--session-id');
+  });
+});
+
+describe('codex stream parser', () => {
+  it('maps a captured transcript and normalises cached input', () => {
+    const p = new CodexStreamParser();
+    const events = CODEX_LINES.flatMap((l) => p.parse(l));
+    expect(events.map((e) => e.type)).toEqual(['session', 'text_delta', 'usage', 'done']);
+    const usage = events[2] as Extract<StreamEvent, { type: 'usage' }>;
+    expect(usage.usage).toMatchObject({ input: 5280, cacheRead: 12288, output: 5 });
+  });
+
+  it('streams item.updated partials without duplicating text', () => {
+    const p = new CodexStreamParser();
+    const a = p.parse({ type: 'item.updated', item: { id: 'i', type: 'agent_message', text: 'Hel' } });
+    const b = p.parse({ type: 'item.completed', item: { id: 'i', type: 'agent_message', text: 'Hello' } });
+    expect([...a, ...b]).toEqual([
+      { type: 'text_delta', text: 'Hel' },
+      { type: 'text_delta', text: 'lo' },
+    ]);
+  });
+
+  it('classifies failures and ignores reconnect noise', () => {
+    const p = new CodexStreamParser();
+    expect(p.parse({ type: 'error', message: 'Reconnecting... 1/5' })).toEqual([]);
+    expect(p.parse({ type: 'turn.failed', error: { message: "You've hit your usage limit. Try again in 2 hours." } })[0]).toMatchObject({
+      type: 'rate_limited',
+    });
+  });
+
+  it('builds exec and resume args', () => {
+    const a = codexArgs(req({ model: 'gpt-6-sol', system: 'Say "hi"' }));
+    expect(a.slice(0, 2)).toEqual(['exec', '--json']);
+    expect(a).toContain('developer_instructions="Say \\"hi\\""');
+    expect(a.at(-1)).toBe('-');
+    const r = codexArgs(req({ model: null, system: null, resumeSessionId: 'T1' }));
+    expect(r.slice(0, 2)).toEqual(['exec', 'resume']);
+    expect(r.slice(-2)).toEqual(['T1', '-']);
+    expect(r).not.toContain('--sandbox');
+  });
+});
+
+describe('error classification', () => {
+  it.each([
+    ['429 Too Many Requests', 'rate_limit'],
+    ['insufficient_quota: You exceeded your current quota', 'rate_limit'],
+    ['401 invalid x-api-key', 'auth'],
+    ['Overloaded', 'overloaded'],
+    ['socket hang up', 'other'],
+  ])('%s → %s', (text, kind) => {
+    expect(classifyErrorText(text).kind).toBe(kind);
+  });
+});
+
+describe('transcript', () => {
+  it('serializes history for CLI replay', () => {
+    expect(serializeForCli([], 'hi')).toBe('hi');
+    const s = serializeForCli(
+      [
+        { role: 'user', text: 'a' },
+        { role: 'assistant', text: 'b' },
+      ],
+      'c',
+    );
+    expect(s).toContain('<turn role="assistant">\nb\n</turn>');
+    expect(s.endsWith('c')).toBe(true);
+  });
+});
+
+describe('cli runner', () => {
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  it('kills the process group on abort and leaves no orphans', async () => {
+    const procs = new ProcessRegistry();
+    const ac = new AbortController();
+    const pids: number[] = [];
+    const events: StreamEvent[] = [];
+    // The child spawns a grandchild `sleep`; both must die on abort.
+    const script = 'sleep 30 & echo "{\\"type\\":\\"pid\\",\\"pid\\":$!}"; wait';
+    for await (const e of runNdjson({
+      procs,
+      command: '/bin/sh',
+      args: ['-c', script],
+      env: { PATH: '/bin:/usr/bin' },
+      cwd: '/tmp',
+      stdin: '',
+      signal: ac.signal,
+      onLine: (o) => {
+        pids.push((o as { pid: number }).pid);
+        setTimeout(() => ac.abort(), 10);
+        return [];
+      },
+      onExit: () => ({ type: 'done' }),
+    })) {
+      events.push(e);
+    }
+    expect(events).toEqual([{ type: 'error', kind: 'aborted', message: 'Aborted' }]);
+    expect(procs.size).toBe(0);
+    await new Promise((r) => setTimeout(r, 100));
+    expect(pids).toHaveLength(1);
+    expect(alive(pids[0]!)).toBe(false);
+  });
+
+  it('emits exactly one terminal event when the CLI exits early', async () => {
+    const procs = new ProcessRegistry();
+    const events: StreamEvent[] = [];
+    for await (const e of runNdjson({
+      procs,
+      command: '/bin/sh',
+      args: ['-c', 'echo boom >&2; exit 3'],
+      env: { PATH: '/bin:/usr/bin' },
+      cwd: '/tmp',
+      stdin: 'ignored',
+      signal: new AbortController().signal,
+      onLine: () => [],
+      onExit: (code, stderr) => ({ type: 'error', kind: 'other', message: `${code}:${stderr}` }),
+    })) {
+      events.push(e);
+    }
+    expect(events).toEqual([{ type: 'error', kind: 'other', message: '3:boom' }]);
+  });
+});

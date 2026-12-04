@@ -1,3 +1,5 @@
+import type { UsageReport } from './usage';
+
 export interface Conversation {
   id: string;
   title: string;
@@ -51,3 +53,15 @@ export interface Message {
   meta: MessageMeta;
   createdAt: number;
 }
+
+export type ErrorKind = 'rate_limit' | 'auth' | 'unavailable' | 'overloaded' | 'aborted' | 'other';
+
+export type StreamEvent =
+  | { type: 'text_delta'; text: string }
+  | { type: 'thinking_delta'; text: string }
+  | { type: 'usage'; usage: UsageReport }
+  | { type: 'session'; sessionId: string }
+  | { type: 'rate_limit_window'; kind: string; resetsAt: number | null; status: string | null; remaining?: number | null }
+  | { type: 'rate_limited'; resetsAt: number | null; message: string }
+  | { type: 'done'; stopReason?: string; servedModel?: string; raw?: unknown }
+  | { type: 'error'; kind: ErrorKind; message: string };

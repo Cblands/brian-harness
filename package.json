@@ -23,7 +23,9 @@
     "postinstall": "npm run rebuild"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.128.0",
     "better-sqlite3": "^13.0.3",
+    "openai": "^7.23.0",
     "ulid": "^3.0.2",
     "zod": "^4.6.5"
   },
