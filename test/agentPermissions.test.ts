@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { READ_ONLY_SHELL_RULES, folderRule, scopeAgentPermissions, secretDenyRules } from '../src/main/code/agentPermissions';
+import { folderRule, scopeAgentPermissions, secretDenyRules } from '../src/main/code/agentPermissions';
+import { PASS_ALLOWED } from '../src/main/pipeline/modelPass';
 
 describe('agent permissions', () => {
   it('turns bare Read / Edit / Write into rules scoped to the run folders and keeps the rest', () => {
@@ -37,7 +38,36 @@ describe('agent permissions', () => {
     expect(secretDenyRules(null).some((r) => r.includes('harness.db'))).toBe(false);
   });
 
-  it('allows only read-only shell commands (no sed, rg or find)', () => {
-    expect(READ_ONLY_SHELL_RULES).toEqual(['Bash(cat:*)', 'Bash(head:*)', 'Bash(tail:*)', 'Bash(wc:*)', 'Bash(ls:*)']);
+  it('denies the credentials a deny list is easy to forget: cloud logins, shell history, tokens', () => {
+    const deny = secretDenyRules(null);
+    for (const r of [
+      'Read(~/.config/gcloud/**)',
+      'Read(~/.azure/**)',
+      'Read(~/.terraform.d/**)',
+      'Read(~/.vault-token)',
+      'Read(~/.zsh_history)',
+      'Read(~/.bash_history)',
+    ])
+      expect(deny).toContain(r);
+  });
+
+  it('denies environment files anywhere in the run folders, and not the example file', () => {
+    const s = scopeAgentPermissions({ allowedTools: ['Read', 'Edit'], dirs: ['/data dir/worktrees/w1', '/checkouts/web/'], dataDir: null });
+    for (const r of [
+      'Read(//data dir/worktrees/w1/**/.env)',
+      'Read(//data dir/worktrees/w1/**/.env.local)',
+      'Read(//checkouts/web/**/.env)',
+      'Read(//checkouts/web/**/.env.production)',
+      'Edit(//checkouts/web/**/.env)',
+    ])
+      expect(s.deny).toContain(r);
+    expect(s.deny.some((r) => r.includes('.env.example'))).toBe(false);
+  });
+
+  // Claude Code runs cat, head and the like as read-only commands by itself, and keeps them inside the
+  // working folders. An allow rule for one would approve `cat ~/.aws/credentials` as well.
+  it('gives a pipeline pass no rule for a file-reading shell command', () => {
+    expect(PASS_ALLOWED.filter((r) => r.startsWith('Bash(') && !r.startsWith('Bash(git '))).toEqual([]);
+    expect(PASS_ALLOWED).toEqual(expect.arrayContaining(['Read', 'Glob', 'Grep', 'Bash(git diff:*)']));
   });
 });

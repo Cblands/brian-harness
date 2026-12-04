@@ -112,7 +112,7 @@ in any of these runs becomes a proposal, as described above.
 | On-call investigation | A chat turn | Read-only log tools and brain search, within the limits on tool calls, time and cost |
 | Discussion | A chat turn | The original run's read-only tools. For code, file-reading tools over a read-only checkout. On your own pull requests also `run_tests`, which runs the repository's test command; never on someone else's. |
 | Pull request review (agent mode) | `claude` in a checkout of the pull request | Read, Glob and Grep, and Brian's git tools `repo_diff`, `repo_log`, `repo_show` and `repo_blame`, each of which runs one git command with fixed options. No shell and no edits. 30-minute limit. |
-| Pipeline review or validation pass (your own pull requests) | `claude` or `codex` in a worktree | On Claude: Read, Glob, Grep, a shell limited to read-only git commands (`log`, `show`, `diff`, `blame`, `grep`, `ls-files`, `status`), `cat`, `head`, `tail`, `wc`, `ls`, and the repository's test command. On Codex, commands in a sandbox that reads the worktree, or also writes it when the repository has a test command. |
+| Pipeline review or validation pass (your own pull requests) | `claude` or `codex` in a worktree | On Claude: Read, Glob, Grep, a shell limited to read-only git commands (`log`, `show`, `diff`, `blame`, `grep`, `ls-files`, `status`), the commands Claude Code itself treats as read-only (such as `cat` and `ls`), and the repository's test command. On Codex, commands in a sandbox that reads the worktree, or also writes it when the repository has a test command. |
 | Pipeline fix, on-call fix | `claude` or `codex` in a worktree | On Claude: Read, Edit, Write, Glob, Grep, `git status`, `diff`, `log`, `show`, and the repository's test and lint commands. On Codex: commands in a sandbox that writes the worktree only. Brian, not the agent, commits and pushes, and the push is a write under `github.push`. |
 | Conflict resolution | `claude` in a worktree | Read, Edit, Write, Glob, Grep, `git status`, `diff`, `log`, `show`. 20-minute limit. The push is a separate, gated step. |
 | Fix planning | `claude` or `codex` over the mapped checkouts | Read, Glob and Grep only on Claude; commands in a sandbox that reads those checkouts on Codex. 20-minute limit. |
@@ -120,9 +120,18 @@ in any of these runs becomes a proposal, as described above.
 For every Claude Code agent run in a checkout or worktree, Brian also passes path rules:
 
 - Read, Edit and Write are allowed only inside the run's own folders.
-- Reads are denied for `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.claude`, `~/.codex`, `~/.gnupg`,
-  `~/.docker`, `~/.kube`, and for `~/.netrc`, `~/.npmrc`, `~/.git-credentials`, `~/.pgpass` and
-  `~/.claude.json`.
+- Every read outside the run's own folders is refused by Claude Code itself: its Read, Grep and
+  Glob tools, and the read-only shell commands it runs without asking (`cat`, `head` and the
+  like). Brian turns this on with Claude Code's `blockReadsOutsideWorkingDirectories` setting,
+  which needs Claude Code 2.1.257 or later; an older version ignores it and is left with the
+  rules in this list.
+- Reads are denied for `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.azure`,
+  `~/.terraform.d`, `~/.claude`, `~/.codex`, `~/.gnupg`, `~/.docker`, `~/.kube` and
+  `~/.zsh_sessions`, and for `~/.netrc`, `~/.npmrc`, `~/.git-credentials`, `~/.pgpass`,
+  `~/.claude.json`, `~/.vault-token` and the zsh and bash history files.
+- Reads are denied for environment files inside the run's folders: `.env`, `.env.local`,
+  `.env.*.local` and the `.env.development`, `.env.production`, `.env.staging` and `.env.test`
+  files. `.env.example` stays readable.
 - Reads are denied for the parts of Brian's data folder that hold credentials and the database:
   the per-account CLI folders, the MCP token files and `harness.db`.
 - Claude Code runs in the permission mode that refuses any tool not on the list instead of

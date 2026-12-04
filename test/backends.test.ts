@@ -177,7 +177,7 @@ describe('claude agent runs', () => {
     expect(flag(args, '--permission-mode')).toBe('dontAsk');
     expect(args).toContain('--strict-mcp-config');
     expect(JSON.parse(flag(args, '--settings')!)).toEqual({
-      permissions: { allow: opts.settingsAllow, deny: opts.settingsDeny },
+      permissions: { allow: opts.settingsAllow, deny: opts.settingsDeny, blockReadsOutsideWorkingDirectories: true },
       disableAllHooks: true,
       claudeMdExcludes: ['/data/worktrees/o__r-7-review/**', '/data/worktrees/o__lib-related/**'],
     });
@@ -187,6 +187,17 @@ describe('claude agent runs', () => {
     expect(JSON.parse(flag(claudeAgentArgs({ ...opts, settingsAllow: [], settingsDeny: [], addDirs: [] }), '--settings')!)).toMatchObject({
       disableAllHooks: true,
     });
+  });
+
+  // Glob and Grep are allowed by bare name, and a bare rule covers every path; so do the read-only
+  // shell commands Claude Code runs without asking. The setting keeps all of them in the run's folders.
+  it('refuse reads outside the working folders, whatever rules the run has', () => {
+    for (const o of [opts, { ...opts, settingsAllow: [], settingsDeny: [], addDirs: [] }, { ...opts, tools: undefined, allowedTools: ['Bash(npm test)'] }]) {
+      const settings = JSON.parse(flag(claudeAgentArgs(o), '--settings')!) as { permissions: Record<string, unknown> };
+      expect(settings.permissions.blockReadsOutsideWorkingDirectories).toBe(true);
+    }
+    // Related checkouts are working folders too, so the block leaves them readable.
+    expect(claudeAgentArgs(opts)).toContain('--add-dir=/data/worktrees/o__lib-related/');
   });
 
   it('get Brian’s tools through its MCP server, each one allowed by name', () => {

@@ -243,7 +243,9 @@ change between versions. Things to know:
   ("Application Support"). Permission rules that name a path therefore go in the `--settings`
   JSON. A bare `Read`, `Edit` or `Write` rule allows every path on the machine, so
   `src/main/code/agentPermissions.ts` rewrites them into one rule per working folder and denies
-  credential folders outright. `--add-dir` is variadic and would swallow a following prompt, so it
+  credential folders outright. Every agent run also sets `blockReadsOutsideWorkingDirectories`,
+  because a bare `Glob` or `Grep` rule, and the read-only commands Claude Code runs without a
+  rule, would otherwise reach any path. `--add-dir` is variadic and would swallow a following prompt, so it
   is passed as `--add-dir=<dir>`.
 - Codex runs with `--ignore-user-config`. Because that flag also skips its configuration file,
   Brian's MCP server is passed as `-c` overrides, and MCP calls are pre-approved

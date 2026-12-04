@@ -85,6 +85,13 @@ limits you may run into. Each entry was checked against the code. Planned featur
   and a local git remote, not on a real GitHub pull request.
 - **Stage skills and extra tools reach only passes on API-key accounts.** Passes on Claude Code
   and Codex ignore them.
+- **The block on reads outside an agent's folders needs Claude Code 2.1.257 or later.** An older
+  version ignores the setting, and then Glob, Grep and read-only shell commands can read outside
+  the run's folders, apart from the credential paths on the deny list. Brian does not check the
+  version. The setting itself was not run here: Claude Code was not installed where it was added.
+- **Shell commands an agent is allowed are not confined by path.** On your own pull requests a
+  pipeline pass may run git with any arguments and the repository's test command, and either can
+  read files anywhere. Reviews of other people's pull requests have no shell.
 - **The Codex sandbox was tested without a Codex login.** The limits on what Codex's commands
   read were checked by running commands under Codex's own sandbox (`codex sandbox`, CLI 0.174) on
   macOS, not in a turn with a model. Codex marks permission profiles as beta. Whether Codex's own

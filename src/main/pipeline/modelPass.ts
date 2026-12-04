@@ -2,7 +2,6 @@ import type { PipelineRun, StageRun } from '@shared/pipelines';
 import type { Account } from '@shared/types';
 import { messageBodyText } from '../db/repos';
 import type { JobHandle } from '../jobs/jobs';
-import { READ_ONLY_SHELL_RULES } from '../code/agentPermissions';
 import { agentKind } from '../code/worktreeAgent';
 import { effortArg } from '../github/jobLog';
 import { readGitHubSettings } from '../github/monitor';
@@ -14,11 +13,12 @@ import { PIPELINE_TOOLS } from './tools';
 import type { PipelineEngineDeps, StageCtx } from './types';
 
 /**
- * Claude Code rules for a pipeline pass: file reading plus read-only git and shell commands.
+ * Claude Code rules for a pipeline pass: file reading plus read-only git. Claude Code runs `cat`, `ls` and
+ * its other read-only commands without a rule, inside the working folders only.
  * Passes run only on my own pull requests and may run the repository's tests there, so they keep
  * a shell; reviews of other people's pull requests have none (see reviewAgent.ts).
  */
-const PASS_ALLOWED = [
+export const PASS_ALLOWED = [
   'Read',
   'Glob',
   'Grep',
@@ -29,8 +29,6 @@ const PASS_ALLOWED = [
   'Bash(git grep:*)',
   'Bash(git ls-files:*)',
   'Bash(git status:*)',
-  // Read-only shell (no sed, rg or find: they can write files or run programs).
-  ...READ_ONLY_SHELL_RULES,
 ];
 
 const READONLY_SYSTEM = [

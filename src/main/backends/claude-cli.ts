@@ -184,13 +184,20 @@ export interface ClaudeAgentOptions {
  *   settings files, its skills, commands and subagents, and its `.mcp.json`;
  * - hooks are off for the run, whichever settings file defines them;
  * - memory files under the run's folders (CLAUDE.md, CLAUDE.local.md) are excluded, so the
- *   checkout cannot add instructions.
+ *   checkout cannot add instructions;
+ * - Read, Grep, Glob and read-only shell commands are refused outside the working folder and the
+ *   added folders (`blockReadsOutsideWorkingDirectories`, Claude Code 2.1.257 or later; an older
+ *   version ignores it and is left with the allow and deny rules).
  */
 export function claudeAgentArgs(opts: ClaudeAgentOptions): string[] {
   const mcpTools = (opts.mcp?.tools ?? []).map((t) => `${BRIAN_MCP_PREFIX}${t}`);
   const allowed = [...opts.allowedTools, ...mcpTools];
   const settings = {
-    permissions: { allow: opts.settingsAllow ?? [], ...(opts.settingsDeny?.length ? { deny: opts.settingsDeny } : {}) },
+    permissions: {
+      allow: opts.settingsAllow ?? [],
+      ...(opts.settingsDeny?.length ? { deny: opts.settingsDeny } : {}),
+      blockReadsOutsideWorkingDirectories: true,
+    },
     disableAllHooks: true,
     claudeMdExcludes: [opts.cwd, ...(opts.addDirs ?? [])].map((d) => `${d.replace(/\/+$/, '')}/**`),
   };

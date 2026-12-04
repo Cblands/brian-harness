@@ -25,6 +25,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   no network. Chat turns have no command tool, unless the account has skills, which Codex reads
   with it. Codex also stopped loading `AGENTS.md` files and skills from a checkout. Runs that
   edit code can still read the toolchains on your `PATH`.
+- **Agents cannot read outside their working folders**: a Claude Code agent's Read was limited to
+  the run's folders, but Glob, Grep and `cat` were not, and the list of denied credential folders
+  missed some. Every agent run now turns on Claude Code's block on reads outside the working
+  folders (Claude Code 2.1.257 or later). The deny list also gained `~/.config/gcloud`,
+  `~/.azure`, `~/.terraform.d`, `~/.vault-token`, shell history and `.env` files.
 
 ### Fixed
 - **Brian opens after a proposal expired while it was closed**: startup marked the proposal

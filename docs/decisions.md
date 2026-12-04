@@ -287,6 +287,13 @@ was planned but not built is in [roadmap.md](roadmap.md).
   run's working folders and credential folders are denied, because unscoped rules let an agent read
   or write anywhere on the Mac. Codex agents get the same limits from a permission profile.
   (2026-10-29, Codex 2026-12-04)
+- **Reads outside an agent's folders are blocked, not listed.** A list of credential folders to
+  deny always misses one, and scoping Read left Glob, Grep and `cat` free to read anywhere. Claude
+  Code's own setting refuses every read outside the working folders, so Brian turns it on for each
+  agent run and keeps the deny list only for older versions and for secrets inside a working
+  folder, such as `.env` files. Brian gives no allow rule for `cat`, `head` or `ls`: Claude Code
+  runs them as read-only commands by itself, and a rule would approve them for any path.
+  (2026-12-04)
 - **After a review is posted, Brian follows its threads.** When the author replies or pushes, Brian
   checks each thread and drafts a reply where one is needed. Resolving verified fixes, replying and
   approving are three task kinds on the autonomy dial, so nothing posts until the user raises them.
