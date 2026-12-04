@@ -3,6 +3,7 @@ import {
   alertRef,
   INVESTIGATION_VERDICTS,
   type Alert,
+  type AwsLogin,
   type AlertLogEntry,
   type AlertNote,
   type Investigation,
@@ -11,7 +12,7 @@ import {
   type OnCallSettings,
 } from '@shared/oncall';
 import { renderRunbook, type Runbook } from '@shared/runbooks';
-import type { NavTarget } from '@shared/types';
+import type { Message, NavTarget } from '@shared/types';
 import type { Orchestrator } from '../chat/orchestrator';
 import { messageBodyText } from '../db/repos';
 import type { Repos } from '../db/repos/index';
@@ -79,6 +80,20 @@ export function parseInvestigation(text: string): { tail: InvestigationTail | nu
   } catch (e) {
     return { tail: null, report, parseError: `Could not read the brian-investigation block: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}` };
   }
+}
+
+/**
+ * The AWS environments whose SSO login had expired during a turn, from its tool results (the AWS
+ * CLI and SDK tools both answer `needs_login: the AWS SSO session for "<label>" (profile <p>)`).
+ */
+export function loginsNeeded(blocks: Message['content']['blocks']): AwsLogin[] {
+  const out = new Map<string, AwsLogin>();
+  for (const b of blocks) {
+    if (b.type !== 'tool_result') continue;
+    const m = /needs_login: the AWS SSO session for "([^"]+)" \(profile ([^)\s]+)\)/.exec(b.output);
+    if (m && !out.has(m[1]!)) out.set(m[1]!, { label: m[1]!, profile: m[2]! });
+  }
+  return [...out.values()];
 }
 
 const iso = (ms: number) => new Date(ms).toISOString().replace('.000Z', 'Z');
@@ -488,7 +503,9 @@ export class Investigator {
       for (const b of message.content.blocks) if (b.type === 'tool_use') job.log(`Tool ${b.name} ${JSON.stringify(b.input).slice(0, 300)}`);
       logTurnResult(job, repos, message, reply.length);
       const cost = repos.usage.costForMessage(message.id);
-      const base = { accountId: message.accountId, modelId: message.meta.servedModel ?? message.modelId, costUsd: cost, toolCalls: budget.used };
+      const needsLogin = loginsNeeded(message.content.blocks);
+      if (needsLogin.length) job.log(`AWS login expired for ${needsLogin.map((l) => l.label).join(', ')}: the investigation couldn't read it`, 'warn');
+      const base = { accountId: message.accountId, modelId: message.meta.servedModel ?? message.modelId, costUsd: cost, toolCalls: budget.used, needsLogin };
       if (message.status === 'aborted' || job.signal.aborted) {
         if (job.signal.aborted) return finish({ ...base, status: 'stopped', errorText: 'Stopped by you' });
         return finish({ ...base, status: 'error', errorText: `Stopped at the ${s.investigate.maxMinutes}-minute limit` });

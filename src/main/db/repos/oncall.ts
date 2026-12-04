@@ -69,9 +69,19 @@ function toInvestigation(r: Row): Investigation {
     modelId: str(r.model_id),
     trigger: String(r.trigger ?? 'manual'),
     errorText: str(r.error_text),
+    needsLogin: parseLogins(r.needs_login_json),
     startedAt: Number(r.started_at),
     finishedAt: num(r.finished_at),
   };
+}
+
+function parseLogins(v: unknown): Investigation['needsLogin'] {
+  try {
+    const x = JSON.parse(typeof v === 'string' ? v : '[]') as unknown;
+    return Array.isArray(x) ? x.filter((e): e is { label: string; profile: string } => typeof e?.label === 'string' && typeof e?.profile === 'string') : [];
+  } catch {
+    return [];
+  }
 }
 
 /** On-call data: alerts, notes, logs and investigations. */
@@ -244,6 +254,7 @@ export function createOnCallRepo(db: DB) {
         modelId: 'model_id',
         trigger: 'trigger',
         errorText: 'error_text',
+        needsLogin: 'needs_login_json',
         finishedAt: 'finished_at',
       };
       const sets: string[] = [];
@@ -251,7 +262,7 @@ export function createOnCallRepo(db: DB) {
       for (const [k, v] of Object.entries(p)) {
         if (!cols[k] || v === undefined) continue;
         sets.push(`${cols[k]} = ?`);
-        vals.push(typeof v === 'boolean' ? (v ? 1 : 0) : v);
+        vals.push(typeof v === 'boolean' ? (v ? 1 : 0) : Array.isArray(v) ? JSON.stringify(v) : v);
       }
       if (sets.length) db.prepare(`UPDATE investigations SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
       return this.get(id)!;

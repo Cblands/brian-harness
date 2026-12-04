@@ -8,6 +8,7 @@ import {
   type AlertDetail,
   type AlertListItem,
   type AlertPriority,
+  type AwsLogin,
   type OnCallStatus,
   type SourceHealth,
 } from '@shared/oncall';
@@ -252,15 +253,26 @@ function VerdictChip({ inv }: { inv: AlertListItem['investigation'] }) {
   if (inv.status === 'running') return <span className="chip accent">investigating…</span>;
   if (inv.status !== 'done') return <span className="chip warn">{inv.status === 'stopped' ? 'stopped' : 'failed'}</span>;
   return (
-    <span
-      className={`chip ${VERDICT_CLASS[inv.verdict ?? 'unknown'] ?? ''}`}
-      title={`${inv.cause ? `${inv.cause}\n\n` : ''}Click the row to read the report.`}
-      data-testid="verdict"
-    >
-      {(inv.verdict ?? 'unknown').replace('_', ' ')}
-      {inv.confidence ? ` · ${inv.confidence}` : ''}
-    </span>
+    <>
+      <span
+        className={`chip ${VERDICT_CLASS[inv.verdict ?? 'unknown'] ?? ''}`}
+        title={`${inv.cause ? `${inv.cause}\n\n` : ''}Click the row to read the report.`}
+        data-testid="verdict"
+      >
+        {(inv.verdict ?? 'unknown').replace('_', ' ')}
+        {inv.confidence ? ` · ${inv.confidence}` : ''}
+      </span>
+      {inv.needsLogin.length > 0 && (
+        <span className="chip warn" style={{ marginLeft: 4 }} title={blindText(inv.needsLogin)} data-testid="verdict-login">
+          AWS login expired
+        </span>
+      )}
+    </>
   );
+}
+
+function blindText(logins: AwsLogin[]): string {
+  return `It couldn't read AWS ${logins.map((l) => l.label).join(' or ')}: the SSO login had expired, so the verdict rests on less evidence. Log in, then Re-investigate.`;
 }
 
 function HealthStrip({ status, onStatus }: { status: OnCallStatus | null; onStatus(s: OnCallStatus): void }) {
@@ -667,6 +679,21 @@ function AlertDrawer({ id, onClose }: { id: string; onClose(): void }) {
                 From the investigation of {reportInv.via}, an earlier alert of this incident.
               </span>
             )}
+            {reportInv && reportInv.needsLogin.length > 0 && (
+              <div className="row wrap small" data-testid="report-login">
+                <span className="chip warn">AWS login expired</span>
+                <span style={{ flex: 1, minWidth: 200 }}>{blindText(reportInv.needsLogin)}</span>
+                {reportInv.needsLogin.map((l) => (
+                  <button
+                    key={l.label}
+                    onClick={() => api.invoke('oncall:awsLogin', { profile: l.profile }).catch(showError)}
+                    title={`Opens Terminal with: aws sso login --profile ${l.profile}`}
+                  >
+                    Log in to {l.label}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="md card">
               <Markdown text={report.body} />
             </div>
@@ -701,6 +728,11 @@ function AlertDrawer({ id, onClose }: { id: string; onClose(): void }) {
                       : i.status === 'running'
                         ? 'running…'
                         : `${i.status}: ${i.errorText ?? ''}`}
+                    {i.needsLogin.length > 0 && (
+                      <span className="chip warn" style={{ marginLeft: 6 }} title={blindText(i.needsLogin)}>
+                        AWS login expired
+                      </span>
+                    )}
                   </td>
                   <td style={{ width: 150 }} className="muted">
                     {i.toolCalls} tool call{i.toolCalls === 1 ? '' : 's'} · {formatUsd(i.costUsd)}

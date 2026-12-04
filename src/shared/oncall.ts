@@ -136,8 +136,16 @@ export interface Investigation {
   /** 'agent' (alert.opened), 'manual', or 'update' (re-run on alert.updated). */
   trigger: string;
   errorText: string | null;
+  /** AWS environments it couldn't read: their SSO login had expired (log in, then re-investigate). */
+  needsLogin: AwsLogin[];
   startedAt: number;
   finishedAt: number | null;
+}
+
+/** An AWS environment whose `aws sso login` had expired during an investigation. */
+export interface AwsLogin {
+  label: string;
+  profile: string;
 }
 
 export type OpsGenieRegion = 'us' | 'eu';
@@ -248,7 +256,7 @@ export interface AlertListItem extends Alert {
   fix: { id: string; status: AlertFix['status']; prsOpened: number } | null;
   /** Undecided opsgenie.* proposals for this alert (approve them in On-call). */
   proposals: { id: string; taskKind: string; title: string; preview: string; actor: string }[];
-  investigation: Pick<Investigation, 'id' | 'alertId' | 'status' | 'verdict' | 'confidence' | 'cause' | 'noteId' | 'finishedAt'> | null;
+  investigation: Pick<Investigation, 'id' | 'alertId' | 'status' | 'verdict' | 'confidence' | 'cause' | 'noteId' | 'finishedAt' | 'needsLogin'> | null;
 }
 
 export interface AlertDetail {

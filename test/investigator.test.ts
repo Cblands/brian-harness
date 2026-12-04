@@ -10,7 +10,7 @@ import { ToolRegistry, type ToolDef } from '../src/main/tools/registry';
 import { registerBuiltins } from '../src/main/tools/builtins';
 import { Proposals } from '../src/main/autonomy/proposals';
 import { OnCallWrites, registerOnCallExecutors } from '../src/main/oncall/actions';
-import { Investigator, alertNote, buildInvestigationPrompt, parseInvestigation } from '../src/main/oncall/investigator';
+import { Investigator, alertNote, buildInvestigationPrompt, loginsNeeded, parseInvestigation } from '../src/main/oncall/investigator';
 import { OnCall } from '../src/main/oncall/oncall';
 import { Runbooks } from '../src/main/oncall/runbooks';
 import { readOnCallSettings } from '../src/main/oncall/monitor';
@@ -18,7 +18,7 @@ import { AgentRunner } from '../src/main/agents/runner';
 import { AgentScheduler, seedOnCallAgent } from '../src/main/agents/scheduler';
 import { EventBus } from '../src/main/agents/events';
 import { alertBusEvent } from '../src/main/oncall/monitor';
-import type { LogSource } from '../src/main/oncall/logs/types';
+import { NeedsLoginError, type LogSource } from '../src/main/oncall/logs/types';
 import type { AlertInput } from '../src/main/db/repos/oncall';
 import { FakeBackend } from './helpers/backends';
 import { eventCount, testDb } from './helpers/db';
@@ -489,12 +489,42 @@ describe('the AWS CLI comes first', () => {
   });
 });
 
-describe('investigations of an incident', () => {
-  it('an alert later in the incident shows that investigation', async () => {
-    const { repos, investigator } = setup();
+describe('investigations that hit an expired AWS login', () => {
+  const expired = (label: string, profile: string) =>
+    `needs_login: the AWS SSO session for "${label}" (profile ${profile}) has expired. The user must run: aws sso login --profile ${profile}`;
+
+  it('reads the environments from the tool results, once each', () => {
+    expect(
+      loginsNeeded([
+        { type: 'tool_result', toolUseId: 'a', output: expired('prod', 'eng+prod@x.com'), isError: true },
+        { type: 'tool_result', toolUseId: 'b', output: expired('prod', 'eng+prod@x.com'), isError: true },
+        { type: 'tool_result', toolUseId: 'c', output: expired('stage', 'eng+stage@x.com'), isError: true },
+        { type: 'tool_result', toolUseId: 'd', output: '42 event(s)', isError: false },
+        { type: 'text', text: expired('dev', 'nope') },
+      ]),
+    ).toEqual([
+      { label: 'prod', profile: 'eng+prod@x.com' },
+      { label: 'stage', profile: 'eng+stage@x.com' },
+    ]);
+  });
+
+  it('stores them on the investigation, and an alert later in the incident shows that investigation', async () => {
+    const { repos, investigator, tools } = setup();
+    tools.register({
+      name: 'cw_filter_logs',
+      description: 'x',
+      inputSchema: z.object({}).passthrough(),
+      readOnly: true,
+      source: 'oncall',
+      run: async () => {
+        throw new NeedsLoginError(expired('prod', 'eng+prod@x.com'), { command: 'aws sso login --profile eng+prod@x.com', profile: 'eng+prod@x.com' });
+      },
+    } as unknown as ToolDef<never>);
     repos.alerts.upsert(alertInput({ id: 'A1', tinyId: '10', createdAt: Date.now() - 2000 }));
     repos.incidents.assign(repos.alerts.get('A1')!, 'fp|cpu', 30 * 60_000);
     const inv = (await investigator.start('A1', { trigger: 'agent' }).done)!;
+    expect(inv.needsLogin).toEqual([{ label: 'prod', profile: 'eng+prod@x.com' }]);
+    expect(repos.investigations.get(inv.id)!.needsLogin).toEqual(inv.needsLogin);
 
     // The first alert closes; the same alert comes back and joins the incident.
     repos.alerts.upsert(alertInput({ id: 'A1', tinyId: '10', status: 'closed', createdAt: Date.now() - 2000 }));
@@ -508,7 +538,7 @@ describe('investigations of an incident', () => {
       onChanged: () => {},
     });
     const d = oncall.detail('A2');
-    expect(d.alert.investigation).toMatchObject({ id: inv.id, alertId: 'A1' });
+    expect(d.alert.investigation).toMatchObject({ id: inv.id, alertId: 'A1', needsLogin: inv.needsLogin });
     expect(d.investigations.map((i) => [i.id, i.via])).toEqual([[inv.id, '#10']]);
     expect(oncall.detail('A1').investigations.map((i) => [i.id, i.via])).toEqual([[inv.id, null]]);
   });

@@ -226,6 +226,7 @@ export class OnCall {
             cause: inv.cause,
             noteId: inv.noteId,
             finishedAt: inv.finishedAt,
+            needsLogin: inv.needsLogin,
           }
         : null,
     };
