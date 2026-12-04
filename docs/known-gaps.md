@@ -22,8 +22,6 @@ limits you may run into. Each entry was checked against the code. Planned featur
   **Settings › Repos** stays registered in that checkout until you run `git worktree prune`
   there. The Keychain item that holds the encryption key is not removed; with the database gone
   it protects nothing.
-- **The reset dialog mentions Slack** among the services it does not touch. Slack is not
-  connected in this version.
 
 ## Accounts, usage and prices
 

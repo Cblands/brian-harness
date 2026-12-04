@@ -165,7 +165,7 @@ function ResetDialog({ onClose }: { onClose(): void }) {
         <div className="stack small" data-testid="reset-kept">
           <strong>Not touched</strong>
           <ul style={{ margin: 0, paddingLeft: 18 }}>
-            <li>Anything on GitHub, Rootly, OpsGenie, Jira or Slack</li>
+            <li>Anything on GitHub, Rootly, OpsGenie or Jira</li>
             <li>
               Your own <code>~/.claude</code> and <code>~/.codex</code> logins
             </li>
