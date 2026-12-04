@@ -53,6 +53,12 @@ export const REVIEWERS_QUERY = `query($id: ID!) {
   } }
 }`;
 
+export const REQUEST_QUERY = `query($ids: [ID!]!) {
+  nodes(ids: $ids) { ... on PullRequest { id timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 20) { nodes {
+    ... on ReviewRequestedEvent { createdAt actor { __typename login } requestedReviewer { __typename ... on User { login } ... on Team { slug } } }
+  } } } }
+}`;
+
 export const THREAD_COUNT_QUERY = `query($ids: [ID!]!) {
   nodes(ids: $ids) { ... on PullRequest { id reviewThreads(first: 100) { nodes { isResolved } } } }
 }`;

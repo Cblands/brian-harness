@@ -59,13 +59,23 @@ export interface GhComment {
   id: string;
   createdAt: number;
   author: string | null;
+  /** Authored by a Bot account (CodeRabbit, Cursor, Dependabot…). */
+  isBot?: boolean;
 }
 
 export interface GhPrActivity {
   state: 'OPEN' | 'MERGED' | 'CLOSED';
-  reviews: { id: string; state: string; submittedAt: number; author: string | null }[];
+  reviews: { id: string; state: string; submittedAt: number; author: string | null; isBot?: boolean }[];
   /** Issue comments and inline review comments together. */
   comments: GhComment[];
   issueCommentCount: number;
   reviewCommentCount: number;
+}
+
+export interface ReviewRequestInfo {
+  /** A request naming me (not only a team I'm in). */
+  direct: boolean;
+  team: string | null;
+  actor: string | null;
+  actorIsBot: boolean;
 }

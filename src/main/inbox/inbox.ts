@@ -7,7 +7,7 @@ import type { NotificationRow, Repos } from '../db/repos/index';
 export interface InboxSource {
   readonly kind: string;
   list(now: number): InboxItem[];
-  /** What the badge, tray and popover count. */
+  /** Attention items only: what the badge, tray and popover count. */
   count(now: number): number;
   resolve(localId: string): void;
   /** Earliest future time at which count() may change without a write (auto-resolve). */
@@ -28,23 +28,26 @@ export class NotificationsSource implements InboxSource {
     const prItem = n.target?.view === 'prs' && !!n.target.prId;
     const pr = n.target?.view === 'prs' && n.target.prId ? this.repos.prs.get(n.target.prId) : null;
     const actions: InboxItem['actions'] = n.target ? ['open'] : [];
+    if (n.sourceKind === 'pr_bot_comments' && pr) actions.unshift('review_comments');
     return {
       id: `${this.kind}:${n.id}`,
       sourceKind: n.sourceKind,
       title: n.title,
       body: n.body,
       createdAt: n.createdAt,
+      updatedAt: n.updatedAt,
       actions,
       target: n.target,
       priority: n.priority,
+      tier: n.tier,
       openResolves: !prItem,
       resolveLabel: 'Ack',
-      ...(pr ? { externalUrl: pr.url } : {}),
+      ...(pr ? { externalUrl: pr.url, prId: pr.id } : {}),
     };
   }
 
   count(now: number) {
-    return this.repos.notifications.countOpen(now);
+    return this.repos.notifications.countOpen(now, 'attention');
   }
   resolve(localId: string) {
     this.repos.notifications.markRead(localId);
@@ -66,7 +69,7 @@ export class Inbox {
 
   list(): InboxItem[] {
     const now = Date.now();
-    return this.sources.flatMap((s) => s.list(now)).sort((a, b) => b.createdAt - a.createdAt);
+    return this.sources.flatMap((s) => s.list(now)).sort((a, b) => (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt));
   }
 
   count(): number {

@@ -3,6 +3,7 @@ import { GhClient, GhError, ciStateOf, type GhPrDetails, type GhSearchPr } from 
 import { GitHubPrMonitor, MAX_QUERY_CHARS, buildQueries, readGitHubSettings, resolveTeamMembers, subscribedAuthors } from '../src/main/github/monitor';
 import { PrReviewer, buildReviewPrompt } from '../src/main/github/reviews';
 import { Jobs } from '../src/main/jobs/jobs';
+import { defaultTiers } from '@shared/inboxTiers';
 import { FakeBackend } from './helpers/backends';
 import { testDb } from './helpers/db';
 import { lightSearch } from './helpers/ghLight';
@@ -72,6 +73,9 @@ class FakeGh extends GhClient {
   }
   override async prDetails() {
     return this.details;
+  }
+  override async reviewRequestInfo() {
+    return new Map();
   }
   override async prActivity() {
     return new Map();
@@ -338,6 +342,8 @@ describe('GitHubPrMonitor', () => {
       includeBots: false,
       autoTeammates: true,
       starred: [],
+      inboxTiers: defaultTiers(),
+      starredAttention: true,
     });
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { GhClient, type GhPrActivity, type GhSearchPr } from '../src/main/github/client';
-import { GitHubPrMonitor } from '../src/main/github/monitor';
+import { GhClient, type GhPrActivity, type GhSearchPr, type ReviewRequestInfo } from '../src/main/github/client';
+import { GitHubPrMonitor, type PrEvent } from '../src/main/github/monitor';
+import { NotificationsSource } from '../src/main/inbox/inbox';
 import { testDb } from './helpers/db';
 import { lightSearch } from './helpers/ghLight';
 
@@ -38,6 +39,13 @@ class ScriptedGh extends GhClient {
   override async prActivity(ids: string[]) {
     this.activityCalls.push(ids);
     return new Map(ids.filter((id) => this.activity.has(id)).map((id) => [id, this.activity.get(id)!]));
+  }
+  /** Who requested my review per PR; missing = lookup returns nothing (treated as direct). */
+  requests = new Map<string, ReviewRequestInfo>();
+  requestLookupFails = false;
+  override async reviewRequestInfo(ids: string[]) {
+    if (this.requestLookupFails) throw new Error('HTTP 502');
+    return new Map(ids.filter((id) => this.requests.has(id)).map((id) => [id, this.requests.get(id)!]));
   }
 }
 
@@ -190,6 +198,11 @@ describe('PR inbox notifications', () => {
     expect(kinds().sort()).toEqual(['pr_new_team_pr', 'pr_review_requested']);
     await monitor.poll();
     expect(kinds()).toHaveLength(2);
+    // Toggle off new-team-PR items.
+    repos.settings.set('github_inbox_tiers', JSON.stringify({ pr_new_team_pr: 'off' }));
+    gh.prs.push(base(13, 'teammate', { createdAt: Date.now() + 1000 }));
+    await monitor.poll();
+    expect(kinds()).toHaveLength(2);
   });
 
   it('draft team PRs stay quiet until marked ready for review', async () => {
@@ -234,5 +247,247 @@ describe('PR inbox notifications', () => {
     expect(repos.notifications.countOpen(Date.now())).toBe(1);
     expect(repos.notifications.resolveBySource('acme/web#1', 'pr_')).toBe(1);
     expect(repos.notifications.countOpen(Date.now())).toBe(0);
+  });
+});
+
+describe('inbox noise: tiers, bots, starred, direct vs team', () => {
+  function setupTiers() {
+    const { db, repos, tracker } = testDb();
+    repos.settings.set('github_teams', JSON.stringify(['acme/web']));
+    const gh = new ScriptedGh();
+    const events: PrEvent[] = [];
+    let recounts = 0;
+    const monitor = new GitHubPrMonitor({
+      repos,
+      gh,
+      notifySetup: () => {},
+      onChanged: () => {},
+      notifier: { notify: (n) => !!repos.notifications.create(n), changed: () => void recounts++ },
+      tracker,
+      onEvent: (e) => events.push(e),
+    });
+    const open = () => repos.notifications.listOpen(Date.now());
+    const inbox = new NotificationsSource(repos);
+    return { db, repos, gh, monitor, events, open, inbox, recounts: () => recounts };
+  }
+  const bot = (login: string) => ({ author: login, isBot: true });
+
+  it('bot approvals: one activity row per (PR, reviewer), updated in place, never re-raised per push', async () => {
+    const { gh, monitor, open, repos } = setupTiers();
+    const mine = base(1, 'me');
+    gh.prs = [mine];
+    gh.activity.set('N1', act());
+    await monitor.poll();
+    await monitor.poll(); // baseline for activity
+    gh.prs = [{ ...mine, updatedAt: T0 + 60_000 }];
+    gh.activity.set('N1', act({ reviews: [{ id: 'R1', state: 'APPROVED', submittedAt: T0 + 50_000, ...bot('cursor') }] }));
+    await monitor.poll();
+    // Push, cursor re-approves.
+    gh.prs = [{ ...mine, updatedAt: T0 + 120_000, headSha: 'sha2' }];
+    gh.activity.set('N1', act({ reviews: [{ id: 'R2', state: 'APPROVED', submittedAt: T0 + 110_000, ...bot('cursor') }] }));
+    await monitor.poll();
+    let rows = open().filter((n) => n.sourceKind === 'pr_bot_review');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ tier: 'activity', title: 'Approved by cursor: acme/web#1', updatedAt: expect.any(Number) });
+    // Seen stays seen: a third approval updates the row but doesn't re-raise it.
+    repos.notifications.markRead(rows[0]!.id);
+    gh.prs = [{ ...mine, updatedAt: T0 + 180_000, headSha: 'sha3' }];
+    gh.activity.set('N1', act({ reviews: [{ id: 'R3', state: 'APPROVED', submittedAt: T0 + 170_000, ...bot('cursor') }] }));
+    await monitor.poll();
+    rows = open().filter((n) => n.sourceKind === 'pr_bot_review');
+    expect(rows).toHaveLength(0);
+    expect(open().filter((n) => n.tier === 'attention')).toEqual([]);
+  });
+
+  it('bot comments on my PR: one coalesced attention row with a Review comments action; pr_new_comment still emitted', async () => {
+    const { gh, monitor, open, events, inbox, repos } = setupTiers();
+    const mine = base(1, 'me');
+    gh.prs = [mine];
+    gh.activity.set('N1', act());
+    await monitor.poll();
+    await monitor.poll();
+    gh.prs = [{ ...mine, updatedAt: T0 + 60_000 }];
+    gh.activity.set(
+      'N1',
+      act({
+        comments: [
+          { id: 'c1', createdAt: T0 + 10_000, ...bot('coderabbitai') },
+          { id: 'c2', createdAt: T0 + 20_000, ...bot('coderabbitai') },
+        ],
+      }),
+    );
+    await monitor.poll();
+    gh.prs = [{ ...mine, updatedAt: T0 + 120_000 }];
+    gh.activity.set('N1', act({ comments: [{ id: 'c3', createdAt: T0 + 100_000, ...bot('cursor') }] }));
+    await monitor.poll();
+    const rows = open().filter((n) => n.sourceKind === 'pr_bot_comments');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      tier: 'attention',
+      title: '3 bot comments awaiting comment review: acme/web#1',
+      meta: { count: 3, bots: ['coderabbitai', 'cursor'] },
+    });
+    expect(open().some((n) => n.sourceKind === 'pr_new_comment')).toBe(false);
+    expect(inbox.list(Date.now()).find((i) => i.sourceKind === 'pr_bot_comments')).toMatchObject({
+      actions: expect.arrayContaining(['review_comments']),
+      prId: 'acme/web#1',
+    });
+    expect(events.filter((e) => e.kind === 'pr_new_comment' && e.bot).map((e) => e.count)).toEqual([2, 1]);
+    // After the row is dealt with, new bot comments start a fresh row.
+    repos.notifications.markRead(rows[0]!.id);
+    gh.prs = [{ ...mine, updatedAt: T0 + 180_000 }];
+    gh.activity.set('N1', act({ comments: [{ id: 'c4', createdAt: T0 + 170_000, ...bot('coderabbitai') }] }));
+    await monitor.poll();
+    expect(
+      open()
+        .filter((n) => n.sourceKind === 'pr_bot_comments')
+        .map((n) => n.title),
+    ).toEqual(['1 bot comment awaiting comment review: acme/web#1']);
+  });
+
+  it('review requests: direct → attention, team-slug → activity, requested by a bot → activity, unknown → attention', async () => {
+    const { gh, monitor, open } = setupTiers();
+    gh.prs = [base(10, 'alice'), base(11, 'bob'), base(12, 'carol'), base(13, 'dan')];
+    await monitor.poll();
+    gh.requests.set('N10', { direct: true, team: null, actor: 'alice', actorIsBot: false });
+    gh.requests.set('N11', { direct: false, team: 'acme/web', actor: 'bob', actorIsBot: false });
+    gh.requests.set('N12', { direct: true, team: null, actor: 'reviewer-bot', actorIsBot: true });
+    for (const n of ['N10', 'N11', 'N12', 'N13']) gh.requested.add(n);
+    gh.prs = gh.prs.map((p) => ({ ...p, updatedAt: Date.now() }));
+    await monitor.poll();
+    const byPr = Object.fromEntries(open().map((n) => [n.sourceId, [n.sourceKind, n.tier]]));
+    expect(byPr).toEqual({
+      'acme/web#10': ['pr_review_requested', 'attention'],
+      'acme/web#11': ['pr_review_requested_team', 'activity'],
+      'acme/web#12': ['pr_review_requested', 'activity'],
+      'acme/web#13': ['pr_review_requested', 'attention'], // no info: never hide a real request
+    });
+    expect(open().find((n) => n.sourceId === 'acme/web#11')!.title).toBe('Review requested from acme/web: acme/web#11');
+  });
+
+  it('a failed request lookup falls back to attention and reports the error', async () => {
+    const { gh, monitor, open } = setupTiers();
+    gh.prs = [base(10, 'alice')];
+    await monitor.poll();
+    gh.requestLookupFails = true;
+    gh.requested.add('N10');
+    gh.prs = [{ ...base(10, 'alice'), updatedAt: Date.now() }];
+    await monitor.poll();
+    expect(open().map((n) => [n.sourceKind, n.tier])).toEqual([['pr_review_requested', 'attention']]);
+    expect(monitor.status().lastPollError).toMatch(/Review-request lookup failed/);
+  });
+
+  it('starred teammates: new PR, approvals and comments go to attention; others stay activity; the switch turns it off', async () => {
+    const { gh, monitor, open, repos } = setupTiers();
+    repos.settings.set('github_starred', JSON.stringify(['erin']));
+    gh.prs = [base(10, 'teammate')];
+    await monitor.poll();
+    const lastPoll = Number(repos.settings.get('github_last_poll_at'));
+    gh.prs.push(base(20, 'erin', { createdAt: lastPoll + 1000 }), base(21, 'frank', { createdAt: lastPoll + 1000 }));
+    gh.activity.set('N20', act());
+    await monitor.poll();
+    expect(Object.fromEntries(open().map((n) => [n.sourceId, n.tier]))).toEqual({ 'acme/web#20': 'attention', 'acme/web#21': 'activity' });
+    // Approval and comment on erin's PR (people, not bots).
+    gh.prs = gh.prs.map((p) => (p.number === 20 ? { ...p, updatedAt: T0 + 60_000 } : p));
+    gh.activity.set(
+      'N20',
+      act({
+        reviews: [{ id: 'R9', state: 'APPROVED', submittedAt: T0 + 50_000, author: 'gina' }],
+        comments: [
+          { id: 'c9', createdAt: T0 + 55_000, author: 'hal' },
+          { id: 'c10', createdAt: T0 + 56_000, ...bot('coderabbitai') },
+        ],
+      }),
+    );
+    await monitor.poll();
+    const erin = open()
+      .filter((n) => n.sourceId === 'acme/web#20')
+      .map((n) => [n.sourceKind, n.tier]);
+    expect(erin).toEqual(
+      expect.arrayContaining([
+        ['pr_approved', 'attention'],
+        ['pr_new_comment', 'attention'],
+      ]),
+    );
+    expect(open().some((n) => n.title.includes('coderabbitai'))).toBe(false);
+    // With the switch off, a starred teammate's new PR is ordinary activity.
+    repos.settings.set('github_starred_attention', '0');
+    const lp = Number(repos.settings.get('github_last_poll_at'));
+    gh.prs.push(base(22, 'erin', { createdAt: lp + 1000 }));
+    await monitor.poll();
+    expect(open().find((n) => n.sourceId === 'acme/web#22')!.tier).toBe('activity');
+  });
+
+  it('approval → activity; once approved and mergeable → one "ready to merge" attention item replacing it', async () => {
+    const { gh, monitor, open } = setupTiers();
+    const mine = base(1, 'me', { mergeState: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED' });
+    gh.prs = [mine];
+    gh.activity.set('N1', act());
+    await monitor.poll();
+    await monitor.poll();
+    gh.prs = [{ ...mine, updatedAt: T0 + 60_000 }];
+    gh.activity.set('N1', act({ reviews: [{ id: 'R1', state: 'APPROVED', submittedAt: T0 + 50_000, author: 'bob' }] }));
+    await monitor.poll(); // still blocked (e.g. a required check running)
+    expect(open().map((n) => [n.sourceKind, n.tier])).toEqual([['pr_approved', 'activity']]);
+    gh.prs = [{ ...mine, updatedAt: T0 + 120_000, mergeState: 'CLEAN', reviewDecision: 'APPROVED' }];
+    await monitor.poll();
+    await monitor.poll();
+    expect(open().map((n) => [n.sourceKind, n.tier, n.title])).toEqual([['pr_ready_to_merge', 'attention', 'Ready to merge: acme/web#1']]);
+  });
+
+  it('the badge counts attention only; "off" creates nothing', async () => {
+    const { gh, monitor, open, inbox, repos } = setupTiers();
+    repos.settings.set('github_inbox_tiers', JSON.stringify({ pr_merged: 'off' }));
+    gh.prs = [base(1, 'me'), base(2, 'me'), base(10, 'teammate')];
+    gh.activity.set('N1', act());
+    gh.activity.set('N2', act());
+    await monitor.poll();
+    gh.requests.set('N10', { direct: false, team: 'acme/web', actor: 'x', actorIsBot: false });
+    gh.requested.add('N10');
+    gh.prs = [
+      { ...base(1, 'me'), headSha: 's2', ciState: 'fail', updatedAt: Date.now() },
+      { ...base(10, 'teammate'), updatedAt: Date.now() },
+    ]; // #2 merged
+    gh.activity.set('N2', act({ state: 'MERGED' }));
+    await monitor.poll();
+    expect(
+      open()
+        .map((n) => [n.sourceKind, n.tier])
+        .sort(),
+    ).toEqual([
+      ['pr_ci_failed', 'attention'],
+      ['pr_review_requested_team', 'activity'],
+    ]);
+    expect(inbox.count(Date.now())).toBe(1);
+    expect(inbox.list(Date.now())).toHaveLength(2);
+  });
+});
+
+describe('review request lookup', () => {
+  it('parses direct vs team and bot requesters; empty history is unknown', async () => {
+    const node = (id: string, events: unknown[]) => ({ id, timelineItems: { nodes: events } });
+    const gh = new GhClient(
+      async () => '',
+      async () =>
+        JSON.stringify({
+          data: {
+            nodes: [
+              node('A', [
+                { actor: { __typename: 'User', login: 'alice' }, requestedReviewer: { __typename: 'Team', slug: 'web' } },
+                { actor: { __typename: 'User', login: 'alice' }, requestedReviewer: { __typename: 'User', login: 'Me' } },
+              ]),
+              node('B', [{ actor: { __typename: 'User', login: 'bob' }, requestedReviewer: { __typename: 'Team', slug: 'web' } }]),
+              node('C', [{ actor: { __typename: 'Bot', login: 'assign-bot' }, requestedReviewer: { __typename: 'User', login: 'me' } }]),
+              node('D', []),
+            ],
+          },
+        }),
+    );
+    const info = await gh.reviewRequestInfo(['A', 'B', 'C', 'D'], 'me');
+    expect(Object.fromEntries(info)).toEqual({
+      A: { direct: true, team: null, actor: 'alice', actorIsBot: false },
+      B: { direct: false, team: 'web', actor: 'bob', actorIsBot: false },
+      C: { direct: true, team: null, actor: 'assign-bot', actorIsBot: true },
+    });
   });
 });

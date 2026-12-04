@@ -24,6 +24,7 @@ export function wireInbox(d: {
       if (n.sourceKind === 'budget') tracker.track('budget_alert', { refKind: 'account', refId: n.sourceId, meta: { title: n.title } });
       inbox.changed();
     },
+    onChanged: () => inbox.changed(true),
     onClick: (target) => openMain(target ?? { view: 'inbox' }),
   });
 

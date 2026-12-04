@@ -1,16 +1,23 @@
 import { Notification } from 'electron';
+import { tierFor } from '@shared/inboxTiers';
 import type { NavTarget } from '@shared/types';
 import type { Repos } from '../db/repos/index';
 import type { Notifier } from '../chat/orchestrator';
+import { readGitHubSettings } from '../github/monitor';
 
 export interface NotificationHooks {
   /** A new row was stored (recount inbox). */
   onCreated(n: { id: string; sourceKind: string; sourceId: string | null; title: string; body: string }): void;
+  /** Rows changed in place (recount inbox). */
+  onChanged?(): void;
   /** The native banner was clicked. */
   onClick(target: NavTarget | null): void;
 }
 
-/** Persists notifications (idempotent via dedupe key). */
+/**
+ * Persists notifications (idempotent via dedupe key). The tier comes from the caller or from
+ * Settings › GitHub for inbox kinds; "off" stores nothing. Only attention items get a banner.
+ */
 export class NotificationCenter implements Notifier {
   constructor(
     private readonly repos: Repos,
@@ -18,11 +25,13 @@ export class NotificationCenter implements Notifier {
   ) {}
 
   notify(n: Parameters<Notifier['notify']>[0]): boolean {
-    const row = this.repos.notifications.create(n);
+    const tier = n.tier ?? tierFor(readGitHubSettings(this.repos).inboxTiers, n.sourceKind);
+    if (tier === 'off') return false;
+    const row = this.repos.notifications.create({ ...n, tier });
     if (!row) return false;
     this.hooks.onCreated({ id: row.id, sourceKind: row.sourceKind, sourceId: row.sourceId, title: row.title, body: row.body });
-    // Low-priority items (e.g. a PR merged) go to the inbox quietly.
-    if (row.priority !== 'low') this.banner(row.title, row.body, row.target);
+    // Activity and low-priority items (e.g. a PR merged) go to the inbox quietly.
+    if (row.tier === 'attention' && row.priority !== 'low') this.banner(row.title, row.body, row.target);
     return true;
   }
 
@@ -31,5 +40,9 @@ export class NotificationCenter implements Notifier {
     const banner = new Notification({ title, body, silent: false });
     banner.on('click', () => this.hooks.onClick(target));
     banner.show();
+  }
+
+  changed(): void {
+    this.hooks.onChanged?.();
   }
 }

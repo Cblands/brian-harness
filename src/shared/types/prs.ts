@@ -1,3 +1,4 @@
+import type { InboxTiers } from '../inboxTiers';
 import type { PrCommentReview } from './commentReviews';
 import type { ConflictResolution } from './conflicts';
 import type { PrReviewInfo, ReviewEffort, ReviewMode } from './reviews';
@@ -81,6 +82,10 @@ export interface GitHubSettings {
   autoTeammates: boolean;
   /** Logins whose PRs get their own "Starred" section (also always subscribed). */
   starred: string[];
+  /** Per event kind: attention (badge + banner), activity (quiet section) or off. */
+  inboxTiers: InboxTiers;
+  /** Any event on a starred teammate's PR goes to attention. */
+  starredAttention: boolean;
 }
 
 /** One reviewer's latest review state on a PR (from GitHub, fetched when you open the chip). */

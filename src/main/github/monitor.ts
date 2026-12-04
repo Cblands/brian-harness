@@ -1,10 +1,12 @@
+import { INBOX_KINDS, defaultTiers, tierFor, type InboxTiers } from '@shared/inboxTiers';
 import { REVIEW_EFFORTS, type GitHubSettings, type GitHubStatus, type PrRow, type ReviewEffort, type TeamMembers } from '@shared/types';
 import type { Notifier } from '../chat/orchestrator';
 import type { PrActivity, Repos } from '../db/repos/index';
 import { readJsonSetting } from '../lib/jsonSetting';
 import type { Tracker } from '../metrics/metrics';
 import type { Monitor } from '../platform/monitors';
-import { GhError, mapLimit, type GhClient, type GhPrActivity, type GhPrStub, type GhSearchPr } from './client';
+import { GhError, mapLimit, type GhClient, type GhPrActivity, type GhPrStub, type GhSearchPr, type ReviewRequestInfo } from './client';
+import { mergeBadge } from '@shared/mergeBadge';
 
 export function readGitHubSettings(repos: Repos): GitHubSettings {
   const list = (k: string) => {
@@ -30,7 +32,21 @@ export function readGitHubSettings(repos: Repos): GitHubSettings {
     localRepos: readJsonSetting<Record<string, string> | null>(repos.settings, 'github_local_repos', null) ?? {},
     autoTeammates: repos.settings.get('github_auto_teammates') !== '0',
     starred: list('github_starred'),
+    inboxTiers: readInboxTiers(repos),
+    starredAttention: repos.settings.get('github_starred_attention') !== '0',
   };
+}
+
+/** Per-kind tiers from settings. */
+function readInboxTiers(repos: Repos): InboxTiers {
+  const tiers = defaultTiers();
+  const saved = readJsonSetting<Record<string, unknown> | null>(repos.settings, 'github_inbox_tiers', null);
+  if (!saved) return tiers;
+  for (const k of INBOX_KINDS) {
+    const v = saved[k.kind];
+    if (v === 'attention' || v === 'activity' || v === 'off') tiers[k.kind] = v;
+  }
+  return tiers;
 }
 
 /** GitHub search rejects queries over 256 characters. */
@@ -144,9 +160,14 @@ export type PrEventKind =
   | 'pr_merged'
   | 'pr_closed'
   | 'pr_review_requested'
-  | 'pr_new_team_pr';
+  | 'pr_review_requested_team'
+  | 'pr_new_team_pr'
+  | 'pr_ready_to_merge';
 
-/** One change on a PR. Every event goes to `onEvent` and to the inbox. */
+/**
+ * One change on a PR. Every event goes to `onEvent`; the
+ * inbox row it becomes depends on its tier, and bot events are routed to coalesced rows.
+ */
 export interface PrEvent {
   kind: PrEventKind;
   pr: Pick<PrRow, 'id' | 'repo' | 'number' | 'title'>;
@@ -155,6 +176,13 @@ export interface PrEvent {
   title: string;
   body: string;
   priority: 'low' | 'normal';
+  /** The actor is a bot account: never attention. */
+  bot?: boolean;
+  /** The PR's author is starred. */
+  starred?: boolean;
+  /** Bot events: who, and how many comments. */
+  actors?: string[];
+  count?: number;
 }
 
 const DAY = 86_400_000;
@@ -173,11 +201,24 @@ export function diffPr(args: {
   activity: GhPrActivity | undefined;
   prevActivity: PrActivity | null;
   lastPollAt: number | null;
+  /** The PR's author is starred (their PRs' approvals and comments are watched too). */
+  starred?: boolean;
+  /** For a newly requested review: direct vs team, and whether a bot asked. */
+  requestInfo?: ReviewRequestInfo;
 }): PrEvent[] {
-  const { login, cur, prev, activity, prevActivity, lastPollAt } = args;
+  const { login, cur, prev, activity, prevActivity, lastPollAt, starred = false, requestInfo } = args;
   const ref = `${cur.repo}#${cur.number}`;
   const pr = { id: ref, repo: cur.repo, number: cur.number, title: cur.title };
-  const ev = (kind: PrEventKind, marker: string, title: string, body = cur.title): PrEvent => ({ kind, pr, marker, title, body, priority: 'normal' });
+  const ev = (kind: PrEventKind, marker: string, title: string, body = cur.title, extra: Partial<PrEvent> = {}): PrEvent => ({
+    kind,
+    pr,
+    marker,
+    title,
+    body,
+    priority: 'normal',
+    ...(starred ? { starred } : {}),
+    ...extra,
+  });
   const out: PrEvent[] = [];
   const me = login.toLowerCase();
   const fromOthers = <T extends { author: string | null }>(xs: T[]) => xs.filter((x) => (x.author ?? '').toLowerCase() !== me);
@@ -187,7 +228,17 @@ export function diffPr(args: {
     // widening what's shown (bots, owners) can't flood the inbox with old requests.
     const freshEnough = !!prev || (lastPollAt !== null && cur.updatedAt >= lastPollAt - 60_000);
     if (cur.myReviewRequested && !prev?.myReviewRequested && freshEnough) {
-      out.push(ev('pr_review_requested', `requested@${cur.updatedAt}`, `Review requested: ${ref}`, `${cur.authorLogin ?? 'someone'} · ${cur.title}`));
+      // Unknown (lookup failed) counts as direct, so a real request is never hidden.
+      const team = !!requestInfo && !requestInfo.direct;
+      out.push(
+        ev(
+          team ? 'pr_review_requested_team' : 'pr_review_requested',
+          `requested@${cur.updatedAt}`,
+          team ? `Review requested from ${requestInfo!.team ?? 'a team'}: ${ref}` : `Review requested: ${ref}`,
+          `${cur.authorLogin ?? 'someone'} · ${cur.title}`,
+          requestInfo?.actorIsBot ? { bot: true, actors: [requestInfo.actor ?? 'a bot'] } : {},
+        ),
+      );
     }
     // Only PRs opened since the last look, so widening team settings doesn't flood the inbox.
     // Drafts are skipped; they announce themselves once marked ready for review.
@@ -197,6 +248,27 @@ export function diffPr(args: {
     }
     if (teamCandidate && prev?.isDraft) {
       out.push(ev('pr_new_team_pr', 'ready', `Ready for review: ${ref}`, `${cur.authorLogin ?? 'someone'} · ${cur.title}`));
+    }
+    // Starred teammates: their PRs' approvals and comments too (people only; bots stay quiet).
+    if (starred && prev && activity && prevActivity?.activityAt) {
+      const sinceReview = prevActivity.lastReviewAt ?? 0;
+      for (const r of fromOthers(activity.reviews)) {
+        if (r.submittedAt <= sinceReview || r.isBot) continue;
+        if (r.state === 'APPROVED')
+          out.push(ev('pr_approved', r.id, `Approved by ${r.author ?? 'someone'}: ${ref}`, `${cur.authorLogin ?? 'someone'} · ${cur.title}`));
+      }
+      const fresh = fromOthers(activity.comments).filter((c) => c.createdAt > (prevActivity.lastCommentAt ?? 0) && !c.isBot);
+      if (fresh.length) {
+        const who = [...new Set(fresh.map((c) => c.author ?? 'someone'))];
+        out.push(
+          ev(
+            'pr_new_comment',
+            fresh[fresh.length - 1]!.id,
+            `${fresh.length} new comment${fresh.length === 1 ? '' : 's'} from ${who.join(', ')}: ${ref}`,
+            `${cur.authorLogin ?? 'someone'} · ${cur.title}`,
+          ),
+        );
+      }
     }
     return out;
   }
@@ -212,15 +284,35 @@ export function diffPr(args: {
     for (const r of fromOthers(activity.reviews)) {
       if (r.submittedAt <= sinceReview) continue;
       const who = r.author ?? 'someone';
-      if (r.state === 'APPROVED') out.push(ev('pr_approved', r.id, `Approved by ${who}: ${ref}`));
-      if (r.state === 'CHANGES_REQUESTED') out.push(ev('pr_changes_requested', r.id, `Changes requested by ${who}: ${ref}`));
+      const bot = r.isBot ? { bot: true, actors: [who] } : {};
+      if (r.state === 'APPROVED') out.push(ev('pr_approved', r.id, `Approved by ${who}: ${ref}`, cur.title, bot));
+      if (r.state === 'CHANGES_REQUESTED') out.push(ev('pr_changes_requested', r.id, `Changes requested by ${who}: ${ref}`, cur.title, bot));
     }
     const fresh = fromOthers(activity.comments).filter((c) => c.createdAt > (prevActivity.lastCommentAt ?? 0));
-    if (fresh.length) {
-      const who = [...new Set(fresh.map((c) => c.author ?? 'someone'))];
-      out.push(ev('pr_new_comment', fresh[fresh.length - 1]!.id, `${fresh.length} new comment${fresh.length === 1 ? '' : 's'} from ${who.join(', ')}: ${ref}`));
+    const people = fresh.filter((c) => !c.isBot);
+    const bots = fresh.filter((c) => c.isBot);
+    if (people.length) {
+      const who = [...new Set(people.map((c) => c.author ?? 'someone'))];
+      out.push(
+        ev('pr_new_comment', people[people.length - 1]!.id, `${people.length} new comment${people.length === 1 ? '' : 's'} from ${who.join(', ')}: ${ref}`),
+      );
+    }
+    if (bots.length) {
+      const who = [...new Set(bots.map((c) => c.author ?? 'a bot'))];
+      out.push(
+        ev('pr_new_comment', bots[bots.length - 1]!.id, `${bots.length} bot comment${bots.length === 1 ? '' : 's'}: ${ref}`, cur.title, {
+          bot: true,
+          actors: who,
+          count: bots.length,
+        }),
+      );
     }
   }
+
+  // Approved and mergeable (the PR list's merge badge decides): one "ready to merge" item.
+  const ready = (p: { reviewDecision: string | null; mergeState: string | null; mergeable: string | null; isDraft: boolean }) =>
+    p.reviewDecision === 'APPROVED' && !!mergeBadge({ ...p, closedAt: null })?.canMerge;
+  if (ready(cur) && !ready(prev)) out.push(ev('pr_ready_to_merge', `ready@${cur.headSha}`, `Ready to merge: ${ref}`));
   return out;
 }
 
@@ -259,7 +351,7 @@ export class GitHubPrMonitor implements Monitor {
       onChanged(): void;
       notifier?: Notifier;
       tracker?: Pick<Tracker, 'track'>;
-      /** Every PR event. */
+      /** Every PR event, before tiering (bot comments included). */
       onEvent?(e: PrEvent): void;
     },
   ) {}
@@ -400,13 +492,32 @@ export class GitHubPrMonitor implements Monitor {
     });
 
     // Reviews/comments only for my PRs whose updatedAt advanced (or never fetched).
-    const needActivity = rows.filter((r) => r.cur.isMine && (!r.prev || !r.prevActivity?.activityAt || r.cur.updatedAt > r.prev.updatedAt));
+    // Reviews/comments for my PRs and starred teammates' PRs whose updatedAt advanced (or never fetched).
+    const starredSet = new Set(settings.starred.map((x) => x.toLowerCase()));
+    const isStarred = (c: Classified) => !c.isMine && starredSet.has((c.authorLogin ?? '').toLowerCase());
+    const needActivity = rows.filter(
+      (r) => (r.cur.isMine || isStarred(r.cur)) && (!r.prev || !r.prevActivity?.activityAt || r.cur.updatedAt > r.prev.updatedAt),
+    );
     let activity = new Map<string, GhPrActivity>();
     if (needActivity.length) {
       try {
         activity = await gh.prActivity(needActivity.map((r) => r.cur.nodeId));
       } catch (e) {
         pollError = `Activity lookup failed: ${e instanceof Error ? e.message : String(e)}`;
+      }
+    }
+
+    // Newly requested reviews: direct or via a team, and did a bot ask? (Rare; one batched call.)
+    let requests = new Map<string, ReviewRequestInfo>();
+    const newlyRequested = rows.filter((r) => !r.cur.isMine && r.cur.myReviewRequested && !r.prev?.myReviewRequested);
+    if (baselineAt && newlyRequested.length) {
+      try {
+        requests = await gh.reviewRequestInfo(
+          newlyRequested.map((r) => r.cur.nodeId),
+          login,
+        );
+      } catch (e) {
+        pollError ??= `Review-request lookup failed: ${e instanceof Error ? e.message : String(e)}`;
       }
     }
 
@@ -420,7 +531,18 @@ export class GitHubPrMonitor implements Monitor {
       }
       const act = activity.get(r.cur.nodeId);
       if (baselineAt) {
-        events.push(...diffPr({ login, cur: r.cur, prev: r.prev, activity: act, prevActivity: r.prevActivity, lastPollAt }));
+        events.push(
+          ...diffPr({
+            login,
+            cur: r.cur,
+            prev: r.prev,
+            activity: act,
+            prevActivity: r.prevActivity,
+            lastPollAt,
+            starred: isStarred(r.cur),
+            requestInfo: requests.get(r.cur.nodeId),
+          }),
+        );
       }
       const pr = r.cur;
       repos.prs.upsert(
@@ -503,7 +625,8 @@ export class GitHubPrMonitor implements Monitor {
       this.deps.onChanged();
     }
 
-    for (const e of events) this.raise(e, now);
+    for (const e of events) this.raise(e, now, settings);
+    if (events.length) this.deps.notifier?.changed?.();
     if (!baselineAt) repos.settings.set('github_baseline_at', String(now));
     repos.settings.set('github_last_poll_at', String(now));
     this.state = { ...this.state, lastPollAt: now, lastPollError: pollError };
@@ -523,11 +646,19 @@ export class GitHubPrMonitor implements Monitor {
     for (const [nodeId, n] of counts) repos.prs.setUnresolved(byNode.get(nodeId)!, n, at);
   }
 
-  /** Every event goes to onEvent and to the inbox. */
-  private raise(e: PrEvent, now: number): void {
+  /**
+   * Every event goes to onEvent; the inbox gets it at its tier. Bot
+   * comments on my PRs coalesce into one open row per PR; bot reviews keep one row per
+   * (PR, reviewer) updated in place and never re-raised.
+   */
+  private raise(e: PrEvent, now: number, s: GitHubSettings): void {
     this.deps.onEvent?.(e);
-    const { notifier } = this.deps;
+    const { repos, notifier } = this.deps;
     if (!notifier) return;
+    if (e.bot && e.kind === 'pr_new_comment') return this.botComments(e, s);
+    if (e.bot && (e.kind === 'pr_approved' || e.kind === 'pr_changes_requested')) return this.botReview(e, s);
+    const tier = tierFor(s.inboxTiers, e.kind, { starred: e.starred, starredAttention: s.starredAttention, bot: e.bot });
+    if (tier === 'off') return;
     const created = notifier.notify({
       sourceKind: e.kind,
       sourceId: e.pr.id,
@@ -537,7 +668,63 @@ export class GitHubPrMonitor implements Monitor {
       target: { view: 'prs', prId: e.pr.id },
       priority: e.priority,
       autoResolveAt: e.priority === 'low' ? now + DAY : null,
+      tier,
     });
-    if (created) this.deps.tracker?.track('pr_notification', { refKind: 'pr', refId: e.pr.id, meta: { kind: e.kind } });
+    if (created) this.deps.tracker?.track('pr_notification', { refKind: 'pr', refId: e.pr.id, meta: { kind: e.kind, tier } });
+    // "Ready to merge" replaces the approval rows it came from.
+    if (created && e.kind === 'pr_ready_to_merge') repos.notifications.resolveKinds(e.pr.id, ['pr_approved', 'pr_bot_review']);
+  }
+
+  private botComments(e: PrEvent, s: GitHubSettings): void {
+    const { repos, notifier } = this.deps;
+    const tier = tierFor(s.inboxTiers, 'pr_bot_comments');
+    if (tier === 'off' || !notifier) return;
+    const ref = `${e.pr.repo}#${e.pr.number}`;
+    const open = repos.notifications.findOpen('pr_bot_comments', e.pr.id);
+    const prev = (open?.meta ?? {}) as { count?: number; bots?: string[] };
+    const count = (prev.count ?? 0) + (e.count ?? 1);
+    const bots = [...new Set([...(prev.bots ?? []), ...(e.actors ?? [])])];
+    const title = `${count} bot comment${count === 1 ? '' : 's'} awaiting comment review: ${ref}`;
+    const body = `${bots.join(', ')} · ${e.pr.title}`;
+    if (open) {
+      repos.notifications.updateInPlace(open.id, { title, body, meta: { count, bots } });
+      return;
+    }
+    const created = notifier.notify({
+      sourceKind: 'pr_bot_comments',
+      sourceId: e.pr.id,
+      dedupeKey: `${e.pr.id}|pr_bot_comments|${e.marker}`,
+      title,
+      body,
+      target: { view: 'prs', prId: e.pr.id },
+      tier,
+      meta: { count, bots },
+    });
+    if (created) this.deps.tracker?.track('pr_notification', { refKind: 'pr', refId: e.pr.id, meta: { kind: 'pr_bot_comments', tier } });
+  }
+
+  private botReview(e: PrEvent, s: GitHubSettings): void {
+    const { repos, notifier } = this.deps;
+    const tier = tierFor(s.inboxTiers, 'pr_bot_review');
+    if (tier === 'off' || !notifier) return;
+    const reviewer = e.actors?.[0] ?? 'a bot';
+    const key = `${e.pr.id}|pr_bot_review|${reviewer.toLowerCase()}`;
+    const existing = repos.notifications.byDedupeKey(key);
+    if (existing) {
+      // Re-approvals on every push update the same row; a row you've seen stays seen.
+      repos.notifications.updateInPlace(existing.id, { title: e.title, body: e.body });
+      return;
+    }
+    const created = notifier.notify({
+      sourceKind: 'pr_bot_review',
+      sourceId: e.pr.id,
+      dedupeKey: key,
+      title: e.title,
+      body: e.body,
+      target: { view: 'prs', prId: e.pr.id },
+      priority: 'low',
+      tier,
+    });
+    if (created) this.deps.tracker?.track('pr_notification', { refKind: 'pr', refId: e.pr.id, meta: { kind: 'pr_bot_review', tier } });
   }
 }

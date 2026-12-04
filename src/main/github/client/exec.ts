@@ -40,15 +40,17 @@ export function describeGhCall(args: string[]): string {
     const query = field('query') ?? '';
     const what = /reviewThreads\(first/.test(query)
       ? 'unresolved-comment counts'
-      : /reviews\(last/.test(query)
-        ? 'PR activity lookup'
-        : /addPullRequestReviewThreadReply/.test(query)
-          ? 'posting a reply'
-          : /resolveReviewThread/.test(query)
-            ? 'resolving a thread'
-            : /node\(id:/.test(query)
-              ? 'review threads lookup'
-              : 'GitHub GraphQL request';
+      : /timelineItems/.test(query)
+        ? 'review-request lookup'
+        : /reviews\(last/.test(query)
+          ? 'PR activity lookup'
+          : /addPullRequestReviewThreadReply/.test(query)
+            ? 'posting a reply'
+            : /resolveReviewThread/.test(query)
+              ? 'resolving a thread'
+              : /node\(id:/.test(query)
+                ? 'review threads lookup'
+                : 'GitHub GraphQL request';
     const ids = args.filter((a, i) => args[i - 1] === '-f' && a.startsWith('ids[]=')).length;
     return ids ? `${what} (${ids} PR${ids === 1 ? '' : 's'})` : what;
   }

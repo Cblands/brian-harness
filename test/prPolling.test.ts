@@ -32,6 +32,9 @@ class Gh extends GhClient {
   override async prActivity() {
     return new Map();
   }
+  override async reviewRequestInfo() {
+    return new Map();
+  }
 }
 
 function pr(n: number, over: Partial<GhSearchPr> = {}): GhSearchPr {

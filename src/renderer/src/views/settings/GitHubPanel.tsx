@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { GitHubSettings, ReviewEffort } from '@shared/types';
 import { REVIEW_EFFORTS } from '@shared/types';
+import { INBOX_KINDS } from '@shared/inboxTiers';
 import { api, formatRelative } from '../../api';
 import { useIpcQuery } from '../../hooks/useIpcQuery';
 import { useSettings } from '../../hooks/useSettings';
@@ -12,7 +13,7 @@ export function GitHubPanel() {
   // Optimistic: controls reflect the change immediately; the saved result replaces it.
   const { settings: g, save } = useSettings('github:getSettings', 'github:setSettings', {
     onError: showError,
-    optimistic: (cur, patch) => ({ ...cur, ...patch }) as GitHubSettings,
+    optimistic: (cur, patch) => ({ ...cur, ...patch, inboxTiers: { ...cur.inboxTiers, ...(patch.inboxTiers ?? {}) } }) as GitHubSettings,
   });
   const [myTeams, setMyTeams] = useState<string[] | null>(null);
   const [teamsError, setTeamsError] = useState<string | null>(null);
@@ -68,6 +69,42 @@ export function GitHubPanel() {
           onChange={(others) => void save({ teams: [...g.teams.filter((t) => myTeams?.includes(t)), ...others] })}
         />
         <ListEditor label="Only these owners" placeholder="org or user (empty = anywhere)" values={g.owners} onChange={(owners) => void save({ owners })} />
+      </div>
+      <div className="card stack">
+        <strong>Inbox notifications</strong>
+        <span className="muted small">
+          <b>Attention</b> counts toward the badge and shows a banner; <b>Activity</b> goes to a collapsed section of the Inbox; <b>Off</b> creates nothing.
+          Bots never reach Attention: bot comments on your PRs collect in one row per PR, and bot approvals keep one row per reviewer, updated in place. The
+          first refresh after setup only records a baseline.
+        </span>
+        <table className="tiers small" data-testid="inbox-tiers">
+          <tbody>
+            {INBOX_KINDS.map((k) => (
+              <tr key={k.kind} data-kind={k.kind}>
+                <td>{k.label}</td>
+                <td className="nowrap" style={{ textAlign: 'right' }}>
+                  <span className="seg" role="radiogroup" aria-label={k.label}>
+                    {(['attention', 'activity', 'off'] as const).map((t) => (
+                      <button
+                        key={t}
+                        role="radio"
+                        aria-checked={g.inboxTiers[k.kind] === t}
+                        className={g.inboxTiers[k.kind] === t ? 'on' : ''}
+                        onClick={() => void save({ inboxTiers: { [k.kind]: t } })}
+                      >
+                        {t === 'attention' ? 'Attention' : t === 'activity' ? 'Activity' : 'Off'}
+                      </button>
+                    ))}
+                  </span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <label className="row small">
+          <input type="checkbox" checked={g.starredAttention} onChange={(e) => void save({ starredAttention: e.target.checked })} />
+          Any event on a starred teammate's PR goes to Attention (new PR, review requested, approvals, comments)
+        </label>
       </div>
       <div className="card stack">
         <strong>Polling and reviews</strong>

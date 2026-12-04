@@ -15,17 +15,25 @@ export function InboxList({ compact = false, limit, onOpen }: { compact?: boolea
   }, [load]);
 
   if (!items) return null;
+  const attention = items.filter((it) => it.tier === 'attention');
+  const activity = items.filter((it) => it.tier === 'activity');
   const act = (p: Promise<unknown>) => p.then(load).catch(showError);
   const row = (it: InboxItem) => <Row key={it.id} it={it} compact={compact} onOpen={onOpen} act={act} />;
+  // The popover shows attention only, with a pointer to the rest.
   if (compact) {
     return (
       <div>
-        {items.length === 0 ? (
+        {attention.length === 0 ? (
           <div className="empty">
             <div style={{ fontSize: 13 }}>Nothing needs you.</div>
           </div>
         ) : (
-          items.slice(0, limit).map(row)
+          attention.slice(0, limit).map(row)
+        )}
+        {activity.length > 0 && (
+          <button className="link small inbox-more" onClick={() => onOpen({ view: 'inbox' })}>
+            {activity.length} in Activity
+          </button>
         )}
       </div>
     );
@@ -45,30 +53,61 @@ export function InboxList({ compact = false, limit, onOpen }: { compact?: boolea
           Mark all as read
         </button>
       </div>
-      {items.length === 0 ? (
-        <div className="empty">
-          <div style={{ fontSize: 15 }}>Nothing needs you.</div>
-          <div className="small">Review requests, changes requested, comments and CI failures on your PRs, and results from reviews land here.</div>
-        </div>
-      ) : (
-        items.slice(0, limit).map(row)
+      <div className="inbox-section" data-section="attention">
+        {attention.length === 0 ? (
+          <div className="empty">
+            <div style={{ fontSize: 15 }}>Nothing needs you.</div>
+            <div className="small">
+              Review requests, changes requested, comments and CI failures on your PRs, and results from reviews land here. FYIs go to Activity below; choose
+              per kind in Settings › GitHub.
+            </div>
+          </div>
+        ) : (
+          attention.slice(0, limit).map(row)
+        )}
+      </div>
+      {activity.length > 0 && (
+        <details className="inbox-activity" data-section="activity">
+          <summary>
+            Activity <span className="chip">{activity.length}</span>
+            <span className="muted small"> FYIs: merged and closed PRs, approvals, bot reviews, team requests</span>
+          </summary>
+          {activity.map(row)}
+        </details>
       )}
     </div>
   );
 }
 
 function Row({ it, compact, onOpen, act }: { it: InboxItem; compact: boolean; onOpen(target: NavTarget): void; act(p: Promise<unknown>): void }) {
-  const prId = it.target?.view === 'prs' ? it.target.prId : undefined;
+  const prId = it.prId ?? (it.target?.view === 'prs' ? it.target.prId : undefined);
   return (
-    <div className={`inbox-item${it.priority === 'low' ? ' low' : ''}`} data-kind={it.sourceKind}>
+    <div className={`inbox-item${it.priority === 'low' || it.tier === 'activity' ? ' low' : ''}`} data-kind={it.sourceKind}>
       <div className="body">
         <div className="title">{it.title}</div>
         {it.body && <div className="muted">{it.body}</div>}
         <div className="muted small">
-          {it.sourceKind.replace(/_/g, ' ')} · {formatTime(it.createdAt)}
+          {it.sourceKind.replace(/_/g, ' ')} · {formatTime(it.updatedAt ?? it.createdAt)}
+          {it.updatedAt ? ' (updated)' : ''}
         </div>
       </div>
       <div className="actions">
+        {it.actions.includes('review_comments') && prId && (
+          <button
+            className="primary"
+            title="Start a comment review with your last-used account and model"
+            onClick={() =>
+              act(
+                api
+                  .invoke('prs:reviewDefaults')
+                  .then((d) => api.invoke('prs:commentReview', { prId, ...d }))
+                  .then(() => api.invoke('inbox:resolve', { id: it.id })),
+              )
+            }
+          >
+            Review comments
+          </button>
+        )}
         {it.target && it.actions.includes('open') && (
           <button
             onClick={() => {

@@ -1,5 +1,5 @@
 import type { CiState, PrReviewer, PrReviewers, ReviewDecision, ReviewThread } from '@shared/types';
-import type { GhPrActivity, GhPrStub, GhSearchPr } from './types';
+import type { GhPrActivity, GhPrStub, GhSearchPr, ReviewRequestInfo } from './types';
 
 export interface RawPr {
   id: string;
@@ -103,6 +103,7 @@ export function toActivity(n: RawActivity): GhPrActivity {
     id: c.id,
     createdAt: Date.parse(c.createdAt),
     author: c.author?.login ?? null,
+    isBot: isBotActor(c.author),
   });
   const issue = (n.comments?.nodes ?? []).map(comment);
   const inline = (n.reviewThreads?.nodes ?? []).flatMap((t) => t.comments.nodes.map(comment));
@@ -110,7 +111,7 @@ export function toActivity(n: RawActivity): GhPrActivity {
     state: n.merged ? 'MERGED' : n.state,
     reviews: (n.reviews?.nodes ?? [])
       .filter((r) => r.submittedAt)
-      .map((r) => ({ id: r.id, state: r.state, submittedAt: Date.parse(r.submittedAt!), author: r.author?.login ?? null })),
+      .map((r) => ({ id: r.id, state: r.state, submittedAt: Date.parse(r.submittedAt!), author: r.author?.login ?? null, isBot: isBotActor(r.author) })),
     comments: [...issue, ...inline].sort((a, b) => a.createdAt - b.createdAt),
     issueCommentCount: n.comments?.totalCount ?? issue.length,
     reviewCommentCount: inline.length,
@@ -142,6 +143,31 @@ export function toReviewers(n: RawReviewers | null): PrReviewers {
   out.approved.sort(newest);
   out.changesRequested.sort(newest);
   return out;
+}
+
+export interface RawRequest {
+  createdAt?: string;
+  actor?: RawActor | null;
+  requestedReviewer?: { __typename: string; login?: string; slug?: string } | null;
+}
+
+/**
+ * Who asked `login` to review, from a PR's review-request events: the latest request naming them,
+ * else the latest one. Null without any request in the history.
+ */
+export function toRequestInfo(nodes: RawRequest[] | undefined, login: string): ReviewRequestInfo | null {
+  const events = (nodes ?? []).filter((e) => e.requestedReviewer);
+  if (!events.length) return null;
+  const toMe = [...events]
+    .reverse()
+    .find((e) => e.requestedReviewer?.__typename === 'User' && e.requestedReviewer.login?.toLowerCase() === login.toLowerCase());
+  const latest = toMe ?? events[events.length - 1];
+  return {
+    direct: !!toMe,
+    team: !toMe && latest?.requestedReviewer?.__typename === 'Team' ? (latest.requestedReviewer.slug ?? null) : null,
+    actor: latest?.actor?.login ?? null,
+    actorIsBot: isBotActor(latest?.actor),
+  };
 }
 
 export interface RawThread {

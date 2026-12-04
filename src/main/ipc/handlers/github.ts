@@ -1,3 +1,4 @@
+import { isInboxKind } from '@shared/inboxTiers';
 import type { githubRequests } from '@shared/ipc/github';
 import { readGitHubSettings, resolveTeamMembers } from '../../github/monitor';
 import type { AreaHandlers, HandlerDeps } from './deps';
@@ -22,6 +23,12 @@ export function githubHandlers(d: HandlerDeps) {
       if (r.reviewEffort !== undefined) repos.settings.set('github_review_effort', r.reviewEffort);
       if (r.autoTeammates !== undefined) repos.settings.set('github_auto_teammates', r.autoTeammates ? '1' : '0');
       if (r.includeBots !== undefined) repos.settings.set('github_include_bots', r.includeBots ? '1' : '0');
+      if (r.inboxTiers) {
+        const cur = readGitHubSettings(repos).inboxTiers;
+        const next = { ...cur, ...Object.fromEntries(Object.entries(r.inboxTiers).filter(([k]) => isInboxKind(k))) };
+        repos.settings.set('github_inbox_tiers', JSON.stringify(next));
+      }
+      if (r.starredAttention !== undefined) repos.settings.set('github_starred_attention', r.starredAttention ? '1' : '0');
       if (r.localRepos) repos.settings.set('github_local_repos', JSON.stringify(r.localRepos));
       d.rescheduleGitHub();
       return readGitHubSettings(repos);

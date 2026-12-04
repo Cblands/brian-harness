@@ -1,3 +1,4 @@
+import type { InboxTier } from '@shared/inboxTiers';
 import { ulid } from 'ulid';
 import type {
   Account,
@@ -40,7 +41,12 @@ export interface Notifier {
     target?: NavTarget | null;
     priority?: 'low' | 'normal';
     autoResolveAt?: number | null;
+    /** Omitted = from Settings › GitHub for inbox kinds, else attention. */
+    tier?: InboxTier;
+    meta?: Record<string, unknown> | null;
   }): boolean | void;
+  /** Recount after rows were updated in place (no new item, no banner). */
+  changed?(): void;
 }
 
 export interface OrchestratorDeps {

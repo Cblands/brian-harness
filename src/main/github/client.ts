@@ -3,12 +3,14 @@ import { mapLimit } from '../lib/mapLimit';
 import { GhError, runGh, type Exec, type GhExecOpts } from './client/exec';
 import {
   toActivity,
+  toRequestInfo,
   toReviewers,
   toSearchPr,
   toStub,
   toThread,
   type RawActivity,
   type RawPr,
+  type RawRequest,
   type RawReviewers,
   type RawStub,
   type RawThread,
@@ -18,19 +20,20 @@ import {
   LIGHT_SEARCH_QUERY,
   PR_DETAILS_QUERY,
   REPLY_MUTATION,
+  REQUEST_QUERY,
   RESOLVE_MUTATION,
   REVIEWERS_QUERY,
   SEARCH_QUERY,
   THREADS_QUERY,
   THREAD_COUNT_QUERY,
 } from './client/queries';
-import type { GhPrActivity, GhPrDetails, GhPrStub, GhReviewPayload, GhSearchPr } from './client/types';
+import type { GhPrActivity, GhPrDetails, GhPrStub, GhReviewPayload, GhSearchPr, ReviewRequestInfo } from './client/types';
 
 // The pieces live in ./client/ (running gh and its errors, GraphQL queries, API-node mappers, types); importers use this file.
 export { mapLimit };
 export { GhError, describeGhCall, ghFailureMessage } from './client/exec';
 export { ciStateOf } from './client/mappers';
-export type { GhPrActivity, GhPrDetails, GhPrStub, GhReviewPayload, GhSearchPr } from './client/types';
+export type { GhPrActivity, GhPrDetails, GhPrStub, GhReviewPayload, GhSearchPr, ReviewRequestInfo } from './client/types';
 
 /** `gh` as a subprocess, using the user's own gh login (no tokens stored by Brian). */
 export class GhClient {
@@ -182,6 +185,26 @@ export class GhClient {
     };
     if (!json.data?.node && json.errors?.length) throw new GhError('other', json.errors.map((e) => e.message).join('; '));
     return toReviewers(json.data?.node ?? null);
+  }
+
+  /**
+   * Who asked me to review each PR: whether the latest request naming me was to me directly
+   * (vs one of my teams) and whether a bot made it. Only called for newly requested PRs.
+   */
+  async reviewRequestInfo(nodeIds: string[], login: string): Promise<Map<string, ReviewRequestInfo>> {
+    const out = new Map<string, ReviewRequestInfo>();
+    for (let i = 0; i < nodeIds.length; i += 25) {
+      const ids = nodeIds.slice(i, i + 25);
+      const json = JSON.parse(await this.exec(['api', 'graphql', '-f', `query=${REQUEST_QUERY}`, ...ids.flatMap((id) => ['-f', `ids[]=${id}`])])) as {
+        data?: { nodes: ({ id: string; timelineItems: { nodes: RawRequest[] } } | null)[] };
+      };
+      for (const n of json.data?.nodes ?? []) {
+        if (!n?.id) continue;
+        const info = toRequestInfo(n.timelineItems?.nodes, login);
+        if (info) out.set(n.id, info); // no history: unknown (treated as direct by the caller)
+      }
+    }
+    return out;
   }
 
   /**

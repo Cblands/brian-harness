@@ -20,6 +20,8 @@ export const githubRequests = {
       includeBots: z.boolean(),
       autoTeammates: z.boolean(),
       starred: z.array(z.string().regex(/^[A-Za-z0-9-]{1,39}$/, 'GitHub login')).max(200),
+      inboxTiers: z.record(z.string(), z.enum(['attention', 'activity', 'off'])),
+      starredAttention: z.boolean(),
       /** owner/repo → absolute path of an existing local checkout (used for conflict resolution). */
       localRepos: z.record(z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'owner/repo'), z.string().min(1).max(1000).startsWith('/', 'absolute path')),
     })

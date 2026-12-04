@@ -1074,6 +1074,52 @@ table.tools .tools-detail button.link {
   margin: 8px 0 0;
 }
 
+/* Inbox tiers */
+.inbox-activity {
+  border-top: 1px solid var(--border);
+}
+.inbox-activity > summary {
+  padding: 10px 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.inbox-more {
+  display: block;
+  padding: 8px 12px;
+}
+.tiers {
+  width: 100%;
+  border-collapse: collapse;
+}
+.tiers td {
+  padding: 4px 8px 4px 0;
+  border-top: 1px solid var(--border);
+  vertical-align: middle;
+}
+.tiers tr:first-child td {
+  border-top: none;
+}
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.seg button {
+  border: none;
+  border-radius: 0;
+  padding: 2px 9px;
+  font-size: 12px;
+  background: none;
+}
+.seg button + button {
+  border-left: 1px solid var(--border);
+}
+.seg button.on {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
 /* Title-bar crane and its speech bubble */
 .title-crane {
   position: relative;

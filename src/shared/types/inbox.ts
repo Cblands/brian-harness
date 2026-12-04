@@ -1,6 +1,7 @@
+import type { InboxTier } from '../inboxTiers';
 import type { NavTarget } from './nav';
 
-export type InboxAction = 'open';
+export type InboxAction = 'open' | 'review_comments';
 
 /** One row in the attention inbox, from one of its sources: notifications. */
 export interface InboxItem {
@@ -19,4 +20,10 @@ export interface InboxItem {
   resolveLabel: string;
   /** External URL (e.g. the PR on GitHub); opening it resolves the item. */
   externalUrl?: string;
+  /** Attention counts toward the badge; activity sits in a collapsed section. */
+  tier: InboxTier;
+  /** When the item was last updated in place (coalesced rows). */
+  updatedAt: number | null;
+  /** The PR the item is about (for the "Review comments" action). */
+  prId?: string;
 }
