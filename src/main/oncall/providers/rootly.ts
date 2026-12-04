@@ -316,7 +316,11 @@ export class RootlyClient implements OnCallProvider {
     };
   }
 
-  /** The ids of teams with these names (or slugs). */
+  /**
+   * The ids of teams with these names (or slugs). A failed lookup throws and is not cached: an
+   * empty answer would drop the team's alerts from the list, and the monitor takes an alert that
+   * is missing from the list for one that closed or left the team.
+   */
   private async teamIdsFor(names: string[], signal?: AbortSignal): Promise<Set<string>> {
     const out = new Set<string>();
     for (const name of names) {
@@ -324,7 +328,7 @@ export class RootlyClient implements OnCallProvider {
       if (!this.teamIdCache.has(key)) {
         const ids = new Set<string>();
         for (const f of ['filter[name]', 'filter[slug]']) {
-          const json = await this.call('GET', `/v1/teams?${new URLSearchParams({ [f]: name, 'page[size]': '25' })}`, undefined, signal).catch(() => ({}) as J);
+          const json = await this.call('GET', `/v1/teams?${new URLSearchParams({ [f]: name, 'page[size]': '25' })}`, undefined, signal);
           for (const t of arr(json.data)) {
             const at = (t.attributes ?? {}) as J;
             if ([s(at.name), s(at.slug)].some((x) => x?.toLowerCase() === key)) ids.add(String(t.id));
@@ -337,9 +341,13 @@ export class RootlyClient implements OnCallProvider {
     return out;
   }
 
+  /** The teams of an escalation policy. A deleted policy has none; any other failure is the caller's. */
   private async teamsOfPolicy(id: string, signal?: AbortSignal): Promise<string[]> {
     if (!this.policyTeams.has(id)) {
-      const json = await this.call('GET', `/v1/escalation_policies/${encodeURIComponent(id)}`, undefined, signal).catch(() => ({}) as J);
+      const json = await this.call('GET', `/v1/escalation_policies/${encodeURIComponent(id)}`, undefined, signal).catch((e: unknown) => {
+        if (e instanceof OnCallError && e.kind === 'not_found') return {} as J;
+        throw e;
+      });
       const at = (((json.data ?? {}) as J).attributes ?? {}) as J;
       this.policyTeams.set(id, Array.isArray(at.group_ids) ? (at.group_ids as unknown[]).map(String) : []);
     }

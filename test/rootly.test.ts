@@ -91,6 +91,22 @@ describe('Rootly client', () => {
     expect(fake.state.calls.filter((x: { path: string }) => x.path === '/v1/alerts').length).toBe(5); // 45 alerts, 10 a page
   });
 
+  it('a team or policy lookup that fails fails the query and is asked again; a deleted policy has no teams', async () => {
+    fake.state.rootlyPolicies = { 'ep-growth': ['Growth'] };
+    const byId = fake.addAlert({ message: 'Attached by id only', recipients: ['x@example.com'], teams: ['Growth'], teamIdsOnly: true });
+    const byPolicy = fake.addAlert({ message: 'Paged through the escalation policy', recipients: ['x@example.com'], policy: 'ep-growth' });
+    fake.addAlert({ message: 'Its policy was deleted', recipients: ['x@example.com'], policy: 'ep-deleted' });
+    let down: RegExp | null = /\/v1\/teams/;
+    const fetchImpl = ((url, init) => (down?.test(String(url)) ? Promise.resolve(new Response('{}', { status: 503 })) : fetch(url, init))) as typeof fetch;
+    const c = new RootlyClient({ token: 'rootly-token', baseUrl: fake.base, fetchImpl });
+    const query = 'status:open AND teams:"Growth"';
+    await expect(c.listOpenAlerts(query)).rejects.toBeInstanceOf(OnCallError);
+    down = /\/v1\/escalation_policies\/ep-growth/;
+    await expect(c.listOpenAlerts(query)).rejects.toBeInstanceOf(OnCallError);
+    down = null;
+    expect((await c.listOpenAlerts(query)).map((a) => a.id).sort()).toEqual([byId.id, byPolicy.id].sort());
+  });
+
   it('acknowledges, notes and resolves as me; reads notes and the activity log', async () => {
     const a = fake.addAlert({ message: 'Disk full', owner: ME, priority: 'P3' });
     const c = client();

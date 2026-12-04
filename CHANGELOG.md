@@ -12,6 +12,9 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
 - **Out of credits fails over on every provider**: an HTTP 402 from an OpenAI-family provider
   ended the turn with an error. It is now an account problem, as it already was for Anthropic: the
   turn moves to the next account and the Inbox names the one that needs attention.
+- **Rootly team alerts survive a failed lookup**: when the lookup of a team or an escalation
+  policy failed once, the empty answer was kept until the next restart and the team's alerts
+  dropped out of On-call. A failed lookup now fails that poll and is asked again on the next one.
 
 ## [0.10.0] - 2026-11-10
 ### Added
