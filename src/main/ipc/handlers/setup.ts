@@ -1,4 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises';
+import { CLEAR_WORD, RESET_WORD } from '@shared/reset';
 import type { ImportSummary } from '@shared/types';
 import type { setupRequests } from '@shared/ipc/setup';
 import { exportConfig, importConfig } from '../../setup/configTransfer';
@@ -51,12 +52,12 @@ export function setupHandlers(d: HandlerDeps, h: Helpers) {
     },
     // The typed word is checked by the schema (z.literal) and again here; only the main window gets here.
     'app:reset': (r) => {
-      if (r.confirm !== 'RESET') throw new Error('Type RESET to confirm');
+      if (r.confirm !== RESET_WORD) throw new Error(`Type ${RESET_WORD} to confirm`);
       d.requestReset();
       return { restarting: true as const };
     },
     'data:clear': (r) => {
-      if (r.confirm !== 'CLEAR') throw new Error('Type CLEAR to confirm');
+      if (r.confirm !== CLEAR_WORD) throw new Error(`Type ${CLEAR_WORD} to confirm`);
       return d.clearData(r.what);
     },
     'onboarding:get': () => d.onboarding.view(),

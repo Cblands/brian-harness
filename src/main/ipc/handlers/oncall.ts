@@ -4,7 +4,7 @@ import type { AreaHandlers, HandlerDeps } from './deps';
 export function oncallHandlers(d: HandlerDeps) {
   return {
     'oncall:getSettings': () => d.oncall.settings(),
-    'oncall:setSettings': (r) => d.oncall.setSettings(r ?? {}),
+    'oncall:setSettings': (r) => d.oncall.setSettings(r),
     'oncall:setSecret': (r) => d.oncall.setSecret(r.name, r.value),
     'oncall:testQuery': (r) => d.onCallMonitor.testQuery(r.query, r.team),
     'oncall:status': () => d.oncall.status(),

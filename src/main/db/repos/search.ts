@@ -43,8 +43,6 @@ export function createSearchRepo(db: DB) {
             createdAt: Number(r.created_at),
           });
         }
-      }
-      if (fts) {
         const notes = db
           .prepare(
             `SELECT f.note_id, n.title, n.kind, n.updated_at, snippet(brain_notes_fts, 1, char(2), char(3), '…', 12) AS snip,
