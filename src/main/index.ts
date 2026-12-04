@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { app } from 'electron';
 import { wireCore } from './app/core';
+import { wireIpc } from './app/ipc';
 import { wireShutdown } from './app/lifecycle';
 import { installTestHooks } from './app/testHooks';
 import { rendererPaths } from './app/tray';
@@ -27,7 +28,9 @@ app.whenReady().then(() => {
   const core = wireCore();
   const windows = mainWindowController({ paths, rendererUrl, isQuitting: () => quitting });
 
-  // ---- Window ----
+  // ---- IPC, window ----
+  wireIpc();
+
   windows.create();
 
   installTestHooks({ paths });
