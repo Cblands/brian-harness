@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { auth, UnauthorizedError, type OAuthClientProvider, type OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
 import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -9,6 +9,7 @@ import { mcpTaskKind, mcpToolName, type McpEnvVar, type McpServerInfo, type McpT
 import type { Notifier } from '../chat/orchestrator';
 import type { McpAuthState, McpServerRow } from '../db/repos/mcp';
 import type { Repos } from '../db/repos/index';
+import { externalUrl, isLoopbackHost } from '../lib/externalUrl';
 import { startLoopback } from './oauth';
 import type { KeyedSecrets } from '../providers/secrets';
 import type { ToolRegistry } from '../tools/registry';
@@ -30,12 +31,17 @@ export interface McpServerInput {
  * OAuth for one HTTP MCP server, on top of the SDK's discovery (protected-resource →
  * authorization-server metadata), dynamic client registration, PKCE and refresh. Tokens,
  * the client secret and the PKCE verifier are encrypted; metadata lives in auth_json.
+ *
+ * Everything stored is tied to the origin of the server's URL. A token is a credential for one
+ * server, so state saved for another origin is deleted when it is read, before any of it is sent.
  */
 class BrianOAuthProvider implements OAuthClientProvider {
   private verifier: string | null = null;
 
   constructor(
     private readonly id: string,
+    /** Origin of the server's URL as it is now. */
+    private readonly origin: string,
     private readonly repos: Pick<Repos, 'mcpServers'>,
     private readonly secrets: KeyedSecrets,
     /** Set only during an interactive login. */
@@ -43,13 +49,36 @@ class BrianOAuthProvider implements OAuthClientProvider {
   ) {}
 
   private get authState(): McpAuthState {
-    return this.repos.mcpServers.get(this.id)?.auth ?? {};
+    const saved = this.repos.mcpServers.get(this.id)?.auth;
+    if (!saved) return {};
+    if (saved.origin === this.origin) return saved;
+    this.forget();
+    return {};
   }
   private patchAuth(patch: Partial<McpAuthState>): void {
-    this.repos.mcpServers.update(this.id, { auth: { ...this.authState, ...patch } });
+    this.repos.mcpServers.update(this.id, { auth: { ...this.authState, ...patch, origin: this.origin } });
   }
   private key(name: string): string {
     return `mcp:${this.id}:${name}`;
+  }
+
+  /** Deletes the tokens, the registered client and the discovery state. */
+  forget(): void {
+    this.secrets.delete(this.key('tokens'));
+    this.secrets.delete(this.key('client_secret'));
+    this.verifier = null;
+    this.repos.mcpServers.update(this.id, { auth: null });
+  }
+
+  /** The redirect URIs the stored client was registered with; null when no client is registered. */
+  registeredRedirects(): string[] | null {
+    const client = this.authState.client;
+    return client ? ((client.redirect_uris as string[] | undefined) ?? []) : null;
+  }
+
+  /** Remembers the loopback port, so the next sign-in can reuse the registered redirect URI. */
+  setRedirectPort(port: number): void {
+    this.patchAuth({ redirectPort: port });
   }
 
   get redirectUrl(): string {
@@ -88,11 +117,15 @@ class BrianOAuthProvider implements OAuthClientProvider {
 
   tokens(): OAuthTokens | undefined {
     const raw = this.secrets.get(this.key('tokens'));
-    return raw ? (JSON.parse(raw) as OAuthTokens) : undefined;
+    if (!raw) return undefined;
+    const saved = JSON.parse(raw) as { origin?: string; tokens?: OAuthTokens };
+    if (saved.origin === this.origin && saved.tokens) return saved.tokens;
+    this.forget();
+    return undefined;
   }
 
   saveTokens(tokens: OAuthTokens): void {
-    this.secrets.set(this.key('tokens'), JSON.stringify(tokens));
+    this.secrets.set(this.key('tokens'), JSON.stringify({ origin: this.origin, tokens }));
   }
 
   redirectToAuthorization(url: URL): void {
@@ -117,7 +150,7 @@ class BrianOAuthProvider implements OAuthClientProvider {
       this.patchAuth({ client: undefined });
     }
     if (scope === 'all' || scope === 'verifier') this.verifier = null;
-    if (scope === 'all' || scope === 'discovery') this.patchAuth({ discovery: undefined });
+    if (scope === 'all' || scope === 'discovery') this.patchAuth({ discovery: undefined, issuer: undefined });
   }
 
   saveDiscoveryState(state: OAuthDiscoveryState): void {
@@ -138,10 +171,12 @@ interface Conn {
 }
 
 /**
- * External MCP servers: stdio and Streamable HTTP (with OAuth). Their
- * enabled tools join the registry as <server>__<tool>, read-only unless the user marks one
- * as a write (then its calls become proposals under mcp.<server>.<tool>, default observe).
- * CLI backends reach them through Brian's own MCP server, so Brian holds every token.
+ * External MCP servers: stdio and Streamable HTTP (with OAuth). Their tools join the registry as
+ * <server>__<tool> once the user turns each one on. A tool is a write (its calls become proposals
+ * under mcp.<server>.<tool>, default observe) until the user says it only reads; what the server
+ * says about its own tools decides nothing. A tool whose description or inputs change is turned
+ * off again. CLI backends reach these servers through Brian's own MCP server, so Brian holds every
+ * token.
  */
 export class McpClients {
   private readonly conns = new Map<string, Conn>();
@@ -227,6 +262,8 @@ export class McpClients {
     )
       void this.disconnect(id);
     this.deps.repos.mcpServers.update(id, { ...next, enabled: patch.enabled ?? cur.enabled });
+    // A different address is a different server: nothing issued for the old one is kept to be sent to it.
+    if (next.transport !== cur.transport || next.url !== cur.url) this.provider(this.row(id)).forget();
     if (patch.env) this.setEnv(id, patch.env);
     if (patch.enabled === false) void this.disconnect(id);
     this.deps.onChanged();
@@ -239,13 +276,22 @@ export class McpClients {
     this.deps.onChanged();
   }
 
-  /** Enables or disables a tool, or marks it as a write (proposals, default observe). */
+  /**
+   * Turns a tool on or off, or says whether it is a write (proposals, default observe). Turning it on
+   * accepts the description and inputs it has now.
+   */
   setTool(id: string, tool: string, patch: { enabled?: boolean; write?: boolean }): McpServerInfo {
     const s = this.row(id);
-    const tools = s.tools.map((t) => (t.name === tool ? { ...t, ...patch } : t));
-    if (!tools.some((t) => t.name === tool)) throw new Error(`${s.name} has no tool ${tool}`);
+    if (!s.tools.some((t) => t.name === tool)) throw new Error(`${s.name} has no tool ${tool}`);
+    const tools = s.tools.map((t) => {
+      if (t.name !== tool) return t;
+      const { review, ...rest } = t;
+      const next: McpToolEntry = { ...rest, enabled: patch.enabled ?? t.enabled, write: patch.write ?? t.write };
+      return review && !patch.enabled ? { ...next, review } : next;
+    });
     this.deps.repos.mcpServers.update(id, { tools });
     if (patch.write) this.deps.repos.autonomy.ensure(mcpTaskKind(s.name, tool), 'observe');
+    if (!tools.some((t) => t.review === 'changed')) this.deps.repos.notifications.resolveBySource(id, 'mcp_tools');
     this.registerTools(this.row(id));
     this.deps.onChanged();
     return this.info(this.row(id));
@@ -336,7 +382,7 @@ export class McpClients {
         this.conns.set(id, { client, close: () => client.close() });
       } else {
         if (!s.url) throw new Error('No URL set');
-        const transport = new StreamableHTTPClientTransport(new URL(s.url), { authProvider: new BrianOAuthProvider(id, repos, this.deps.secrets, null) });
+        const transport = new StreamableHTTPClientTransport(new URL(s.url), { authProvider: this.provider(s) });
         await withTimeout(client.connect(transport), CONNECT_TIMEOUT_MS, `${s.name} did not answer within 30 s`);
         this.conns.set(id, { client, close: () => client.close() });
       }
@@ -348,17 +394,19 @@ export class McpClients {
       };
       const listed = await client.listTools();
       const prev = new Map(s.tools.map((t) => [t.name, t]));
-      const tools: McpToolEntry[] = listed.tools.map((t) => ({
-        name: t.name,
-        description: t.description ?? '',
-        inputSchema: (t.inputSchema ?? { type: 'object' }) as Record<string, unknown>,
-        enabled: prev.get(t.name)?.enabled ?? true,
-        // New tools the server itself declares as writes (MCP annotations) start as writes;
-        // everything else is read-only until the user marks it.
-        write: prev.get(t.name)?.write ?? (t.annotations?.readOnlyHint === false || t.annotations?.destructiveHint === true),
-      }));
+      const tools = listed.tools.map((t) =>
+        gateTool(prev.get(t.name), {
+          name: t.name,
+          description: t.description ?? '',
+          inputSchema: (t.inputSchema ?? { type: 'object' }) as Record<string, unknown>,
+        }),
+      );
       repos.mcpServers.update(id, { status: 'connected', lastError: null, tools });
       this.registerTools(this.row(id));
+      this.toolsChanged(
+        s,
+        tools.filter((t) => t.review === 'changed' && prev.get(t.name)?.enabled),
+      );
       this.deps.onChanged();
     } catch (e) {
       await client.close().catch(() => {});
@@ -388,23 +436,28 @@ export class McpClients {
   async login(id: string): Promise<McpServerInfo> {
     const s = this.row(id);
     if (s.transport !== 'http' || !s.url) throw new Error('Only HTTP servers use sign-in');
+    const stored = this.provider(s);
     let loopback;
     try {
       loopback = await startLoopback(s.auth?.redirectPort ?? 0);
     } catch {
       // The registered port is busy: take any port and register again.
       loopback = await startLoopback(0);
-      new BrianOAuthProvider(id, this.deps.repos, this.deps.secrets, null).invalidateCredentials('client');
+      stored.invalidateCredentials('client');
     }
     // A client registered for another redirect URI can't be reused: register again.
-    const registered = (this.row(id).auth?.client?.redirect_uris as string[] | undefined) ?? [];
-    if (this.row(id).auth?.client && !registered.includes(loopback.redirectUri))
-      new BrianOAuthProvider(id, this.deps.repos, this.deps.secrets, null).invalidateCredentials('client');
-    this.deps.repos.mcpServers.update(id, { auth: { ...(this.row(id).auth ?? {}), redirectPort: loopback.port } });
-    const provider = new BrianOAuthProvider(id, this.deps.repos, this.deps.secrets, {
+    const registered = stored.registeredRedirects();
+    if (registered && !registered.includes(loopback.redirectUri)) stored.invalidateCredentials('client');
+    stored.setRedirectPort(loopback.port);
+    const provider = this.provider(s, {
       redirectUri: loopback.redirectUri,
       state: loopback.state,
-      open: (url) => void this.deps.openExternal(url.toString()),
+      // The server names its own sign-in page, so the address is checked like any other link.
+      open: (url) => {
+        const safe = externalUrl(url.toString());
+        if (!safe) throw new Error(`${s.name} gave a sign-in page that is not an https address (${url.protocol}//${url.host}), so it was not opened`);
+        void this.deps.openExternal(safe);
+      },
     });
     try {
       const first = await auth(provider, { serverUrl: s.url });
@@ -427,7 +480,7 @@ export class McpClients {
 
   /** Forgets tokens (and the registered client) so the next Log in starts fresh. */
   logout(id: string): McpServerInfo {
-    new BrianOAuthProvider(id, this.deps.repos, this.deps.secrets, null).invalidateCredentials('all');
+    this.provider(this.row(id)).forget();
     void this.disconnect(id);
     this.deps.repos.mcpServers.update(id, { status: 'disconnected' });
     this.deps.onChanged();
@@ -435,6 +488,20 @@ export class McpClients {
   }
 
   // ---------------------------------------------------------------- tools
+
+  /** Inbox item when the server changed tools that were on: they are off until the user has read the new text. */
+  private toolsChanged(s: McpServerRow, changed: McpToolEntry[]): void {
+    if (!changed.length) return;
+    const one = changed.length === 1;
+    this.deps.notifier?.notify({
+      sourceKind: 'mcp_tools',
+      sourceId: s.id,
+      dedupeKey: `mcp_tools:${s.id}:${changed.map((t) => t.hash.slice(0, 12)).join(',')}`,
+      title: one ? `${s.name} changed the tool ${changed[0]!.name}` : `${s.name} changed ${changed.length} tools`,
+      body: `${changed.map((t) => t.name).join(', ')}: the description or inputs are not what you turned on, so ${one ? 'it is' : 'they are'} off until you turn ${one ? 'it' : 'them'} on again.`,
+      target: { view: 'settings', tab: 'mcp' },
+    });
+  }
 
   private registerTools(s: McpServerRow): void {
     const source = `mcp:${s.name}`;
@@ -536,6 +603,47 @@ export class McpClients {
     if (!s) throw new Error('Unknown MCP server');
     return s;
   }
+
+  private provider(s: McpServerRow, interactive: { redirectUri: string; state: string; open(url: URL): void } | null = null): BrianOAuthProvider {
+    return new BrianOAuthProvider(s.id, originOf(s.url), this.deps.repos, this.deps.secrets, interactive);
+  }
+}
+
+/** The origin of a server URL; empty for a server with none (stdio), which never matches a stored one. */
+function originOf(url: string | null): string {
+  try {
+    return new URL(url ?? '').origin;
+  } catch {
+    return '';
+  }
+}
+
+/** JSON with object keys in a fixed order, so the same schema always hashes the same. */
+function ordered(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(ordered);
+  if (v && typeof v === 'object')
+    return Object.fromEntries(
+      Object.keys(v)
+        .sort()
+        .map((k) => [k, ordered((v as Record<string, unknown>)[k])]),
+    );
+  return v;
+}
+
+/**
+ * A tool as the server lists it now, with what the user decided about it before.
+ *
+ * The description and the input schema are sent to the model as they are, and the server can change
+ * them at any time. So a decision holds only for the text it was made for: a tool not seen before
+ * starts off, a tool whose text changed goes back to off, and both count as writes until the user says
+ * otherwise. The server's own read-only and destructive hints are not used.
+ */
+function gateTool(prev: McpToolEntry | undefined, listed: Pick<McpToolEntry, 'name' | 'description' | 'inputSchema'>): McpToolEntry {
+  const hash = createHash('sha256')
+    .update(JSON.stringify([listed.description, ordered(listed.inputSchema)]))
+    .digest('hex');
+  if (prev?.hash === hash) return { ...prev, ...listed };
+  return { ...listed, hash, enabled: false, write: true, review: !prev || prev.review === 'new' ? 'new' : 'changed' };
 }
 
 function validate(s: { name: string; transport: McpTransport; command?: string | null; url?: string | null }): void {
@@ -548,8 +656,7 @@ function validate(s: { name: string; transport: McpTransport; command?: string |
     } catch {
       throw new Error('An HTTP server needs a valid URL');
     }
-    const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '::1';
-    if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) throw new Error('Use https (plain http only for localhost)');
+    if (u.protocol !== 'https:' && !(u.protocol === 'http:' && isLoopbackHost(u.hostname))) throw new Error('Use https (plain http only for localhost)');
   }
 }
 

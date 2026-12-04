@@ -100,6 +100,7 @@ export async function liveChat({ app, invoke, shot, nav, trayTitle, livePids }) 
   {
     const ext = await invoke('mcp:create', { name: 'fake', transport: 'stdio', command: process.execPath, args: [resolve('e2e/fakes/fake-mcp-stdio.mjs')] });
     for (let i = 0; i < 40 && (await invoke('mcp:list')).find((x) => x.id === ext.id)?.status !== 'connected'; i++) await sleep(250);
+    await invoke('mcp:setTool', { id: ext.id, tool: 'add', enabled: true, write: false });
     for (const [label, acct, modelId, providerId] of [
       ['claude', maxA, 'claude-haiku-4-5', 'anthropic'],
       ['codex', chatgpt, null, null],

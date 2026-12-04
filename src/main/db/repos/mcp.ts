@@ -11,6 +11,8 @@ export interface McpAuthState {
   /** The loopback port the client was registered with (reused so the redirect URI matches). */
   redirectPort?: number;
   issuer?: string | null;
+  /** Origin of the server URL this state and the stored tokens were issued for. */
+  origin?: string;
 }
 
 export interface McpServerRow {

@@ -1,5 +1,6 @@
 import { join } from 'node:path';
-import { BrowserWindow, Menu, nativeImage, screen, shell, Tray, type NativeImage } from 'electron';
+import { BrowserWindow, Menu, nativeImage, screen, Tray, type NativeImage } from 'electron';
+import { openExternalSafe } from './openExternal';
 
 const POPOVER = { width: 380, height: 520 };
 const APP_NAME = 'Brian';
@@ -116,7 +117,7 @@ export class HarnessTray {
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     // Links (e.g. "GitHub ↗" on PR items) open in the browser, never in an app window.
     win.webContents.setWindowOpenHandler(({ url }) => {
-      if (/^https?:/.test(url)) void shell.openExternal(url);
+      openExternalSafe(url);
       return { action: 'deny' };
     });
     win.webContents.on('will-navigate', (e) => e.preventDefault());

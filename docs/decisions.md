@@ -367,10 +367,21 @@ was planned but not built is in [roadmap.md](roadmap.md).
 - **Codex MCP calls are pre-approved.** Codex otherwise refuses every MCP call under `codex exec`,
   its non-interactive mode. This is safe because the server offers only the turn's tools and
   writes become proposals behind it.
-- **External tools are read-only unless marked as writes, and tools that declare themselves
-  destructive start as writes.** Servers such as a Jira one expose writes, so a tool whose MCP
-  annotations say it is destructive or not read-only starts as a write at Observe. Unannotated
-  tools start read-only, and the page tells the user to review servers that can change things.
+- **External tools start off and as writes, and what the server says about them decides
+  nothing.** A tool's description and input schema go to the model as they are, and its
+  read-only and destructive annotations are the server's own claim. So a new tool does nothing
+  until the user turns it on, and its calls are proposals at Observe until the user says it only
+  reads. Brian stores a hash of the description and schema with that choice. A tool that comes
+  back with a different hash is switched off, counts as a write again and raises an inbox item,
+  because a server could otherwise be approved with harmless text and change it afterwards.
+  (2026-12-04)
+- **A sign-in belongs to one origin.** OAuth tokens, the registered client and the discovery
+  results are stored with the origin of the server URL they were made for. A change of URL or
+  transport deletes them, and they are compared with the current origin every time they are
+  read, so a token cannot be sent to a server it was not issued for. (2026-12-04)
+- **One function opens the browser.** It allows `https`, and `http` only on this Mac. Links come
+  from model output and from servers (an MCP server names its own sign-in page), and macOS opens
+  any scheme with whichever app registered it. (2026-12-04)
 - **OAuth client registration happens only when the user clicks Log in,** with the real loopback
   redirect address, and the port is reused on later logins so the registered client keeps matching.
   A background connection to a server that wants authentication only reports "needs login".

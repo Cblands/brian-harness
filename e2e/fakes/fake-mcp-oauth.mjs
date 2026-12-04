@@ -3,6 +3,8 @@
 // protected-resource metadata, RFC 8414 authorization-server metadata, dynamic client
 // registration, PKCE (S256), refresh tokens, and a /revoke-all hook to simulate the server
 // revoking every token. /authorize approves at once (no login page) and redirects back.
+// `authorizationEndpoint` makes the server name another sign-in page than its own, and
+// `stats.bearers` counts the requests to /mcp that carried a token, accepted or not.
 //   node e2e/fakes/fake-mcp-oauth.mjs [port]   → prints the MCP URL
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -10,12 +12,12 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 
-export async function startFakeOAuthMcp(port = 0) {
+export async function startFakeOAuthMcp(port = 0, { authorizationEndpoint } = {}) {
   const clients = new Map();
   const codes = new Map();
   const access = new Set();
   const refresh = new Set();
-  const stats = { registrations: 0, tokenGrants: 0, refreshes: 0, authorizes: 0 };
+  const stats = { registrations: 0, tokenGrants: 0, refreshes: 0, authorizes: 0, bearers: 0 };
   let base = '';
   const tok = () => randomBytes(16).toString('hex');
   const json = (res, status, body, headers = {}) => {
@@ -54,7 +56,7 @@ export async function startFakeOAuthMcp(port = 0) {
     if (url.pathname === '/.well-known/oauth-authorization-server')
       return json(res, 200, {
         issuer: base,
-        authorization_endpoint: `${base}/authorize`,
+        authorization_endpoint: authorizationEndpoint ?? `${base}/authorize`,
         token_endpoint: `${base}/token`,
         registration_endpoint: `${base}/register`,
         response_types_supported: ['code'],
@@ -117,6 +119,7 @@ export async function startFakeOAuthMcp(port = 0) {
     }
     if (url.pathname === '/mcp') {
       const bearer = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];
+      if (bearer) stats.bearers++;
       if (!bearer || !access.has(bearer)) {
         return json(
           res,

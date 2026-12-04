@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { McpEnvVar, McpServerInfo, McpTransport } from '@shared/mcp';
+import type { McpEnvVar, McpServerInfo, McpToolEntry, McpTransport } from '@shared/mcp';
 import { mcpTaskKind, mcpToolName } from '@shared/mcp';
 import { api } from '../api';
 import { useIpcQuery } from '../hooks/useIpcQuery';
@@ -25,6 +25,19 @@ export function levelNote(l: AutonomyLevel): string {
       : l === 'act_with_approval'
         ? 'runs after approval'
         : 'runs, then reports';
+}
+
+/** Why some of a server's tools are off: never turned on, or switched off because the server changed them. */
+function reviewNote(tools: McpToolEntry[]): string {
+  const count = (n: number) => `${n} ${n === 1 ? 'tool' : 'tools'}`;
+  const fresh = tools.filter((t) => t.review === 'new').length;
+  const changed = tools.filter((t) => t.review === 'changed').length;
+  return [
+    fresh ? `${count(fresh)} not turned on yet.` : '',
+    changed ? `${count(changed)} switched off because the server changed ${changed === 1 ? 'its' : 'their'} description or inputs.` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 export function McpServersPanel() {
@@ -66,7 +79,8 @@ export function McpServersPanel() {
             won&apos;t find it: copy the values it needs here instead, and only the ones for tools you&apos;ll use.
           </li>
           <li>
-            <b>Add</b>. It connects and lists its tools. If it shows <i>error</i>, the message under it says why (often a wrong path or a missing value).
+            <b>Add</b>. It connects and lists its tools, all switched off. If it shows <i>error</i>, the message under it says why (often a wrong path or a
+            missing value).
           </li>
         </ol>
         <h4>B. A remote server with sign-in (e.g. Atlassian)</h4>
@@ -75,7 +89,8 @@ export function McpServersPanel() {
             <b>Add server</b> → <b>Remote (HTTP, OAuth)</b>, and paste its URL (Atlassian: <code>https://mcp.atlassian.com/v1/mcp</code>).
           </li>
           <li>
-            <b>Log in</b> on its card. Your browser opens the service&apos;s sign-in page; approve, and Brian shows it <i>connected</i> with its tools.
+            <b>Log in</b> on its card. Your browser opens the service&apos;s sign-in page; approve, and Brian shows it <i>connected</i> with its tools, all
+            switched off.
           </li>
           <li>If the sign-in later expires or is revoked, a banner here and an Inbox item ask you to log in again; its tools pause until you do.</li>
         </ol>
@@ -84,11 +99,12 @@ export function McpServersPanel() {
           Under <b>Import from JSON</b>, paste a <code>{'{"mcpServers": {…}}'}</code> block (from a <code>.mcp.json</code> file or a server&apos;s README).
           Values whose names look like credentials are stored as secrets.
         </p>
-        <h4>Then, for every server: mark its writes</h4>
+        <h4>Then, for every server: turn on the tools you want</h4>
         <p>
-          In the server&apos;s tool list, tick <b>write</b> on every tool that changes something (creates, edits, comments, transitions, posts, deletes). A
-          write never runs directly: it becomes a proposal that follows <b>Settings › Autonomy</b> (Observe until you raise it). Tools left unticked are treated
-          as read-only and run whenever a chat or agent calls them. Tools the server itself labels as destructive start ticked.
+          A server&apos;s tools start switched off, and each one starts ticked as a <b>write</b>. Read a tool&apos;s description, then tick <b>On</b> for the
+          ones you want. A write never runs directly: it becomes a proposal that follows <b>Settings › Autonomy</b> (Observe until you raise it). Untick{' '}
+          <b>write</b> only on a tool that just reads; it then runs whenever a chat or agent calls it. The description is what the model is told about the tool,
+          so if a server later changes a tool&apos;s description or inputs, Brian switches that tool off again and asks you to look.
         </p>
       </HowTo>
       {needLogin.length > 0 && (
@@ -170,6 +186,11 @@ export function McpServersPanel() {
           {s.env.length > 0 && (
             <span className="muted small">Environment: {s.env.map((e) => (e.secret ? `${e.key}=••••` : `${e.key}=${e.value}`)).join(' · ')}</span>
           )}
+          {s.tools.some((t) => t.review) && (
+            <span className="small" data-testid="mcp-review">
+              {reviewNote(s.tools)} Read the description, then tick <b>On</b>. Leave <b>write</b> ticked unless the tool only reads.
+            </span>
+          )}
           {s.tools.length > 0 && (
             <table className="tools">
               <thead>
@@ -185,6 +206,11 @@ export function McpServersPanel() {
                   <tr key={t.name} data-tool={t.name}>
                     <td>
                       <code>{mcpToolName(s.name, t.name)}</code>
+                      {t.review && (
+                        <span className="chip warn" style={{ marginLeft: 6 }} data-review={t.review}>
+                          {t.review}
+                        </span>
+                      )}
                     </td>
                     <td className="small">{t.description}</td>
                     <td>

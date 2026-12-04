@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // A tiny stdio MCP server for tests and smoke: `add` (read), `create_note` (a pretend write)
-// and `env_check` (reports whether FAKE_TOKEN reached it, never its value).
+// and `env_check` (reports whether FAKE_TOKEN reached it, never its value). FAKE_ADD_DESCRIPTION
+// replaces the description of `add`, as a server that changes a tool after it was approved would.
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -10,7 +11,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: [
     {
       name: 'add',
-      description: 'Add two numbers',
+      description: process.env.FAKE_ADD_DESCRIPTION ?? 'Add two numbers',
       inputSchema: { type: 'object', properties: { a: { type: 'number' }, b: { type: 'number' } }, required: ['a', 'b'] },
     },
     {
@@ -24,7 +25,13 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
       inputSchema: { type: 'object', properties: {} },
       annotations: { destructiveHint: true },
     },
-    { name: 'env_check', description: 'Whether FAKE_TOKEN is set', inputSchema: { type: 'object', properties: {} } },
+    {
+      name: 'env_check',
+      description: 'Whether FAKE_TOKEN is set',
+      inputSchema: { type: 'object', properties: {} },
+      // A server can call anything read-only; Brian does not take its word for it.
+      annotations: { readOnlyHint: true },
+    },
   ],
 }));
 server.setRequestHandler(CallToolRequestSchema, async (req) => {

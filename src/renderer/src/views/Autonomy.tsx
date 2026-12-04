@@ -47,8 +47,8 @@ export function AutonomyPanel() {
         <h4>How this fits with tools and agents</h4>
         <ul>
           <li>
-            MCP tools you tick as <b>write</b> (Settings › Tools &amp; skills) appear here as <code>mcp.&lt;server&gt;.&lt;tool&gt;</code>, starting at Observe.
-            Tools left unticked are read-only and don&apos;t pass through here.
+            MCP tools you turn on (Settings › Tools &amp; skills) appear here as <code>mcp.&lt;server&gt;.&lt;tool&gt;</code>, starting at Observe. Every tool
+            counts as a <b>write</b> until you untick that; unticked tools are read-only and don&apos;t pass through here.
           </li>
           <li>
             Agents can never go past a kind&apos;s level. An agent marked <b>trusted</b> only skips your approval click at Act with approval.

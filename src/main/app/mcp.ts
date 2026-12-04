@@ -1,5 +1,4 @@
 import { join } from 'node:path';
-import { shell } from 'electron';
 import { ulid } from 'ulid';
 import type { ReviewAgentDeps } from '../github/reviewAgent';
 import type { Inbox } from '../inbox/inbox';
@@ -10,6 +9,7 @@ import { resolveShellPath } from '../platform/shellEnv';
 import type { StageCheckout } from '../pipeline/tools';
 import type { ToolRegistry } from '../tools/registry';
 import type { Core } from './context';
+import { openExternalSafe } from './openExternal';
 
 /** Brian's own MCP server for the CLI backends: the bridge that hands them Brian's tools. */
 export function wireMcpBridge(d: {
@@ -69,7 +69,7 @@ export function wireMcpClients(d: { core: Core; tools: ToolRegistry; notifier: N
     secrets: keyedSecrets,
     // Smoke tests stand in for the browser: follow the authorization redirect directly.
     openExternal: (url) =>
-      process.env.BRIAN_TEST === '1' && process.env.BRIAN_OAUTH_AUTOAPPROVE === '1' ? void fetch(url).catch(() => {}) : shell.openExternal(url),
+      process.env.BRIAN_TEST === '1' && process.env.BRIAN_OAUTH_AUTOAPPROVE === '1' ? void fetch(url).catch(() => {}) : void openExternalSafe(url),
     notifier,
     shellPath: resolveShellPath,
     onChanged: () => {

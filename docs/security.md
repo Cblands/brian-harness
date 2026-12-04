@@ -64,6 +64,9 @@ Rules the code applies:
   different app identity or by another macOS user, is treated as missing. The account shows as
   needing credentials.
 - A configuration export contains no credentials.
+- An MCP server's OAuth tokens, client registration and discovery results are stored with the
+  origin of the server's URL. Changing the URL or the kind of server deletes them, and a token
+  stored for another origin is deleted when it is read instead of being sent.
 - **Forget all credentials** in **Settings › General › Danger zone** deletes every secret Brian
   stores. It does not touch the logins held by `claude`, `codex`, `gh` or `~/.aws`.
 
@@ -85,6 +88,10 @@ What the code enforces:
 
 - Every task kind starts at Observe, including kinds added later and every MCP write tool. An
   unknown task kind is treated as Observe.
+- A tool from an MCP server you added is off until you turn it on, and counts as a write until
+  you say it only reads. The server's own labels for its tools are not used. If the server later
+  changes the tool's description or inputs, the tool is switched off and counts as a write again
+  until you have looked at it.
 - Writes go through the proposal service, which checks the level and records the proposal before
   the action runs.
 - A tool call from a model never runs a write directly. It creates a proposal, on every kind of
@@ -189,6 +196,7 @@ Brian reads text that other people and systems wrote. This is how each kind is h
 | Brain notes added by automatic context | Introduced as reference material, possibly out of date, not instructions |
 | Pull request titles, descriptions, commits, diffs and review comments | Placed in the prompt as the material to review. They carry no such marking. The runs that read them have the tool limits in the table above. |
 | Web pages from `web_fetch` | Returned to the model as a tool result of at most 50,000 characters. They carry no such marking. |
+| MCP tool descriptions and input schemas | Given to the model with the tool, only for tools you turned on, and only in the wording you turned them on with. A changed description switches the tool off. |
 | MCP tool output | Returned to the model as a tool result. It carries no such marking. |
 
 Whatever a model decides after reading any of this, a write it attempts still goes through the
@@ -208,6 +216,12 @@ Two tools have their own input rules:
   operation or flag, abbreviated flags, positional arguments, shell syntax and `file://`
   arguments, and accepts only the profiles and regions of environments you configured. The full
   rules are in [On-call](guide/on-call.md#log-tools).
+
+**Links.** Brian asks macOS to open a web address in one place in the code, and only for `https`
+addresses and `http` addresses on this Mac. That covers links you click in a chat or the tray
+and the sign-in page an MCP server names. Other schemes (`file:`, `smb:`, addresses that start
+another app) and addresses with a user name in front of the host are not opened. A plain `http`
+link to another machine does not open either; copy it into the browser if you want it.
 
 ## What leaves your Mac
 

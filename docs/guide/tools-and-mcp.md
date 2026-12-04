@@ -95,17 +95,25 @@ keeps every credential.
    tokens and passwords. Secret values are encrypted with the macOS Keychain and never shown
    again. Brian does not start servers in their own folder, so a server that normally reads a
    `.env` file will not find it: copy the values it needs here.
-4. Click **Add**. The server connects and lists its tools. If it shows *error*, the message
-   under it says why.
+4. Click **Add**. The server connects and lists its tools, all switched off. If it shows
+   *error*, the message under it says why.
 
 ### A remote server with sign-in
 
 1. Choose **Remote (HTTP, OAuth)** and paste the server's URL.
 2. Click **Log in** on its card. Your browser opens the service's sign-in page. After you
-   approve, Brian shows the server as connected.
+   approve, Brian shows the server as connected, with its tools switched off.
 
 Sign-in uses OAuth with PKCE, dynamic client registration and refresh tokens, and the redirect is
 caught on `127.0.0.1`. Tokens and client secrets are encrypted with the Keychain.
+
+The server names its own sign-in page. Brian opens it only when the address is `https`, or `http`
+on this Mac; for any other address the sign-in stops with an error and no browser opens.
+
+A sign-in belongs to the address it was made for. If you change a server's URL, or switch it
+between a local command and a remote server, Brian deletes its tokens and its registration, and
+you log in again. A token is also stored with the address it came from and is checked against the
+server's address each time it is read, so it is never sent anywhere else.
 
 Brian never opens a browser in the background. A server that needs sign-in, or whose token
 expired or was revoked, shows **needs login**, with a banner on the page and one inbox item. Its
@@ -116,14 +124,26 @@ tools are unavailable until you log in; a call to one returns a clear error.
 **Import from JSON** accepts a `{"mcpServers": {…}}` block, as found in a `.mcp.json` file or a
 server's README. Environment values whose names look like credentials are stored as secrets.
 
-### Marking writes
+### Turning tools on
 
-Each server's tools join the registry as `<server>__<tool>` and can be switched off one by one.
-In the server's tool list, tick **write** on every tool that changes something: creates, edits,
-comments, transitions, posts or deletes.
+A server's tools start switched off, and each one starts ticked as a **write**. Nothing a server
+offers reaches a model until you turn it on. In the server's tool list:
 
-- A tool the server itself describes as destructive, or as not read-only, starts ticked.
-- A tool with no such description starts as read-only. Review the list of any server that can
-  change things, because an unticked tool runs whenever a chat or agent calls it.
+1. Read the tool's description. It is the server's own text, and it is what the model is told
+   about the tool.
+2. Tick **On** for the tools you want. They join the registry as `<server>__<tool>`.
+3. Leave **write** ticked on every tool that changes something: creates, edits, comments,
+   transitions, posts or deletes. Untick it only on a tool that just reads.
+
 - A write's calls become proposals under the task kind `mcp.<server>.<tool>`, which starts at
-  Observe.
+  Observe. At Observe the call does not run, so raise the level in **Settings › Autonomy** for
+  the writes you want to use.
+- A tool with **write** unticked runs whenever a chat or agent calls it.
+- A server can label its tools as read-only or destructive. Brian does not use those labels,
+  because the server writes them.
+
+**When a server changes a tool.** Brian remembers the description and inputs each tool had when
+you turned it on. If a later connection lists the tool with a different description or different
+inputs, Brian switches it off, ticks **write** again, marks it *changed* and adds an inbox item.
+Read the new text and turn the tool on again if you still want it. A tool the server adds later
+arrives switched off and marked *new*.

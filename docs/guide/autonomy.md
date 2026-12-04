@@ -50,7 +50,7 @@ drafted, which agents are trusted, and which read-only tools exist.
 | `opsgenie.note` | Add a note to an alert |
 | `opsgenie.auto_ack` | Acknowledge your alerts automatically while you are on call |
 | `opsgenie.close` | Close an alert. Investigations propose this only for noise, and only when the runbook allows it. |
-| `mcp.<server>.<tool>` | One kind per external MCP tool that is marked as a write. Created when the tool is marked. |
+| `mcp.<server>.<tool>` | One kind per external MCP tool that is turned on and counts as a write, which every tool does until you untick **write**. Created when the tool is turned on. |
 
 The `opsgenie.*` kinds apply to whichever alert source you connected (Rootly, Jira Service
 Management or OpsGenie). Five more kinds are listed as placeholders for integrations that are not

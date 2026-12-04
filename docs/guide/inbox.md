@@ -13,8 +13,9 @@ keeps noise out of it.
   [Agents](agents.md).
 - **Pipeline runs** that are waiting for you or paused. See [Pipelines](pipelines.md).
 - **Brian's own notices**: a budget at 80% or exceeded, a chat turn no account could serve, an
-  account that needs a login or key, new models found, an MCP server that needs a sign-in, the
-  daily briefs, and profile suggestions from the nightly brain consolidation.
+  account that needs a login or key, new models found, an MCP server that needs a sign-in or
+  changed a tool you had turned on, the daily briefs, and profile suggestions from the nightly
+  brain consolidation.
 
 Alerts are not inbox items. They live on the [On-call](on-call.md) page, which has its own badge.
 

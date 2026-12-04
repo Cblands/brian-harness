@@ -84,6 +84,15 @@ export async function mcpServers({ page, invoke, shot, nav, tab, acct, fakeOAuth
     if (list.find((x) => x.id === stdio.id)?.status === 'connected') break;
     await sleep(250);
   }
+  const offered = async (name) => (await invoke('tools:list')).some((t) => t.name === name);
+  const startOff = list.find((x) => x.id === stdio.id)?.tools ?? [];
+  const hiddenAtFirst = !(await offered('fake__add'));
+  for (const tool of ['add', 'env_check']) await invoke('mcp:setTool', { id: stdio.id, tool, enabled: true, write: false });
+  check(
+    "a new MCP server's tools start off and as writes, whatever the server says about them; one joins the registry when it is turned on",
+    startOff.length === 4 && startOff.every((t) => !t.enabled && t.write && t.review === 'new') && hiddenAtFirst && (await offered('fake__add')),
+    JSON.stringify(startOff.map((t) => [t.name, t.enabled, t.write, t.review])),
+  );
   const addTurn = await ask('Call the fake__add tool with {"a": 20, "b": 22}', ['fake__add']);
   const envTurn = await ask('Call the fake__env_check tool with {}', ['fake__env_check']);
   check(
@@ -113,14 +122,27 @@ export async function mcpServers({ page, invoke, shot, nav, tab, acct, fakeOAuth
     await sleep(250);
   }
   await sleep(300);
+  // The checkboxes show what is stored, so each click is followed by a wait for the stored value.
+  const card = page.locator('[data-server="remote"]');
+  const echoTool = async () => (await invoke('mcp:list')).find((x) => x.id === remote.id)?.tools.find((t) => t.name === 'echo');
+  const toReview = await card
+    .getByTestId('mcp-review')
+    .textContent({ timeout: 5000 })
+    .catch(() => null);
+  await card.getByLabel('Enable echo').click();
+  for (let i = 0; i < 20 && !(await echoTool())?.enabled; i++) await sleep(250);
+  await card.getByLabel('echo is a write').click();
+  for (let i = 0; i < 20 && (await echoTool())?.write; i++) await sleep(250);
+  await sleep(300);
   await shot('settings-mcp');
   const echo = await ask('Call the remote__echo tool with {"text": "over oauth"}', ['remote__echo']);
   check(
-    'MCP OAuth server: needs-login banner, Log in completes (discovery, registration, PKCE), tools listed, a tool call succeeds',
+    'MCP OAuth server: needs-login banner, Log in completes (discovery, registration, PKCE), tools listed off, a tool turned on in Settings is called',
     banner &&
       r?.status === 'connected' &&
       r.auth?.loggedIn &&
       r.tools.map((t) => t.name).join() === 'echo,create_ticket' &&
+      /^2 tools not turned on yet\./.test(toReview ?? '') &&
       echo.content.blocks.find((b) => b.type === 'tool_result')?.output === 'echo: over oauth' &&
       fakeOAuth.stats.registrations === 1,
     `banner=${banner} ${r?.status} ${r?.lastError ?? ''} ${textOf(echo).slice(0, 40)} regs=${fakeOAuth.stats.registrations}`,

@@ -52,8 +52,26 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   `~/.claude/skills`, or exporting into a folder that held one of the same name, deleted it. A
   sync now replaces only a folder that carries Brian's marker for that skill, and an export
   never replaces anything; both stop with an error that names the folder.
+- **MCP tools start off, and stay tied to the text you approved**: a server's tools were on as
+  soon as it connected, and counted as read-only unless the server itself said otherwise, so a
+  tool ran on a model's call with no decision from you. A server could also change a tool's
+  description, which is what the model is told, at any time. Tools now start off and as writes;
+  you turn each one on and untick **write** only for tools that just read. A tool whose
+  description or inputs change is switched off again, with an inbox item. Servers you had
+  already connected list their tools as changed once.
+- **An MCP sign-in is never sent to another server**: changing a server's URL kept its tokens,
+  which were then sent to the new address. Changing the URL or the kind of server now deletes
+  the tokens and the registration, and a token is stored with its server's address and checked
+  against it on every use.
+- **Only `https` links open in the browser**: the sign-in page an MCP server names was opened
+  whatever its scheme, which lets a server start another app on your Mac. Every link Brian opens
+  now goes through one check: `https`, or `http` on this Mac. A plain `http` link to another
+  machine in a chat no longer opens.
 
 ### Fixed
+- **Marking an MCP tool as a write no longer switches it off**: the Settings screen sent the tool's
+  other setting as empty and Brian stored that, so the tool left the registry until the server
+  reconnected.
 - **Brian opens after a proposal expired while it was closed**: startup marked the proposal
   expired and updated the menu-bar count before the menu-bar icon existed, which stopped startup
   before the window opened. Proposals expire after seven days, so this hit after a week away with

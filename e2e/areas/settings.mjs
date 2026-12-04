@@ -20,7 +20,7 @@ export async function settingsPages({ page, invoke, shot, nav, tab }) {
     await tab('Autonomy');
     const laterOpen = await page.getByTestId('howto-autonomy').evaluate((d) => d.open);
     await tab('Tools & skills');
-    const mcpHelp = await page.getByTestId('howto-mcp').evaluate((d) => d.open && d.textContent.includes('mark its writes'));
+    const mcpHelp = await page.getByTestId('howto-mcp').evaluate((d) => d.open && d.textContent.includes('turn on the tools you want'));
     const skillsHelp = await page.getByTestId('howto-skills').evaluate((d) => d.open);
     await shot('settings-tools-help');
     await tab('Autonomy');

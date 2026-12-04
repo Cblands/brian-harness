@@ -1,6 +1,7 @@
-import { app, BrowserWindow, shell, type WebContents } from 'electron';
+import { app, BrowserWindow, type WebContents } from 'electron';
 import type { NavTarget } from '@shared/types';
 import type { PushBus } from '../platform/push';
+import { openExternalSafe } from './openExternal';
 
 export interface MainWindowDeps {
   paths: { preload: string; rendererFile: string };
@@ -32,7 +33,7 @@ function createMainWindow(deps: Pick<MainWindowDeps, 'paths' | 'rendererUrl' | '
     }
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/.test(url)) void shell.openExternal(url);
+    openExternalSafe(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e) => e.preventDefault());

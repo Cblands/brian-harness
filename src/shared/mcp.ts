@@ -9,14 +9,26 @@ export interface McpEnvVar {
   secret: boolean;
 }
 
-/** A tool the server offers, with the user's per-tool choices. */
+/**
+ * A tool the server offers, with the user's per-tool choices. The description and input schema are the
+ * server's own words and reach the model, so the user's choices hold only for the text they were made
+ * for: `hash` records it.
+ */
 export interface McpToolEntry {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  /** Off until the user turns the tool on. */
   enabled: boolean;
-  /** Marked by the user as a write: calls become proposals under mcp.<server>.<tool>. */
+  /** A write: calls become proposals under mcp.<server>.<tool>. True until the user says the tool only reads. */
   write: boolean;
+  /** SHA-256 of the description and input schema the choices above were made for. */
+  hash: string;
+  /**
+   * Why the tool is waiting for the user: `new` has never been turned on, `changed` was on until the
+   * server changed its description or inputs. Absent once the user has turned it on.
+   */
+  review?: 'new' | 'changed';
 }
 
 export interface McpServerInfo {
