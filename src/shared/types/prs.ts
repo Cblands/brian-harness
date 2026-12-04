@@ -80,6 +80,8 @@ export interface GitHubSettings {
   reviewMode: ReviewMode;
   /** Claude Code --effort for reviews, comment reviews and conflict resolution ('default' = the CLI's own). */
   reviewEffort: ReviewEffort;
+  /** Agent reviews also read related repos (Settings › Repos list, then repos the diff names; at most 5). */
+  reviewRelated: boolean;
   /** Optional "owner/repo" → local checkout path; otherwise Brian keeps its own clone. */
   localRepos: Record<string, string>;
   /** Include PRs opened by bots (Dependabot, Renovate, …). Off by default. */

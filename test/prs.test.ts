@@ -340,6 +340,7 @@ describe('GitHubPrMonitor', () => {
       followUp: { enabled: true, quietMinutes: 10, dailyCap: 8, reReviewLines: 300 },
       reviewMode: 'agent',
       reviewEffort: 'high',
+      reviewRelated: true,
       includeBots: false,
       autoTeammates: true,
       starred: [],

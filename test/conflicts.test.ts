@@ -51,9 +51,13 @@ function makeOrigin(name: string, conflict = true): { origin: string; checkout: 
 
 /** Stands in for Claude Code: keeps both sides of every conflict hunk. */
 class FakeAgent {
-  calls: { cwd: string; prompt: string; allowedTools: string[] }[] = [];
+  calls: { cwd: string; prompt: string; allowedTools: string[]; settingsAllow?: string[]; settingsDeny?: string[] }[] = [];
   mode: 'resolve' | 'leave' | 'hang' = 'resolve';
-  async *agent(_a: Account, opts: { cwd: string; prompt: string; allowedTools: string[] }, signal: AbortSignal): AsyncIterable<StreamEvent> {
+  async *agent(
+    _a: Account,
+    opts: { cwd: string; prompt: string; allowedTools: string[]; settingsAllow?: string[]; settingsDeny?: string[] },
+    signal: AbortSignal,
+  ): AsyncIterable<StreamEvent> {
     this.calls.push(opts);
     if (this.mode === 'hang') {
       await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
@@ -159,7 +163,10 @@ describe('ConflictResolver', () => {
 
     const r = await resolver.start('o/r#9', { accountId: null, modelId: null }).done;
     expect(r).toMatchObject({ status: 'ready', files: ['a.txt'], modelId: 'claude-sonnet-5', errorText: null });
-    expect(agent.calls[0]!.allowedTools).toEqual(AGENT_ALLOWED_TOOLS);
+    // Read/Edit/Write leave --allowedTools and come back scoped to the worktree (agentPermissions.ts).
+    expect(agent.calls[0]!.allowedTools).toEqual(AGENT_ALLOWED_TOOLS.filter((t) => !['Read', 'Edit', 'Write'].includes(t)));
+    expect(agent.calls[0]!.settingsAllow).toEqual(['Read', 'Edit', 'Write'].map((t) => `${t}(/${r.worktreePath}/**)`));
+    expect(agent.calls[0]!.settingsDeny).toEqual(expect.arrayContaining(['Read(~/.ssh/**)', 'Edit(~/.aws/**)']));
     expect(agent.calls[0]!.prompt).toContain('- a.txt');
     expect(existsSync(r.worktreePath!)).toBe(true);
     const merged = readFileSync(join(r.worktreePath!, 'a.txt'), 'utf8');

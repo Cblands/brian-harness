@@ -200,10 +200,25 @@ export interface CodeRepo {
   setupCommand: string | null;
   /** Pipeline override for this repo (null = the default pipeline). */
   pipelineId: string | null;
+  /** Repos a review of this one always reads (read-only), besides those its diff names. */
+  related: string[];
+  /** Added by hand, or by Brian from PR activity, a team's repos or a clone it found. */
+  source: RepoSource;
   createdAt: number;
 }
 
-export type CodeRepoInput = Omit<CodeRepo, 'id' | 'createdAt'>;
+export type RepoSource = 'manual' | 'prs' | 'team' | 'clone';
+
+/** Settings › Repos' automatic adding. */
+export interface RepoDiscoveryInfo {
+  enabled: boolean;
+  /** Repos removed from the list, never added back automatically. */
+  dismissed: string[];
+  teamCheckedAt: number | null;
+  clonesScannedAt: number | null;
+}
+
+export type CodeRepoInput = Omit<CodeRepo, 'id' | 'createdAt' | 'source'>;
 
 /** A repo as Settings › Repos shows it: where Brian's own clone lives and whether it exists. */
 export interface RepoInfo extends CodeRepo {

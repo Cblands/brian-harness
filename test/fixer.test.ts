@@ -73,8 +73,12 @@ function setup(name: string, opts: { applyValue?: string } = {}) {
   const account = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Claude', config: {} }) as Account;
   const agentCalls: { cwd: string; model: string | null; writable: boolean; prompt: string }[] = [];
   const claude = {
-    async *agent(_a: Account, o: { cwd: string; prompt: string; model: string | null; allowedTools: string[] }): AsyncIterable<StreamEvent> {
-      const writable = o.allowedTools.includes('Edit');
+    async *agent(
+      _a: Account,
+      o: { cwd: string; prompt: string; model: string | null; allowedTools: string[]; settingsAllow?: string[] },
+    ): AsyncIterable<StreamEvent> {
+      // Edit is only ever allowed scoped to the run's folder (agentPermissions.ts).
+      const writable = (o.settingsAllow ?? []).includes(`Edit(/${o.cwd}/**)`);
       agentCalls.push({ cwd: o.cwd, model: o.model, writable, prompt: o.prompt });
       if (!writable) {
         // The planner sees every candidate repo as a folder of cwd.

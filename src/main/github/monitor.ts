@@ -31,6 +31,7 @@ export function readGitHubSettings(repos: Repos): GitHubSettings {
       reReviewLines: Number(repos.settings.get('github_followup_rereview_lines') ?? 300) || 300,
     },
     reviewMode: repos.settings.get('github_review_mode') === 'diff' ? 'diff' : 'agent',
+    reviewRelated: repos.settings.get('github_review_related') !== '0',
     reviewEffort: ((REVIEW_EFFORTS as readonly string[]).includes(repos.settings.get('github_review_effort') ?? '')
       ? repos.settings.get('github_review_effort')
       : 'high') as ReviewEffort,
@@ -373,6 +374,8 @@ export class GitHubPrMonitor implements Monitor {
       tracker?: Pick<Tracker, 'track'>;
       /** Every PR event, before tiering (bot comments included): what agent triggers listen to. */
       onEvent?(e: PrEvent): void;
+      /** The repos of every PR this poll found (Settings › Repos fills itself from them). */
+      onRepos?(slugs: string[]): void;
     },
   ) {}
 
@@ -499,6 +502,7 @@ export class GitHubPrMonitor implements Monitor {
       return;
     }
 
+    this.deps.onRepos?.([...new Set([...seen.values()].map((e) => e.pr.repo))]);
     const baselineAt = Number(repos.settings.get('github_baseline_at') || 0) || null;
     const lastPollAt = Number(repos.settings.get('github_last_poll_at') || 0) || null;
     const now = (this.lastStamp = Math.max(Date.now(), this.lastStamp + 1));

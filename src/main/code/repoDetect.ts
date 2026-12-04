@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { git } from '../platform/git';
 
 /** Where people usually keep clones, relative to their home folder (owner/name or name). */
-const CLONE_ROOTS = [
+export const CLONE_ROOTS = [
   '',
   'code',
   'src',

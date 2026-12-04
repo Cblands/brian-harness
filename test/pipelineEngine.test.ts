@@ -262,7 +262,8 @@ describe('PipelineEngine', { timeout: 30_000 }, () => {
       ['F2', 'dismissed'],
     ]);
     expect(srs[1]!.choice).toMatch(/diversity/);
-    expect(s.claude.calls.find((c) => c.role === 'validator')!.settingsAllow).toEqual(['Bash(sh test.sh)', 'Bash(sh test.sh:*)']);
+    const validator = s.claude.calls.find((c) => c.role === 'validator')!;
+    expect(validator.settingsAllow).toEqual([`Read(/${validator.cwd}/**)`, 'Bash(sh test.sh)', 'Bash(sh test.sh:*)']);
     expect(repos.brainNotes.get(srs[0]!.noteId!)!.kind).toBe('review');
     expect(repos.brainNotes.get(srs[1]!.noteId!)!.kind).toBe('validation');
     const report = repos.brainNotes.get(srs[2]!.noteId!)!;

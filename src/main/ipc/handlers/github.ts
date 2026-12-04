@@ -27,6 +27,7 @@ export function githubHandlers(d: HandlerDeps) {
       }
       if (r.reviewMode !== undefined) repos.settings.set('github_review_mode', r.reviewMode);
       if (r.reviewEffort !== undefined) repos.settings.set('github_review_effort', r.reviewEffort);
+      if (r.reviewRelated !== undefined) repos.settings.set('github_review_related', r.reviewRelated ? '1' : '0');
       if (r.autoTeammates !== undefined) repos.settings.set('github_auto_teammates', r.autoTeammates ? '1' : '0');
       if (r.includeBots !== undefined) repos.settings.set('github_include_bots', r.includeBots ? '1' : '0');
       if (r.inboxTiers) {

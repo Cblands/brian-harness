@@ -63,6 +63,21 @@ export function PrReviewView({ reviewId }: { reviewId: string }) {
               diff only
             </span>
           )}
+          {review.coverage && (
+            <span
+              className={`chip${review.coverage.unread.length ? ' warn' : ' ok'}`}
+              data-testid="review-coverage"
+              title={
+                review.coverage.inline
+                  ? 'The whole diff was in the prompt'
+                  : review.coverage.unread.length
+                    ? `Not read: ${review.coverage.unread.join(', ')}`
+                    : `Every changed source and test file's diff was read${review.coverage.followUp ? ' (after Brian sent the agent back for the ones it skipped)' : ''}`
+              }
+            >
+              read {review.coverage.read} of {review.coverage.required} files{review.coverage.followUp ? ' · sent back once' : ''}
+            </span>
+          )}
           {review.truncated && <span className="chip warn">diff truncated</span>}
           <span>{review.postedAt ? 'Posted to GitHub' : 'Local draft · not posted to GitHub'}</span>
         </>

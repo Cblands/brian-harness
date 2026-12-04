@@ -103,7 +103,9 @@ describe('WorktreeAgent', () => {
     };
     const r = await wa.run(accounts.claude, opts, job);
     expect(r).toMatchObject({ ok: true, final: 'Done: fixed a.txt', toolCalls: 1, costUsd: 0.04 });
-    expect(claude.calls[0]).toMatchObject({ appendSystem: 'sys', settingsAllow: ['Bash(sh test.sh)'] });
+    // A bare Read becomes one scoped to the worktree; credentials are denied.
+    expect(claude.calls[0]).toMatchObject({ appendSystem: 'sys', allowedTools: [], settingsAllow: [`Read(/${wt.worktree}/**)`, 'Bash(sh test.sh)'] });
+    expect(claude.calls[0]!.settingsDeny).toEqual(expect.arrayContaining(['Read(~/.ssh/**)', 'Read(~/.claude/**)', 'Write(~/.netrc)']));
     // Codex gets the same request in its own shape; API accounts can't run an agent.
     await wa.run(accounts.codex, opts, job);
     expect(codex.calls[0]).toMatchObject({ system: 'sys', writable: true });

@@ -329,6 +329,10 @@ export class ClaudeCliBackend implements ChatBackend {
       tools?: string[];
       /** Allow rules that may contain spaces (e.g. `Bash(npm test)`), passed in --settings. */
       settingsAllow?: string[];
+      /** Deny rules (credentials), passed in --settings; deny wins over allow. */
+      settingsDeny?: string[];
+      /** More folders the agent may work in besides `cwd` (--add-dir). */
+      addDirs?: string[];
       effort?: string | null;
     },
     signal: AbortSignal,
@@ -352,9 +356,15 @@ export class ClaudeCliBackend implements ChatBackend {
       'local',
       '--tools',
       (opts.tools ?? ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash']).join(','),
-      '--allowedTools',
-      opts.allowedTools.join(','),
-      ...(opts.settingsAllow?.length ? ['--settings', JSON.stringify({ permissions: { allow: opts.settingsAllow } })] : []),
+      ...(opts.allowedTools.length ? ['--allowedTools', opts.allowedTools.join(',')] : []),
+      ...(opts.settingsAllow?.length || opts.settingsDeny?.length
+        ? [
+            '--settings',
+            JSON.stringify({ permissions: { allow: opts.settingsAllow ?? [], ...(opts.settingsDeny?.length ? { deny: opts.settingsDeny } : {}) } }),
+          ]
+        : []),
+      // `--add-dir=<dir>`: the option is variadic, so a separate value could swallow what follows.
+      ...(opts.addDirs ?? []).map((d) => `--add-dir=${d}`),
       '--append-system-prompt',
       opts.appendSystem,
       '--no-session-persistence',

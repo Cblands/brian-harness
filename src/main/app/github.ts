@@ -1,8 +1,10 @@
+import { homedir } from 'node:os';
 import { busEventFromPr, type EventBus } from '../agents/events';
 import type { Proposals } from '../autonomy/proposals';
 import type { ClaudeCliBackend } from '../backends/claude-cli';
 import type { Exemplars } from '../brain/exemplars';
 import type { Orchestrator } from '../chat/orchestrator';
+import { RepoDiscovery } from '../code/repoDiscovery';
 import { GitHubWrites, registerGitHubExecutors } from '../github/actions';
 import type { GhClient } from '../github/client';
 import { CommentReviewer } from '../github/commentReviews';
@@ -18,11 +20,22 @@ import type { MonitorScheduler } from '../platform/monitors';
 import { resolveShellPath } from '../platform/shellEnv';
 import type { Core, Ref } from './context';
 
-/** The PR monitor behind the PRs tab. */
+/** The PR monitor behind the PRs tab, and the repo discovery its polls feed. */
 function wirePrMonitor(d: { core: Core; gh: GhClient; bus: EventBus; notifier: NotificationCenter; pipelineRef: Ref<PipelineEngine> }) {
   const { repos, tracker, changed } = d.core;
   const { gh, bus, notifier, pipelineRef } = d;
 
+  const repoDiscovery = new RepoDiscovery({ repos, gh, shellPath: resolveShellPath, home: homedir(), log: (l) => console.log(l) });
+  // Settings › Repos fills itself: PR repos every poll, team repos daily, and one clone scan.
+  const discoverRepos = async (slugs: string[]) => {
+    try {
+      await repoDiscovery.fromPrs(slugs);
+      await repoDiscovery.fromTeams(readGitHubSettings(repos).teams);
+      if (!repoDiscovery.scannedOnce()) await repoDiscovery.scanClones();
+    } catch (e) {
+      console.warn(`Repos: discovery failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
   const github = new GitHubPrMonitor({
     repos,
     gh,
@@ -44,9 +57,13 @@ function wirePrMonitor(d: { core: Core; gh: GhClient; bus: EventBus; notifier: N
       const be = busEventFromPr(e, repos);
       if (be) bus.emit(be);
     },
+    // Test builds (smoke) don't add repos or scan the home folder unless asked.
+    onRepos: (slugs) => {
+      if (process.env.BRIAN_TEST !== '1' || process.env.BRIAN_REPO_DISCOVERY === '1') void discoverRepos(slugs);
+    },
   });
 
-  return { github };
+  return { repoDiscovery, github };
 }
 
 /** Reviews of whole PRs and of single comments. */
@@ -149,7 +166,7 @@ function wirePrActions(d: { core: Core; gh: GhClient; github: GitHubPrMonitor; p
   return prActions;
 }
 
-/** GitHub: the PR monitor, reviews, conflict resolution and PR actions, in that order. */
+/** GitHub: the PR monitor and repo discovery, reviews, conflict resolution and PR actions, in that order. */
 export function wireGitHub(d: {
   core: Core;
   gh: GhClient;
@@ -161,12 +178,12 @@ export function wireGitHub(d: {
   pipelineRef: Ref<PipelineEngine>;
   threadsRef: Ref<ReviewThreads>;
 }) {
-  const { github } = wirePrMonitor(d);
+  const { repoDiscovery, github } = wirePrMonitor(d);
   const { reviewer, commentReviewer } = wireReviews({ ...d, github });
   const conflictResolver = wireConflictResolver({ ...d, github });
   const prActions = wirePrActions({ ...d, github });
 
-  return { github, reviewer, commentReviewer, conflictResolver, prActions };
+  return { repoDiscovery, github, reviewer, commentReviewer, conflictResolver, prActions };
 }
 
 export type GitHubWiring = ReturnType<typeof wireGitHub>;

@@ -43,6 +43,24 @@ function makeRepo(): { checkout: string; diff: string } {
 }
 const repo = makeRepo();
 
+/** A second repo (main only) that calls pay(): what a related-repo read should find. */
+function makeRelated(): string {
+  const origin = join(tmp, 'billing.git');
+  const seed = join(tmp, 'billing-seed');
+  execFileSync('mkdir', ['-p', origin, join(seed, 'lib')]);
+  sh(origin, 'init', '--bare', '-q');
+  sh(seed, 'init', '-q');
+  writeFileSync(join(seed, 'lib/invoice.ts'), "import { pay } from '@o/r';\nexport const total = pay(11);\n");
+  sh(seed, 'add', '.');
+  sh(seed, 'commit', '-qm', 'base');
+  sh(seed, 'remote', 'add', 'origin', origin);
+  sh(seed, 'push', '-q', 'origin', 'main');
+  const checkout = join(tmp, 'billing-checkout');
+  sh(tmp, 'clone', '-q', origin, checkout);
+  return checkout;
+}
+const billing = makeRelated();
+
 const REVIEW = [
   '## Summary',
   'Uses clamp. Risk **medium**.',
@@ -80,9 +98,13 @@ class FakeAgent {
     prompt: string;
     tools?: string[];
     allowedTools: string[];
+    settingsAllow?: string[];
+    settingsDeny?: string[];
+    addDirs?: string[];
     effort?: string | null;
     appendSystem: string;
     sawLimits: string;
+    sawRelated?: string;
   }[] = [];
   limitFor = new Set<string>();
   async *agent(
@@ -92,14 +114,26 @@ class FakeAgent {
       prompt: string;
       tools?: string[];
       allowedTools: string[];
+      settingsAllow?: string[];
+      settingsDeny?: string[];
+      addDirs?: string[];
       effort?: string | null;
       appendSystem: string;
     },
   ): AsyncIterable<StreamEvent> {
     const sawLimits = existsSync(join(opts.cwd, 'src/limits.ts')) ? readFileSync(join(opts.cwd, 'src/limits.ts'), 'utf8') : '';
-    this.calls.push({ account: account.label, ...opts, sawLimits });
+    const rel = opts.addDirs?.[0];
+    const sawRelated = rel && existsSync(join(rel, 'lib/invoice.ts')) ? readFileSync(join(rel, 'lib/invoice.ts'), 'utf8') : undefined;
+    this.calls.push({ account: account.label, ...opts, sawLimits, sawRelated });
     if (this.limitFor.has(account.label)) {
       yield { type: 'rate_limited', resetsAt: null, message: 'Subscription five_hour limit reached' };
+      return;
+    }
+    if (opts.prompt.includes('## Files you have not read yet')) {
+      // Sent back for skipped files: reads their diff, then writes the whole review again.
+      yield { type: 'tool_use', id: 't2', name: 'Bash', input: { command: "git diff abc HEAD -- 'src/pay.ts' | head -200" } };
+      yield { type: 'text_delta', text: REVIEW };
+      yield { type: 'done', servedModel: 'claude-opus-5-5' };
       return;
     }
     yield { type: 'text_delta', text: 'Let me check clamp.' };
@@ -221,6 +255,49 @@ describe('review prompt and draft', () => {
 });
 
 describe('agent reviews', () => {
+  it("reads related repos: the repo's own list, as read-only checkouts of their default branch, removed afterwards", async () => {
+    const { repos, reviewer, fake } = setup();
+    const own = repos.codeRepos.bySlug('o/r') ?? repos.codeRepos.create({ slug: 'o/r', localPath: repo.checkout, defaultBranch: 'main' });
+    repos.codeRepos.create({ slug: 'o/billing-service', localPath: billing, defaultBranch: 'main' });
+    repos.codeRepos.update(own.id, { related: ['o/billing-service'] });
+    const r = await reviewer.start('o/r#7', { accountId: null, providerId: null, modelId: 'claude-opus-5-5' }).done;
+    expect(r.status).toBe('done');
+    const call = fake.calls[0]!;
+    expect(call.prompt).toContain('## Related repositories (read-only, default branch)');
+    expect(call.prompt).toMatch(/- o\/billing-service at `[^`]+` \(main [0-9a-f]{7}; listed as related to this repo\)/);
+    expect(call.addDirs).toHaveLength(1);
+    expect(call.sawRelated).toContain('pay(11)');
+    expect(call.settingsAllow).toEqual([`Read(/${call.cwd}/**)`, `Read(/${call.addDirs![0]}/**)`]);
+    expect(existsSync(call.addDirs![0]!)).toBe(false); // removed afterwards
+    expect(repos.processes.logs(r.id).map((l) => l.text)).toContain('Related repos: o/billing-service (listed)');
+
+    repos.settings.set('github_review_related', '0');
+    await reviewer.start('o/r#7', { accountId: null, providerId: null, modelId: 'claude-opus-5-5' }).done;
+    expect(fake.calls.at(-1)!.addDirs).toBeUndefined();
+  });
+
+  it('records full coverage: a diff in the prompt counts as read; a skipped file sends the agent back once', async () => {
+    const inlined = setup();
+    const r1 = await inlined.reviewer.start('o/r#7', { accountId: null, providerId: null, modelId: 'claude-opus-5-5' }).done;
+    expect(r1.coverage).toEqual({ required: 1, read: 1, unread: [], inline: true, followUp: false });
+    expect(inlined.fake.calls).toHaveLength(1);
+
+    const fetched = setup();
+    fetched.repos.settings.set('github_inline_diff_chars', '10'); // the diff isn't in the prompt: the agent must read src/pay.ts
+    const r2 = await fetched.reviewer.start('o/r#7', { accountId: null, providerId: null, modelId: 'claude-opus-5-5' }).done;
+    expect(fetched.fake.calls).toHaveLength(2);
+    expect(fetched.fake.calls[1]!.prompt).toContain('## Files you have not read yet\n');
+    expect(fetched.fake.calls[1]!.prompt).toContain('- src/pay.ts');
+    expect(r2).toMatchObject({ status: 'done', coverage: { required: 1, read: 1, unread: [], inline: false, followUp: true } });
+    const log = fetched.repos.processes.logs(r2.id).map((l) => l.text);
+    expect(log).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^Coverage: read 0 of 1 .* sending the agent back for src\/pay\.ts/),
+        'Coverage: read 1 of 1 source and test files',
+      ]),
+    );
+  });
+
   it('reviews in a read-only checkout of the PR head, logs tool calls, drafts findings and questions, and cleans up', async () => {
     const { repos, reviewer, fake, usage, userDataDir } = setup();
     const r = await reviewer.start('o/r#7', { accountId: null, providerId: null, modelId: 'claude-opus-5-5' }).done;
@@ -229,8 +306,13 @@ describe('agent reviews', () => {
     expect(r.draft!.comments.map((c) => c.kind)).toEqual(['finding', 'question']);
     const call = fake.calls[0]!;
     expect(call.tools).toEqual(REVIEW_AGENT_TOOLS);
-    expect(call.allowedTools).toEqual(REVIEW_AGENT_ALLOWED);
+    expect(call.allowedTools).toEqual(REVIEW_AGENT_ALLOWED.filter((t) => t !== 'Read'));
     expect(call.allowedTools.some((t) => /Edit|Write/.test(t))).toBe(false);
+    // Read only inside the checkout; read-only shell yes, sed / rg / find no.
+    expect(call.settingsAllow).toEqual([`Read(/${call.cwd}/**)`]);
+    expect(call.allowedTools).toEqual(expect.arrayContaining(['Bash(cat:*)', 'Bash(head:*)', 'Bash(tail:*)', 'Bash(wc:*)', 'Bash(ls:*)']));
+    expect(call.allowedTools.some((t) => /sed|rg|find/.test(t))).toBe(false);
+    expect(call.settingsDeny).toEqual(expect.arrayContaining(['Read(~/.aws/**)', 'Read(~/.config/gh/**)']));
     expect(call.effort).toBe('high');
     expect(call.sawLimits).toContain('Returns null when over MAX'); // a file outside the diff, from the checkout
     expect(call.cwd.startsWith(join(userDataDir, 'worktrees'))).toBe(true);

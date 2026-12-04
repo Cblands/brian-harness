@@ -1,5 +1,5 @@
 import { ulid } from 'ulid';
-import type { PrReviewInfo, ReviewDraft, ReviewEvent, ReviewMode } from '@shared/types';
+import type { PrReviewInfo, ReviewCoverage, ReviewDraft, ReviewEvent, ReviewMode } from '@shared/types';
 import type { DB } from '../db';
 import { bool, num, str, type Row } from './row';
 
@@ -22,6 +22,7 @@ function toReview(r: Row): PrReviewInfo {
     postedUrl: str(r.posted_url),
     postedEvent: (str(r.posted_event) as ReviewEvent | null) ?? null,
     mode: (str(r.mode) as ReviewMode | null) ?? null,
+    coverage: r.coverage_json ? (JSON.parse(String(r.coverage_json)) as ReviewCoverage) : null,
   };
 }
 
@@ -56,6 +57,7 @@ export function createPrReviewsRepo(db: DB) {
           | 'postedUrl'
           | 'postedEvent'
           | 'mode'
+          | 'coverage'
         >
       >,
     ): PrReviewInfo {
@@ -64,7 +66,7 @@ export function createPrReviewsRepo(db: DB) {
       const n = { ...cur, ...patch };
       db.prepare(
         `UPDATE pr_reviews SET note_id = ?, account_id = ?, model_id = ?, conversation_id = ?, status = ?, error_text = ?, truncated = ?,
-           draft_json = ?, posted_at = ?, posted_url = ?, posted_event = ?, mode = ?,
+           draft_json = ?, posted_at = ?, posted_url = ?, posted_event = ?, mode = ?, coverage_json = ?,
            finished_at = CASE WHEN ? != 'running' THEN COALESCE(finished_at, ?) ELSE NULL END WHERE id = ?`,
       ).run(
         n.noteId,
@@ -79,6 +81,7 @@ export function createPrReviewsRepo(db: DB) {
         n.postedUrl,
         n.postedEvent,
         n.mode,
+        n.coverage ? JSON.stringify(n.coverage) : null,
         n.status,
         Date.now(),
         id,

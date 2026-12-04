@@ -30,6 +30,7 @@ import {
   SEARCH_QUERY,
   THREADS_QUERY,
   THREAD_COUNT_QUERY,
+  repoInfosQuery,
 } from './client/queries';
 import type { GhPrActivity, GhPrDetails, GhPrStub, GhReviewPayload, GhSearchPr, PrChecks, ReviewRequestInfo } from './client/types';
 
@@ -368,6 +369,61 @@ export class GhClient {
   /** The repo's default branch (owner/repo). */
   async defaultBranch(repo: string): Promise<string | null> {
     return (await this.exec(['repo', 'view', repo, '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name'])).trim() || null;
+  }
+
+  /**
+   * Default branch (and archived flag) of many repos: one GraphQL call per 50, by alias. Repos that
+   * don't exist or can't be seen are left out.
+   */
+  async repoInfos(slugs: string[]): Promise<Map<string, { defaultBranch: string | null; archived: boolean }>> {
+    const out = new Map<string, { defaultBranch: string | null; archived: boolean }>();
+    const valid = slugs.filter((s) => /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(s));
+    for (let i = 0; i < valid.length; i += 50) {
+      const batch = valid.slice(i, i + 50);
+      const query = repoInfosQuery(batch);
+      // Missing repos come back as errors next to the data that did resolve.
+      const json = JSON.parse(await this.exec(['api', 'graphql', '-f', `query=${query}`], { partialData: true })) as {
+        data?: Record<string, { nameWithOwner: string; isArchived: boolean; defaultBranchRef: { name: string } | null } | null>;
+      };
+      for (const r of Object.values(json.data ?? {}))
+        if (r) out.set(r.nameWithOwner.toLowerCase(), { defaultBranch: r.defaultBranchRef?.name ?? null, archived: r.isArchived });
+    }
+    return out;
+  }
+
+  /** A team's repos ("org/slug"): full name, archived, last push. */
+  async teamRepos(team: string): Promise<{ slug: string; archived: boolean; pushedAt: number }[]> {
+    const [org, slug] = team.split('/');
+    const out = await this.exec([
+      'api',
+      `orgs/${org}/teams/${slug}/repos`,
+      '--paginate',
+      '--jq',
+      '.[] | [.full_name, (.archived | tostring), (.pushed_at // "")] | @tsv',
+    ]);
+    return out
+      .split('\n')
+      .map((l) => l.trim().split('\t'))
+      .filter((p) => p[0])
+      .map(([full, archived, pushed]) => ({ slug: full!, archived: archived === 'true', pushedAt: pushed ? Date.parse(pushed) || 0 : 0 }));
+  }
+
+  /** Names in a repo's root folder (default branch). */
+  async rootNames(repo: string): Promise<string[]> {
+    return (await this.exec(['api', `repos/${repo}/contents`, '--jq', '.[].name']))
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
+  /** One file's text from a repo's default branch, or null when it isn't there. */
+  async fileText(repo: string, path: string): Promise<string | null> {
+    try {
+      return await this.exec(['api', `repos/${repo}/contents/${path}`, '-H', 'Accept: application/vnd.github.raw']);
+    } catch (e) {
+      if (e instanceof GhError && e.kind === 'other' && /404|Not Found/i.test(e.message)) return null;
+      throw e;
+    }
   }
 
   /** The PR head and its checks: pending until every check finished; failing ones with their Actions run id. */

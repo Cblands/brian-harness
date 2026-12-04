@@ -221,10 +221,15 @@ export function GitHubPanel() {
             </select>
           </label>
         </div>
+        <label className="row small">
+          <input type="checkbox" checked={g.reviewRelated} onChange={(e) => void save({ reviewRelated: e.target.checked })} />
+          Agent reviews also read related repos (up to 5): the repo&apos;s list in Settings › Repos, then listed repos the PR names
+        </label>
         <span className="muted small">
-          Agent reviews check out the PR head in a throwaway worktree and let Claude Code read files, search and run read-only git (no edits, no network, no
-          commands beyond git log/show/diff/blame/grep) to confirm issues before reporting them. They take longer and use more of the plan than diff-only
-          reviews. Other accounts and models always review the diff only. Effort applies to Claude Code in reviews, comment reviews and conflict resolution.
+          Agent reviews check out the PR head in a throwaway worktree and let Claude Code read files, search, run read-only git and cat / head / tail / wc / ls
+          (no edits, no network, nothing outside the checkouts, never your keys or logins) to confirm issues before reporting them. Every changed source and
+          test file must be read; Brian sends the agent back once for any it skipped. They take longer and use more of the plan than diff-only reviews. Other
+          accounts and models always review the diff only. Effort applies to Claude Code in reviews, comment reviews and conflict resolution.
         </span>
       </div>
     </div>

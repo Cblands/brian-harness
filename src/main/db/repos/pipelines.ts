@@ -42,6 +42,14 @@ function toRepo(r: Row): CodeRepo {
     lintCommand: str(r.lint_command),
     setupCommand: str(r.setup_command),
     pipelineId: str(r.pipeline_id),
+    related: (() => {
+      try {
+        return (JSON.parse(String(r.related_json ?? '[]')) as unknown[]).filter((x): x is string => typeof x === 'string');
+      } catch {
+        return [];
+      }
+    })(),
+    source: (str(r.source) as CodeRepo['source'] | null) ?? 'manual',
     createdAt: Number(r.created_at),
   };
 }
@@ -177,12 +185,12 @@ export function createPipelinesRepo(db: DB) {
       const r = db.prepare('SELECT * FROM repos WHERE github_slug = ?').get(slug) as Row | undefined;
       return r ? toRepo(r) : null;
     },
-    create(r: Partial<CodeRepoInput> & { slug: string }): CodeRepo {
+    create(r: Partial<CodeRepoInput> & { slug: string; source?: CodeRepo['source'] }): CodeRepo {
       if (this.bySlug(r.slug)) throw new Error(`${r.slug} is already added`);
       const id = ulid();
       db.prepare(
-        `INSERT INTO repos (id, github_slug, local_path, default_branch, test_command, lint_command, setup_command, pipeline_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO repos (id, github_slug, local_path, default_branch, test_command, lint_command, setup_command, pipeline_id, source, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         r.slug,
@@ -192,6 +200,7 @@ export function createPipelinesRepo(db: DB) {
         r.lintCommand ?? null,
         r.setupCommand ?? null,
         r.pipelineId ?? null,
+        r.source ?? 'manual',
         Date.now(),
       );
       return this.get(id)!;
@@ -201,8 +210,8 @@ export function createPipelinesRepo(db: DB) {
       if (!cur) throw new Error('Unknown repo');
       const n = { ...cur, ...patch };
       db.prepare(
-        'UPDATE repos SET github_slug = ?, local_path = ?, default_branch = ?, test_command = ?, lint_command = ?, setup_command = ?, pipeline_id = ? WHERE id = ?',
-      ).run(n.slug, n.localPath, n.defaultBranch, n.testCommand, n.lintCommand, n.setupCommand, n.pipelineId, id);
+        'UPDATE repos SET github_slug = ?, local_path = ?, default_branch = ?, test_command = ?, lint_command = ?, setup_command = ?, pipeline_id = ?, related_json = ? WHERE id = ?',
+      ).run(n.slug, n.localPath, n.defaultBranch, n.testCommand, n.lintCommand, n.setupCommand, n.pipelineId, JSON.stringify(n.related ?? []), id);
       return this.get(id)!;
     },
     delete(id: string): void {

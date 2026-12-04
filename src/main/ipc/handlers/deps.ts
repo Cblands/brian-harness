@@ -13,6 +13,7 @@ import type { Brain } from '../../brain';
 import type { Consolidator } from '../../brain/consolidation';
 import type { Digests } from '../../brain/digests';
 import type { Orchestrator } from '../../chat/orchestrator';
+import type { RepoDiscovery } from '../../code/repoDiscovery';
 import type { DB } from '../../db/db';
 import type { Repos } from '../../db/repos/index';
 import type { Discussions } from '../../discussions/discussions';
@@ -98,6 +99,8 @@ export interface HandlerDeps {
   /** Danger zone: marker + restart, and the lighter clears with their side effects. */
   requestReset(): void;
   clearData(what: ClearKind): ClearResult;
+  /** Settings › Repos fills itself (PR activity, team repos, clones). */
+  repoDiscovery: RepoDiscovery;
   /** Onboarding wizard. */
   onboarding: Onboarding;
   onboardingDetect(): Promise<OnboardingDetect>;

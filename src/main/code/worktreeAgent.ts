@@ -12,6 +12,7 @@ import { cliBaseEnv } from '../platform/shellEnv';
 import { ensureRepoClone } from '../github/workspace';
 import { toolSummary } from '../github/jobLog';
 import type { GhClient } from '../github/client';
+import { scopeAgentPermissions } from './agentPermissions';
 
 export interface WorktreeAgentDeps {
   repos: Repos;
@@ -46,6 +47,8 @@ export interface AgentRunOptions {
   tools?: string[];
   /** Extra Claude Code allow rules that may contain spaces (passed in --settings). */
   settingsAllow?: string[];
+  /** Folders besides `cwd` the agent may read (and, with Edit/Write, change): other repos' checkouts. */
+  addDirs?: string[];
   effort?: string | null;
   /** Codex sandbox: workspace-write lets it edit the worktree (and run commands there). */
   writable: boolean;
@@ -65,6 +68,8 @@ export type AgentRunResult =
       final: string;
       servedModel?: string;
       toolCalls: number;
+      /** Every tool call's name and input, in order (reviews check which files were read). */
+      toolUses: { name: string; input: unknown }[];
       costUsd: number;
     }
   | { ok: false; error: string; retryable: boolean; costUsd: number };
@@ -168,11 +173,19 @@ export class WorktreeAgent {
     let pending = '';
     let served: string | undefined;
     let tools = 0;
+    const toolUses: { name: string; input: unknown }[] = [];
     let costUsd = 0;
     const flush = () => {
       if (pending.trim()) job.log(pending.trim(), 'agent');
       pending = '';
     };
+    // Read/Edit/Write only inside the run's folders; credentials denied (agentPermissions.ts).
+    const scope = scopeAgentPermissions({
+      allowedTools: opts.allowedTools,
+      dirs: [opts.cwd, ...(opts.addDirs ?? [])],
+      dataDir: this.deps.userDataDir,
+      extraAllow: opts.settingsAllow,
+    });
     const events: AsyncIterable<StreamEvent> =
       kind === 'claude'
         ? this.deps.claude.agent(
@@ -182,9 +195,11 @@ export class WorktreeAgent {
               prompt: opts.prompt,
               model: opts.model,
               appendSystem: opts.system,
-              allowedTools: opts.allowedTools,
+              allowedTools: scope.allowedTools,
               tools: opts.tools,
-              settingsAllow: opts.settingsAllow,
+              settingsAllow: scope.allow,
+              settingsDeny: scope.deny,
+              ...(opts.addDirs?.length ? { addDirs: opts.addDirs } : {}),
               effort: opts.effort ?? null,
             },
             signal,
@@ -203,6 +218,7 @@ export class WorktreeAgent {
         } else if (ev.type === 'tool_use') {
           flush();
           tools++;
+          toolUses.push({ name: ev.name, input: ev.input });
           final = '';
           job.log(`${ev.name} ${toolSummary(ev.input, opts.cwd)}`.trim(), 'tool');
           if (tools % 5 === 0) job.progress(`${opts.progress ?? opts.label} (${tools} tool calls)`);
@@ -233,7 +249,7 @@ export class WorktreeAgent {
     }
     flush();
     job.log(`Agent finished after ${tools} tool call${tools === 1 ? '' : 's'}`);
-    return { ok: true, text, final: final.trim(), servedModel: served, toolCalls: tools, costUsd };
+    return { ok: true, text, final: final.trim(), servedModel: served, toolCalls: tools, toolUses, costUsd };
   }
 
   /**

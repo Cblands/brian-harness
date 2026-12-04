@@ -82,7 +82,7 @@ export function wireIpc(d: IpcDeps): void {
     pipeline,
     discussions,
   } = d;
-  const { github, reviewer, commentReviewer, conflictResolver } = d.prs;
+  const { github, repoDiscovery, reviewer, commentReviewer, conflictResolver } = d.prs;
   const { agentRunner, agentScheduler, agentsChanged } = d.agents;
   const { oncall, onCallMonitor, onCallWrites, oncallExtras, rescheduleOnCall, runbooks, investigator, fixerRef } = d.oncall;
   const { onboarding, onboardingDetect, requestReset, clearDataNow } = d.setup;
@@ -151,6 +151,7 @@ export function wireIpc(d: IpcDeps): void {
       oncallExtras,
       onboarding,
       onboardingDetect,
+      repoDiscovery,
       requestReset,
       clearData: clearDataNow,
       runbooks,

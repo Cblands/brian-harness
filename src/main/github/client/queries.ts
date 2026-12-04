@@ -91,3 +91,13 @@ export const REPLY_MUTATION = `mutation($threadId: ID!, $body: String!) {
 export const RESOLVE_MUTATION = `mutation($threadId: ID!) {
   resolveReviewThread(input: { threadId: $threadId }) { thread { isResolved } }
 }`;
+
+/** Default branch and archived flag of several repos ("owner/name") in one query, by alias. */
+export function repoInfosQuery(slugs: string[]): string {
+  return `query { ${slugs
+    .map((s, j) => {
+      const [owner, name] = s.split('/');
+      return `r${j}: repository(owner: "${owner}", name: "${name}") { nameWithOwner isArchived defaultBranchRef { name } }`;
+    })
+    .join(' ')} }`;
+}

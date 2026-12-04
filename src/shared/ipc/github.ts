@@ -23,6 +23,7 @@ export const githubRequests = {
       }),
       reviewMode: z.enum(['agent', 'diff']),
       reviewEffort: z.enum(['default', 'low', 'medium', 'high', 'xhigh', 'max']),
+      reviewRelated: z.boolean(),
       includeBots: z.boolean(),
       autoTeammates: z.boolean(),
       starred: z.array(z.string().regex(/^[A-Za-z0-9-]{1,39}$/, 'GitHub login')).max(200),

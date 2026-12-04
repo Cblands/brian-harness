@@ -102,7 +102,8 @@ export function agentReviewInstructions(baseRef: string, mergeBase: string | nul
   return [
     '## Repository access',
     `The working directory is a read-only checkout of this PR's head. The base branch is \`${baseRef}\`${mergeBase ? ` (merge base ${mergeBase.slice(0, 12)})` : ''}.`,
-    'Use it to confirm or rule out every suspicion before writing it down: read changed files in full, and the callers, definitions, types, config and tests outside the diff (Read, Grep, Glob, `git log`, `git show`, `git blame`, `git diff`).',
+    'Use it to confirm or rule out every suspicion before writing it down: read changed files in full, and the callers, definitions, types, config and tests outside the diff (Read, Grep, Glob, `git log`, `git show`, `git blame`, `git diff`, and `cat`, `head`, `tail`, `wc`, `ls`).',
+    'For a range of lines use Read with an offset and limit (sed is not available). Only these folders are readable; files elsewhere on this Mac are not.',
     'Answer your own questions from the code where you can: a question the code answers becomes a confirmed finding or is dropped. Ask the author only what the code cannot tell you.',
     'Do not modify files. Do not run builds, tests or package managers. Line numbers in findings and comments are line numbers in the checked-out files (for removed lines, the `L` numbers in the diff).',
   ].join('\n');

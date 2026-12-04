@@ -50,4 +50,18 @@ export interface PrReviewInfo {
   postedEvent: ReviewEvent | null;
   /** How it ran; null on reviews from before modes existed (diff). */
   mode: ReviewMode | null;
+  /** Agent reviews: the changed source and test files it read (null for diff-only and older reviews). */
+  coverage: ReviewCoverage | null;
+}
+
+/** Full coverage of an agent review: every changed source and test file's diff should be read. */
+export interface ReviewCoverage {
+  /** Source and test files changed (generated files and lockfiles don't count). */
+  required: number;
+  read: number;
+  unread: string[];
+  /** The whole diff was in the prompt, so every file counts as read. */
+  inline: boolean;
+  /** The agent was sent back once for files it skipped. */
+  followUp: boolean;
 }

@@ -1,4 +1,4 @@
-import type { Account, GitHubSettings, PrRow, PrReviewInfo, ReviewDraft } from '@shared/types';
+import type { Account, GitHubSettings, PrRow, PrReviewInfo, ReviewCoverage, ReviewDraft } from '@shared/types';
 import type { Orchestrator, Notifier } from '../chat/orchestrator';
 import { messageBodyText } from '../db/repos';
 import type { Repos } from '../db/repos/index';
@@ -11,9 +11,11 @@ import type { GhClient, GhPrDetails, GhReviewPayload } from './client';
 import { readGitHubSettings } from './monitor';
 import type { ExecCtx } from '../autonomy/proposals';
 import type { ReviewThreads } from './reviewThreads';
-import { diffLineMap, type DiffLineMap } from './diff';
+import { coverageOf, followUpPrompt, readSet } from './coverage';
+import { relatedSection } from './related';
+import { diffLineMap, fileTier, splitDiff, type DiffLineMap } from './diff';
 import { startPrJob } from './prJob';
-import { reviewAgentTurn, type ReviewAgentDeps } from './reviewAgent';
+import { relatedCheckouts, reviewAgentTurn, type RelatedCheckout, type ReviewAgentDeps } from './reviewAgent';
 import { buildReviewPayload, postedComments, type ReviewPostSelection } from './reviewPayload';
 import { buildReviewPrompt, parseReviewDraft } from './reviewPrompt';
 
@@ -213,6 +215,7 @@ export class PrReviewer {
     const agent = this.deps.agent!;
     const tag = review.id.slice(-6).toLowerCase();
     const checkout = await checkoutPrHead({ ...agent, repos, gh: this.deps.gh }, pr, `review-${tag}`, (t) => job.progress(t));
+    const related: RelatedCheckout[] = [];
     try {
       job.check();
       job.log(`Checkout: ${checkout.worktree} at ${checkout.head.slice(0, 12)}${checkout.mergeBase ? `, merge base ${checkout.mergeBase.slice(0, 12)}` : ''}`);
@@ -236,7 +239,11 @@ export class PrReviewer {
         );
       repos.prReviews.update(review.id, { truncated: false, mode: 'agent' });
       const voice = await this.voice(pr, review, job, null);
-      const prompt = [base, voice?.block].filter(Boolean).join('\n\n');
+      // Related repos (Settings › Repos list, then repos the PR names): read-only checkouts of their default branch.
+      if (settings.reviewRelated) related.push(...(await relatedCheckouts(this.deps, pr, details, diff, tag, job, agent)));
+      const relatedBlock = relatedSection(related);
+      const prompt = [base, relatedBlock, voice?.block].filter(Boolean).join('\n\n');
+      const addDirs = related.map((c) => c.dir);
       const persona = personaId ? repos.personas.get(personaId) : null;
       for (const s of skipped) job.log(`Skipped ${repos.accounts.get(s.accountId)?.label ?? s.accountId}: ${s.reason}`, 'warn');
 
@@ -249,8 +256,57 @@ export class PrReviewer {
           `Agent on ${account.label} · ${modelId ?? 'default model'} · effort ${settings.reviewEffort}; ${prompt.length.toLocaleString('en-US')}-character prompt`,
         );
         job.progress('Agent reviewing (reading the code)');
-        const r = await reviewAgentTurn(this.deps, account, modelId, checkout.worktree, prompt, persona?.systemPrompt ?? '', settings, job, agent);
-        if (r.ok) return this.finish(pr, review, job, r.text, details, lineMap, false, account.id, r.servedModel ?? modelId);
+        const r = await reviewAgentTurn(this.deps, account, modelId, checkout.worktree, prompt, persona?.systemPrompt ?? '', settings, job, agent, addDirs);
+        if (r.ok) {
+          // Full coverage: every changed source and test file's diff read, or the agent goes back once for the rest.
+          const inline = diff.length <= settings.inlineDiffChars;
+          const sourceFiles = splitDiff(diff)
+            .map((c) => c.path)
+            .filter((f) => fileTier(f) < 2);
+          const required = inline ? [] : sourceFiles;
+          let text = r.text;
+          let served = r.servedModel;
+          const uses = [...r.toolUses];
+          let cov = coverageOf(required, readSet(uses, checkout.worktree));
+          let followUp = false;
+          if (cov.unread.length) {
+            job.log(
+              `Coverage: read ${cov.read.length} of ${required.length} source and test files; sending the agent back for ${cov.unread.join(', ')}`,
+              'warn',
+            );
+            job.progress('Agent reading the files it skipped');
+            followUp = true;
+            const again = await reviewAgentTurn(
+              this.deps,
+              account,
+              modelId,
+              checkout.worktree,
+              followUpPrompt(prompt, r.text, cov.unread, `\`git diff ${from} HEAD -- <path>\``),
+              persona?.systemPrompt ?? '',
+              settings,
+              job,
+              agent,
+              addDirs,
+            );
+            if (again.ok) {
+              text = again.text;
+              served = again.servedModel ?? served;
+              uses.push(...again.toolUses);
+              cov = coverageOf(required, readSet(uses, checkout.worktree));
+            } else job.log(`The follow-up run failed (${again.error}); keeping the first review`, 'warn');
+          }
+          const coverage: ReviewCoverage = inline
+            ? { required: sourceFiles.length, read: sourceFiles.length, unread: [], inline, followUp }
+            : { required: required.length, read: cov.read.length, unread: cov.unread, inline, followUp };
+          job.log(
+            inline
+              ? 'Coverage: the whole diff was in the prompt'
+              : `Coverage: read ${cov.read.length} of ${required.length} source and test files${cov.unread.length ? `; not read: ${cov.unread.join(', ')}` : ''}`,
+            cov.unread.length ? 'warn' : 'info',
+          );
+          repos.prReviews.update(review.id, { coverage });
+          return this.finish(pr, review, job, text, details, lineMap, false, account.id, served ?? modelId);
+        }
         lastError = r.error;
         if (!r.retryable) break;
         job.log(`Trying the next Claude account: ${r.error}`, 'warn');
@@ -258,6 +314,7 @@ export class PrReviewer {
       return repos.prReviews.update(review.id, { status: 'error', errorText: lastError });
     } finally {
       await removeWorktree(agent, checkout.repoPath, checkout.worktree).catch(() => {});
+      for (const c of related) await removeWorktree(agent, c.repoPath, c.dir).catch(() => {});
     }
   }
 
