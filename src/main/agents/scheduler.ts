@@ -139,3 +139,30 @@ export function seedAgents(repos: Repos): void {
   for (const e of examples) if (!repos.agents.bySeedKey(e.seedKey)) repos.agents.create(e);
   repos.settings.set('agents_seeded', '1');
 }
+
+/**
+ * The built-in on-call agent, seeded once and enabled: it investigates my
+ * alerts of P3 or higher when they open. Untrusted; its proposals follow the opsgenie.* dial
+ * (all Observe by default, so it only writes reports until the user raises them).
+ */
+export function seedOnCallAgent(repos: Repos): void {
+  if (repos.settings.get('agents_seeded_oncall') === '1') return;
+  if (!repos.agents.bySeedKey('investigate-alerts')) {
+    repos.agents.create({
+      seedKey: 'investigate-alerts',
+      name: 'Investigate my alerts',
+      enabled: true,
+      trigger: { kind: 'event', event: 'alert.opened', filter: { maxPriority: 'P3' } },
+      prompt: '',
+      personaId: null,
+      providerId: null,
+      accountId: null,
+      modelId: null,
+      tools: [],
+      skills: [],
+      trusted: false,
+      action: 'investigate',
+    });
+  }
+  repos.settings.set('agents_seeded_oncall', '1');
+}

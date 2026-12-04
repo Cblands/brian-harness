@@ -1384,6 +1384,17 @@ details.howto .howto-body code {
   margin: 2px 0 0;
 }
 
+/* A picker fixed to the window (Investigate ▾): never clipped by a scrolling page or a table cell. */
+.fixed-pop {
+  position: fixed;
+  z-index: 30;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+  max-width: calc(100vw - 16px);
+}
+.fixed-pop select {
+  max-width: 100%;
+}
+
 /* On-call alerts table: fixed columns that fit the window; only the table scrolls when it can't */
 .table-scroll {
   overflow-x: auto;

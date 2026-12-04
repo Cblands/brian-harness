@@ -23,7 +23,7 @@ describe('metrics', () => {
   it('renders a complete zero state', () => {
     const { db } = setup();
     const m = metricsSummary(db, { from: null, to: Date.now() }, labels);
-    expect(m.tiles.map((t) => t.value)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(m.tiles.map((t) => t.value)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0]);
     expect(m.tiles.find((t) => t.key === 'review_precision')!.display).toBe('—');
     expect(m.derived.reviewPrecision).toBeNull();
     expect(m.kinds).toHaveLength(ALL_APP_EVENT_KINDS.length);
@@ -35,6 +35,7 @@ describe('metrics', () => {
       proposals: null,
       reviewPrecision: null,
       pipelines: null,
+      verdicts: null,
     });
   });
 
@@ -49,6 +50,25 @@ describe('metrics', () => {
     expect(tile).toMatchObject({ value: 67, display: '67%', label: 'Review precision' });
     expect(m.derived.reviewPrecision).toBeCloseTo(2 / 3);
     expect(m.derived.pipelines).toEqual({ converged: 1, gaveUp: 0, fixCycles: 1 });
+  });
+
+  it('on-call tiles: alerts investigated, median time to finding, verdict mix', () => {
+    const { db, tracker } = setup();
+    for (const [verdict, ms] of [
+      ['known', 120_000],
+      ['noise', 240_000],
+      ['known', 600_000],
+    ] as const) {
+      tracker.track('alert_investigated', { meta: { verdict } });
+      tracker.track('investigation_time_to_finding_ms', { meta: { durationMs: ms } });
+    }
+    const m = metricsSummary(db, { from: null, to: Date.now() + 1 }, labels);
+    const tile = (k: string) => m.tiles.find((t) => t.key === k)!;
+    expect(tile('alerts_investigated').value).toBe(3);
+    expect(tile('time_to_finding')).toMatchObject({ value: 4, display: '4.0 min' });
+    expect(tile('verdict_mix')).toMatchObject({ value: 3, display: '2 known · 1 noise' });
+    expect(m.derived.verdicts).toEqual({ known: 2, noise: 1 });
+    expect(m.derived.medianTimeToFirstFindingMs).toBe(240_000);
   });
 
   it('three turns with one model switch and one failover', async () => {

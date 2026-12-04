@@ -27,9 +27,13 @@ import m024 from './migrations/024_proposal_cap.sql?raw';
 import m025 from './migrations/025_brain_profile.sql?raw';
 import m026 from './migrations/026_oncall.sql?raw';
 import m027 from './migrations/027_runbooks.sql?raw';
+import m028 from './migrations/028_agent_investigate.sql?raw';
+import m029 from './migrations/029_alert_auto_ack.sql?raw';
+import m030 from './migrations/030_incidents.sql?raw';
 import prCommentResolver from '../personas/pr-comment-resolver.md?raw';
 import codeReviewEngineer from '../personas/code-review-engineer.md?raw';
 import reviewValidator from '../personas/review-validator.md?raw';
+import onCallInvestigator from '../personas/on-call-investigator.md?raw';
 import { DEFAULT_PERSONAS, DEFAULT_SETTINGS, SEED_MODELS } from './seed';
 import { Autonomy } from '../autonomy/autonomy';
 import { applyPriceBundle, loadPriceBundle } from '../providers/prices';
@@ -69,6 +73,9 @@ export const MIGRATIONS: string[] = [
   m025,
   m026,
   m027,
+  m028,
+  m029,
+  m030,
 ];
 
 /** Built-in personas: inserted once by key; user edits are kept; they can't be deleted. */
@@ -76,6 +83,7 @@ export const BUILTIN_PERSONAS = [
   { key: 'code-review-engineer', name: 'Code Review Engineer', systemPrompt: codeReviewEngineer.trim() },
   { key: 'pr-comment-resolver', name: 'PR Comment Resolver', systemPrompt: prCommentResolver.trim() },
   { key: 'review-validator', name: 'Review Validator', systemPrompt: reviewValidator.trim() },
+  { key: 'on-call-investigator', name: 'On-call Investigator', systemPrompt: onCallInvestigator.trim() },
 ];
 
 export function openDatabase(path: string): DB {
@@ -139,6 +147,13 @@ function seed(db: DB): void {
        SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM personas WHERE builtin_key = ?)`,
     );
     for (const p of BUILTIN_PERSONAS) insBuiltin.run(ulid(), p.name, p.systemPrompt, p.key, now, now, p.key);
+    // The on-call investigator follows its shipped text until the user edits it (never edited =
+    // created_at equals updated_at), so prompt fixes reach existing installs.
+    const inv = BUILTIN_PERSONAS.find((p) => p.key === 'on-call-investigator')!;
+    db.prepare("UPDATE personas SET system_prompt = ? WHERE builtin_key = 'on-call-investigator' AND created_at = updated_at AND system_prompt != ?").run(
+      inv.systemPrompt,
+      inv.systemPrompt,
+    );
     // One global default pipeline, seeded once; repos may override it.
     if (!db.prepare('SELECT 1 FROM pipelines LIMIT 1').get()) createPipelinesRepo(db).pipelines.seedDefault();
     // The Default runbook catches every alert no other runbook matches.

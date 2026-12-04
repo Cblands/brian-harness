@@ -90,7 +90,7 @@ export interface SendInput {
   /** Registry tools the model may call this turn (names; unknown ones are dropped). */
   tools?: string[];
   /** Who is calling tools (agents pass their id and trust flag). Defaults to chat. */
-  toolCtx?: Pick<ToolCtx, 'source' | 'agentId' | 'runId' | 'trusted'>;
+  toolCtx?: Pick<ToolCtx, 'source' | 'agentId' | 'runId' | 'trusted' | 'budget'>;
   /** Skills and provider tools picked for this turn (SkillOption ids). */
   skills?: string[];
 }

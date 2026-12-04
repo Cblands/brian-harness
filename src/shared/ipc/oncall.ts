@@ -29,6 +29,14 @@ export const oncallRequests = {
         )
         .max(20),
       newRelic: z.object({ region: z.enum(['us', 'eu']), accountIds: z.array(z.number().int().positive()).max(20) }),
+      investigate: z.object({
+        maxToolCalls: z.number().int().min(1).max(200),
+        maxMinutes: z.number().min(1).max(60),
+        budgetUsd: z.number().min(0).max(100),
+        incidentWindowMinutes: z.number().int().min(1).max(10_080),
+        relatedHours: z.number().int().min(1).max(720),
+        stormLimit: z.number().int().min(1).max(50),
+      }),
     })
     .partial(),
   /** value null = forget the key. */
@@ -66,6 +74,6 @@ export interface OncallResponses {
 }
 
 export interface OncallPushes {
-  /** Alerts or on-call health changed. */
+  /** Alerts, investigations or on-call health changed. */
   'oncall:changed': void;
 }

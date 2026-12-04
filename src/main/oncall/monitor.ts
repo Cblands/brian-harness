@@ -1,5 +1,15 @@
 import type { BrianEvent } from '@shared/agents';
-import { DEFAULT_ALERT_QUERY, alertRef, priorityRank, type Alert, type AwsEnv, type OnCallSettings, type OnCallState, type OnCallStatus } from '@shared/oncall';
+import {
+  DEFAULT_ALERT_QUERY,
+  alertFingerprint,
+  alertRef,
+  priorityRank,
+  type Alert,
+  type AwsEnv,
+  type OnCallSettings,
+  type OnCallState,
+  type OnCallStatus,
+} from '@shared/oncall';
 import type { NavTarget } from '@shared/types';
 import type { Repos } from '../db/repos/index';
 import { readJsonSetting } from '../lib/jsonSetting';
@@ -58,6 +68,15 @@ export function readOnCallSettings(repos: Pick<Repos, 'settings'>, secrets: Pick
       accountIds: list(repos, 'newrelic_account_ids', (v): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0),
       hasKey: has(NEWRELIC_KEY),
     },
+    investigate: {
+      // Generous by default: a thorough investigation beats a cheap one.
+      maxToolCalls: n('investigate_max_tool_calls', 50),
+      maxMinutes: n('investigate_max_minutes', 20),
+      budgetUsd: n('investigate_budget_usd', 10),
+      incidentWindowMinutes: n('incident_window_minutes', 720),
+      relatedHours: n('investigate_related_hours', 24),
+      stormLimit: n('investigate_storm_limit', 3),
+    },
   };
 }
 
@@ -86,7 +105,7 @@ export function alertTier(a: Pick<Alert, 'priority' | 'acknowledged'>): 'attenti
 
 export type AlertEventKind = 'alert.opened' | 'alert.updated' | 'alert.acked' | 'alert.closed' | 'alert.escalated';
 
-/** An alert change as a bus event (agents subscribe). */
+/** An alert change as a bus event (agents subscribe; the investigator listens for alert.opened). */
 export function alertBusEvent(
   kind: AlertEventKind,
   a: Alert,
@@ -107,6 +126,7 @@ export function alertBusEvent(
     title: `${verb}: ${a.priority} ${alertRef(a)} ${a.message}`,
     payload: {
       alertId: a.id,
+      incidentId: a.incidentId ?? undefined,
       tinyId: a.tinyId,
       alias: a.alias,
       priority: a.priority,
@@ -131,6 +151,8 @@ export interface OnCallMonitorDeps {
   onEvent(e: BrianEvent): void;
   /** I came on call or went off call (the poll interval changes). */
   onOnCallChanged?(onCall: boolean): void;
+  /** After every successful poll (auto-ack runs here, before any investigation). */
+  afterPoll?(): void;
   /** Alerts or their Inbox rows changed. */
   onChanged(): void;
   now?(): number;
@@ -147,7 +169,7 @@ export class OnCallMonitor implements Monitor {
   private backoffUntil = 0;
   private current: Promise<void> | null = null;
   state: OnCallStatus['opsgenie'] = { health: 'not_configured', detail: null, lastPollAt: null, lastPollError: null, polling: false };
-  /** Am I on call? Alerts are only acted on (events, banners) while I am. */
+  /** Am I on call? Alerts are only acted on (events, banners, investigations, auto-ack) while I am. */
   onCall: OnCallState = { onCall: false, source: 'manual', until: null, schedules: [], detail: 'Not checked yet', checkedAt: null };
 
   constructor(private readonly deps: OnCallMonitorDeps) {}
@@ -216,7 +238,7 @@ export class OnCallMonitor implements Monitor {
     repos.alerts.setUrlBuilder((a) => provider.alertUrl(a.id));
     const wasOnCall = this.onCall.onCall;
     await this.checkOnCall(provider, s);
-    // Coming on call: my open, unacknowledged alerts are new to me (events, banners).
+    // Coming on call: my open, unacknowledged alerts are new to me (events, banners, auto-ack).
     const startedShift = !wasOnCall && this.onCall.onCall;
     if (wasOnCall !== this.onCall.onCall) this.deps.onOnCallChanged?.(this.onCall.onCall);
     // Off call, alerts are only fetched every offCallPollMinutes (Brian doesn't act on them anyway).
@@ -257,6 +279,9 @@ export class OnCallMonitor implements Monitor {
       seen[scope].add(a.id);
       const prev = repos.alerts.get(a.id);
       repos.alerts.upsert({ ...a, scope }, now);
+      // Same thing as an open incident (same fingerprint, recent)? Join it; else start one.
+      if (scope === 'mine' && !prev?.incidentId && a.status === 'open')
+        repos.incidents.assign(a, alertFingerprint(a), s.investigate.incidentWindowMinutes * 60_000, now);
       const changed = !prev || a.updatedAt > prev.updatedAt || prev.status !== a.status || !repos.alerts.detailAt(a.id);
       // Events first, so a failed or throttled detail fetch can't lose one.
       this.diff(startedShift && prev && !a.acknowledged ? { ...prev, scope: null } : prev, repos.alerts.get(a.id)!, now, baselineAt, s, events);
@@ -296,6 +321,7 @@ export class OnCallMonitor implements Monitor {
       }
     }
 
+    repos.incidents.resolveClosed(now);
     if (!baselineAt) repos.settings.set('opsgenie_baseline_at', String(now));
     this.state = {
       ...this.state,
@@ -304,6 +330,8 @@ export class OnCallMonitor implements Monitor {
       lastPollAt: now,
       lastPollError: pollError,
     };
+    // Acknowledge first: an unacknowledged alert escalates after 5 minutes; investigations can wait.
+    this.deps.afterPoll?.();
     for (const e of events) this.deps.onEvent(e);
   }
 

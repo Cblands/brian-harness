@@ -24,6 +24,10 @@ export interface LogSource {
   describe(): string;
   tools(): ToolDef<never>[];
   health(): SourceHealthInfo;
+  /** Resolves once the source knows what it can do (e.g. the AWS CLI was looked up). */
+  ready?(): Promise<void>;
+  /** Tool-name prefixes this source replaces in investigations while it works (aws_cli over cw_*). */
+  supersedes?(): string[];
 }
 
 /** A credential problem the user fixes outside Brian (e.g. `aws sso login`). Tool calls return it as text. */

@@ -21,6 +21,7 @@ import type { Jobs } from '../../jobs/jobs';
 import type { McpClients } from '../../mcp/client';
 import type { Tracker } from '../../metrics/metrics';
 import type { OnCallWrites } from '../../oncall/actions';
+import type { Investigator } from '../../oncall/investigator';
 import type { OnCallMonitor } from '../../oncall/monitor';
 import type { OnCall } from '../../oncall/oncall';
 import type { Runbooks } from '../../oncall/runbooks';
@@ -77,6 +78,7 @@ export interface HandlerDeps {
   onCallMonitor: OnCallMonitor;
   onCallWrites: OnCallWrites;
   runbooks: Runbooks;
+  investigator: Investigator;
   pickFiles(filters: { name: string; extensions: string[] }[]): Promise<string[]>;
   oncallExtras: { awsProfiles(): string[]; checkSources(): Promise<OnCallStatus>; awsLogin(profile: string): Promise<void>; changed(): void };
 }

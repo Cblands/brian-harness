@@ -12,6 +12,15 @@ export interface ToolCtx {
   runId?: string | null;
   trusted?: boolean;
   signal?: AbortSignal;
+  /** Caps a run's tool use (on-call investigations): calls allowed, used so far, and a deadline. Shared by reference. */
+  budget?: ToolBudget;
+}
+
+export interface ToolBudget {
+  maxCalls: number;
+  used: number;
+  /** After this (epoch ms) calls are refused so the model writes up what it has. */
+  deadline: number | null;
 }
 
 /**
@@ -114,6 +123,15 @@ export class ToolRegistry {
       return { output: r.output.length > MAX_RESULT_CHARS ? `${r.output.slice(0, MAX_RESULT_CHARS)}\n… (truncated)` : r.output, isError: r.isError };
     };
     if (!t) return done({ output: `Unknown tool ${name}`, isError: true });
+    const b = ctx.budget;
+    if (b && b.used >= b.maxCalls)
+      return done({
+        output: `Tool budget used up (${b.maxCalls} calls). Write the report now with what you have, and list what you could not check.`,
+        isError: true,
+      });
+    if (b?.deadline && Date.now() > b.deadline)
+      return done({ output: 'Time budget used up. Write the report now with what you have, and list what you could not check.', isError: true });
+    if (b) b.used++;
     const parsed = t.inputSchema.safeParse(rawInput ?? {});
     if (!parsed.success) return done({ output: `Invalid input for ${name}: ${parsed.error.message}`, isError: true });
     try {

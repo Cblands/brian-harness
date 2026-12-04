@@ -4,11 +4,11 @@ import { api, formatRelative } from '../api';
 import { HowTo } from '../components/HowTo';
 import { useIpcQuery } from '../hooks/useIpcQuery';
 import { useSettings } from '../hooks/useSettings';
-import { useData } from '../stores/data';
+import { levelOf, useData } from '../stores/data';
 import { AWS_REGIONS, HEALTH_LABEL, NewRelicAccountIdsField, SecretRow, TextField, type OnCallPatch } from './oncall/shared';
 import { RunbooksCard } from './Runbooks';
 
-/** Settings › On-call: OpsGenie, log sources, runbooks. */
+/** Settings › On-call: OpsGenie, log sources, investigation limits, runbooks. */
 export function OnCallPanel() {
   const { showError, navigate } = useData();
   // Optimistic: controls reflect the change immediately; the saved result replaces it.
@@ -29,7 +29,8 @@ export function OnCallPanel() {
       <HowTo id="oncall">
         <p>
           Brian polls OpsGenie for alerts that are yours (owner or recipient), puts each one in the Inbox (P1–P3 not yet acknowledged need you; P4–P5 and
-          acknowledged ones go to Activity), and closes the row when the alert closes.
+          acknowledged ones go to Activity), and closes the row when the alert closes. The investigation agent then reads the runbook, logs and metrics and
+          writes a report.
         </p>
         <p>
           Everything is read-only unless you raise <code>opsgenie.ack</code>, <code>opsgenie.note</code> or <code>opsgenie.close</code> in Settings › Autonomy
@@ -126,12 +127,13 @@ export function OnCallPanel() {
           )}
           {status?.onCall.detail && <span className="muted">{status.onCall.detail}</span>}
           <span className="muted">
-            Off call, Brian doesn&apos;t act on alerts (no banners) and only fetches them as often as you set below;
+            Off call, Brian doesn&apos;t act on alerts (no banners, auto-ack or investigations) and only fetches them as often as you set below;
             {s.onCallMode === 'schedule'
               ? ' it still checks your schedule every minute, so a shift start is noticed in time to acknowledge.'
               : ' flipping the switch on starts polling at once.'}
           </span>
         </div>
+        <AutoAckRow pollSeconds={s.pollSeconds} />
         <div className="row wrap small">
           <label className="row" title="While you're off call Brian doesn't act on alerts, so it only keeps them current">
             Off call, check alerts every
@@ -182,6 +184,91 @@ export function OnCallPanel() {
       </div>
       <AwsCard s={s} save={save} status={status} onStatus={setStatus} />
       <NewRelicCard s={s} save={save} status={status} onSettings={setS} onStatus={setStatus} />
+      <div className="card stack" data-testid="oncall-investigation">
+        <strong>Investigations</strong>
+        <span className="muted small">
+          While you&apos;re on call, the built-in agent <em>Investigate my alerts</em> runs the On-call Investigator on new P1–P3 alerts of yours, once per
+          incident: alerts that look the same (same source and message apart from numbers, ids and hosts) within the incident window share one investigation
+          (also when they keep coming back hours apart), the investigator looks back over the related window for incidents with the same root cause, and in an
+          alert storm only the first few incidents in any 5 minutes are investigated (the rest are marked, and you get a banner). Change its trigger, account or
+          model in Agents. Each run is limited to:
+        </span>
+        <div className="row wrap small">
+          <label className="row">
+            Tool calls
+            <input
+              type="number"
+              min={1}
+              max={200}
+              value={s.investigate.maxToolCalls}
+              onChange={(e) => void save({ investigate: { ...s.investigate, maxToolCalls: Number(e.target.value) || 1 } })}
+              style={{ width: 64 }}
+            />
+          </label>
+          <label className="row">
+            Minutes
+            <input
+              type="number"
+              min={1}
+              max={60}
+              value={s.investigate.maxMinutes}
+              onChange={(e) => void save({ investigate: { ...s.investigate, maxMinutes: Number(e.target.value) || 1 } })}
+              style={{ width: 64 }}
+            />
+          </label>
+          <label
+            className="row"
+            title="Lookalike alerts within this long of the last one are one incident, even if the earlier ones closed (an alert that comes back every few hours stays one incident)"
+          >
+            Incident window (h)
+            <input
+              type="number"
+              min={1}
+              max={168}
+              value={Math.round(s.investigate.incidentWindowMinutes / 60)}
+              onChange={(e) => void save({ investigate: { ...s.investigate, incidentWindowMinutes: (Number(e.target.value) || 1) * 60 } })}
+              style={{ width: 56 }}
+            />
+          </label>
+          <label className="row" title="How far back the investigator looks for other incidents that may have the same root cause">
+            Related look-back (h)
+            <input
+              type="number"
+              min={1}
+              max={720}
+              value={s.investigate.relatedHours}
+              onChange={(e) => void save({ investigate: { ...s.investigate, relatedHours: Number(e.target.value) || 1 } })}
+              style={{ width: 56 }}
+            />
+          </label>
+          <label className="row" title="Alert storms: at most this many automatic investigations start in any 5 minutes">
+            Max per 5 min
+            <input
+              type="number"
+              min={1}
+              max={50}
+              value={s.investigate.stormLimit}
+              onChange={(e) => void save({ investigate: { ...s.investigate, stormLimit: Number(e.target.value) || 1 } })}
+              style={{ width: 56 }}
+            />
+          </label>
+          <label className="row" title="Checked when the run ends (a run over budget is flagged in its report)">
+            Budget $
+            <input
+              type="number"
+              min={0}
+              max={100}
+              step={0.5}
+              value={s.investigate.budgetUsd}
+              onChange={(e) => void save({ investigate: { ...s.investigate, budgetUsd: Number(e.target.value) || 0 } })}
+              style={{ width: 72 }}
+            />
+          </label>
+          <button className="link" onClick={() => navigate({ view: 'agents' })}>
+            Open Agents
+          </button>
+        </div>
+      </div>
       <RunbooksCard envs={s.aws} />
     </div>
   );
@@ -348,6 +435,52 @@ function NewRelicCard({
         </button>
       </div>
     </div>
+  );
+}
+
+/** A task kind as an on/off switch: Act and report (on) or Observe (off). */
+function KindSwitch({ kind, label, children }: { kind: string; label: string; children: React.ReactNode }) {
+  const { taskTypes, showError, loadTaskTypes } = useData();
+  const level = levelOf(taskTypes, kind);
+  const on = level === 'act_and_report';
+  return (
+    <div className="stack small" data-testid={`switch-${kind}`}>
+      <label className="row">
+        <input
+          type="checkbox"
+          aria-label={label}
+          checked={on}
+          onChange={(e) =>
+            api
+              .invoke('autonomy:set', { kind, level: e.target.checked ? 'act_and_report' : 'observe' })
+              .then(() => loadTaskTypes())
+              .catch(showError)
+          }
+        />
+        <strong>{label}</strong>
+      </label>
+      <span className="muted">
+        {children}
+        {level !== 'observe' && !on ? ` ${kind} is at ${level} in Settings › Autonomy, so these wait for your approval in On-call.` : ''}
+      </span>
+    </div>
+  );
+}
+
+function AutoAckRow({ pollSeconds }: { pollSeconds: number }) {
+  return (
+    <>
+      <KindSwitch kind="opsgenie.auto_ack" label="Auto-acknowledge while on call">
+        Acknowledge my alerts automatically while I&apos;m on call, as soon as a poll sees them (before any investigation), as me. Nothing in OpsGenie says it
+        was automatic. Escalation can follow within minutes, so while this is on Brian polls at least every 60 s
+        {pollSeconds > 60 || pollSeconds === 0 ? ' (your interval is longer, so 60 s is used)' : ''}, retries a failed ack on every poll, and shows a banner
+        (even in quiet hours) if an alert is still unacknowledged 3 minutes after it fired.
+      </KindSwitch>
+      <KindSwitch kind="opsgenie.note" label="Note the finding on the alert">
+        After each investigation, add one or two plain sentences to the alert in OpsGenie (what&apos;s wrong, the first step), as me. Off: the note waits as a
+        proposal you approve in On-call (or isn&apos;t written at Observe).
+      </KindSwitch>
+    </>
   );
 }
 

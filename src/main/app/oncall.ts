@@ -1,9 +1,13 @@
 import type { OnCallSettings } from '@shared/oncall';
 import type { EventBus } from '../agents/events';
 import type { Proposals } from '../autonomy/proposals';
+import type { Orchestrator } from '../chat/orchestrator';
 import type { Inbox } from '../inbox/inbox';
 import type { NotificationCenter } from '../inbox/notifications';
+import type { Jobs } from '../jobs/jobs';
 import { OnCallWrites, registerOnCallExecutors } from '../oncall/actions';
+import { AutoAcker } from '../oncall/autoAck';
+import { Investigator } from '../oncall/investigator';
 import { AlertLogSource } from '../oncall/logs/alertLogs';
 import { AwsCliSource } from '../oncall/logs/awsCli';
 import { CloudWatchSource, listAwsProfiles } from '../oncall/logs/cloudwatch';
@@ -18,11 +22,11 @@ import { resolveShellPath } from '../platform/shellEnv';
 import { runInTerminal } from '../platform/terminal';
 import { shq } from '../providers/accounts';
 import type { ToolRegistry } from '../tools/registry';
-import type { Core } from './context';
+import type { Core, Ref } from './context';
 
 /**
- * Alerts: the on-call monitor with its provider clients, its (re)scheduling, the alert writes
- * and the OnCall service the views talk to.
+ * Alerts: the on-call monitor with its provider clients, its (re)scheduling, the alert writes,
+ * auto-ack and the OnCall service the views talk to.
  */
 function wireOnCallAlerts(d: {
   core: Core;
@@ -61,18 +65,30 @@ function wireOnCallAlerts(d: {
     banner: (n) => notifier.bannerNow(n),
     onEvent: (e) => bus.emit(e),
     onOnCallChanged: () => rescheduleOnCall(false),
+    afterPoll: () => {
+      autoAcker.run();
+      oncall.sweepProposals();
+    },
     onChanged: oncallChanged,
   });
   const rescheduleOnCall = (runNow = true) => {
     const s = onCallMonitor.settings();
-    // On call: the poll interval.
+    // On call: the poll interval, and at most 60 s while auto-ack is on (OpsGenie escalates at 5 min).
     // Off call: a tick every 60 s checks the schedule (one small request per schedule) so a shift
-    // start is noticed within a minute; alerts themselves are only fetched every
+    // start is caught in time for auto-ack; alerts themselves are only fetched every
     // offCallPollMinutes. With the manual switch nothing changes until it's flipped.
+    const onSecs = autoAcker.enabled() ? (s.pollSeconds > 0 ? Math.min(s.pollSeconds, 60) : 60) : s.pollSeconds;
     const offSecs = s.onCallMode === 'schedule' ? 60 : s.offCallPollMinutes * 60;
-    monitors.scheduleSeconds(onCallMonitor, s.enabled && s.hasReadKey ? (onCallMonitor.onCall.onCall ? s.pollSeconds : offSecs) : 0, runNow);
+    monitors.scheduleSeconds(onCallMonitor, s.enabled && s.hasReadKey ? (onCallMonitor.onCall.onCall ? onSecs : offSecs) : 0, runNow);
   };
   const onCallWrites = new OnCallWrites(proposals, repos);
+  const autoAcker = new AutoAcker({
+    repos,
+    writes: onCallWrites,
+    onCall: () => onCallMonitor.onCall.onCall,
+    banner: (n) => notifier.bannerNow(n),
+    onChanged: oncallChanged,
+  });
   const oncall = new OnCall({
     repos,
     secrets: keyedSecrets,
@@ -148,8 +164,10 @@ function wireLogSources(d: {
   for (const src of logSources) for (const t of src.tools()) tools.register(t);
   oncall.logSources = { aws: () => cloudwatch.envHealth(), awsCli: () => awsCli.info(), newRelic: () => newrelic.health() };
 
-  return { cloudwatch, newrelic };
+  return { cloudwatch, newrelic, logSources };
 }
+
+type LogSources = ReturnType<typeof wireLogSources>;
 
 /** Runbooks: per-alert instructions for investigations. */
 function wireRunbooks(d: { core: Core }): Runbooks {
@@ -172,6 +190,65 @@ function wireRunbookDecorations(d: { core: Core; oncall: OnCall; runbooks: Runbo
       return r ? { id: r.id, name: r.name } : null;
     },
   };
+}
+
+/** The investigator: reads logs and runbooks for an alert. */
+function wireInvestigator(d: {
+  core: Core;
+  orchestrator: Orchestrator;
+  jobs: Jobs;
+  tools: ToolRegistry;
+  notifier: NotificationCenter;
+  runbooks: Runbooks;
+  logSources: LogSources['logSources'];
+  onCallMonitor: OnCallMonitor;
+  onCallWrites: OnCallWrites;
+  oncallChanged(): void;
+  /** Filled here; the agent runner was made first. */
+  investigatorRef: Ref<Investigator>;
+}): Investigator {
+  const { repos, tracker } = d.core;
+  const { orchestrator, jobs, tools, notifier, runbooks, logSources, onCallMonitor, onCallWrites, oncallChanged, investigatorRef } = d;
+
+  const investigator = (investigatorRef.current = new Investigator({
+    repos,
+    orchestrator,
+    jobs,
+    tools,
+    runbooks,
+    sources: () => logSources,
+    settings: () => onCallMonitor.settings(),
+    writes: onCallWrites,
+    tracker,
+    banner: (n) => notifier.bannerNow(n),
+    onChanged: oncallChanged,
+  }));
+
+  return investigator;
+}
+
+/** Re-investigate on alert.updated when the alert's runbook asks for it (and the built-in agent is on). */
+function wireReinvestigateOnUpdate(d: { core: Core; bus: EventBus; runbooks: Runbooks; investigator: Investigator }): void {
+  const { repos } = d.core;
+  const { bus, runbooks, investigator } = d;
+
+  bus.on((e) => {
+    if (e.name !== 'alert.updated' || !e.payload.alertId) return;
+    const a = repos.alerts.get(e.payload.alertId);
+    const agent = repos.agents.bySeedKey('investigate-alerts');
+    if (!a || !agent?.enabled || !runbooks.forAlert(a)?.reinvestigateOnUpdate || repos.investigations.running(a.id)) return;
+    try {
+      investigator.start(a.id, {
+        trigger: 'update',
+        accountId: agent.accountId,
+        providerId: agent.providerId,
+        modelId: agent.modelId,
+        agent: { id: agent.id, trusted: agent.trusted },
+      });
+    } catch {
+      /* the alert went away meanwhile */
+    }
+  });
 }
 
 /** What the On-call settings and health strip ask of the log sources over IPC. */
@@ -233,7 +310,7 @@ function wireOnCallExecutors(d: {
 }
 
 /**
- * On-call: alerts, log sources and runbooks, wired in the
+ * On-call: alerts, log sources, runbooks and the investigator, wired in the
  * order they have always been built in.
  */
 export function wireOnCall(d: {
@@ -244,16 +321,24 @@ export function wireOnCall(d: {
   proposals: Proposals;
   notifier: NotificationCenter;
   inbox: Inbox;
+  orchestrator: Orchestrator;
+  jobs: Jobs;
+  investigatorRef: Ref<Investigator>;
 }) {
+  const { repos } = d.core;
+
+  repos.investigations.recoverInterrupted();
   const alerts = wireOnCallAlerts({ ...d, resetCloudwatch: () => logs.cloudwatch.reset() });
   const { oncallChanged, onCallProvider, onCallMonitor, rescheduleOnCall, onCallWrites, oncall } = alerts;
   const logs = wireLogSources({ ...d, onCallMonitor, oncall, oncallChanged });
   const runbooks = wireRunbooks(d);
+  const investigator = wireInvestigator({ ...d, runbooks, logSources: logs.logSources, onCallMonitor, onCallWrites, oncallChanged });
+  wireReinvestigateOnUpdate({ ...d, runbooks, investigator });
   wireRunbookDecorations({ ...d, oncall, runbooks });
   const oncallExtras = oncallSourceExtras({ cloudwatch: logs.cloudwatch, newrelic: logs.newrelic, oncall, onCallMonitor, oncallChanged });
   wireOnCallExecutors({ ...d, onCallMonitor, onCallProvider, oncallChanged });
 
-  return { oncall, onCallMonitor, onCallWrites, rescheduleOnCall, oncallExtras, runbooks };
+  return { oncall, onCallMonitor, onCallWrites, rescheduleOnCall, oncallExtras, runbooks, investigator };
 }
 
 export type OnCallWiring = ReturnType<typeof wireOnCall>;

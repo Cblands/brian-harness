@@ -1,4 +1,13 @@
-import type { AlertDetail, AlertListItem, OnCallSettings, OnCallStatus } from '@shared/oncall';
+import {
+  alertRef,
+  type Alert,
+  type AlertDetail,
+  type AlertListItem,
+  type Incident,
+  type Investigation,
+  type OnCallSettings,
+  type OnCallStatus,
+} from '@shared/oncall';
 import type { InvokeRequest } from '@shared/ipc';
 import type { Repos } from '../db/repos/index';
 import type { KeyedSecrets } from '../providers/secrets';
@@ -69,6 +78,14 @@ export class OnCall {
       set('newrelic_region', p.newRelic.region);
       set('newrelic_account_ids', JSON.stringify([...new Set(p.newRelic.accountIds)]));
     }
+    if (p.investigate !== undefined) {
+      set('investigate_max_tool_calls', String(p.investigate.maxToolCalls));
+      set('investigate_max_minutes', String(p.investigate.maxMinutes));
+      set('investigate_budget_usd', String(p.investigate.budgetUsd));
+      set('incident_window_minutes', String(p.investigate.incidentWindowMinutes));
+      set('investigate_related_hours', String(p.investigate.relatedHours));
+      set('investigate_storm_limit', String(p.investigate.stormLimit));
+    }
     // Anything that changes what a poll sees (or whether I'm on call) polls again now.
     if (
       [p.enabled, p.pollSeconds, p.offCallPollMinutes, p.query, p.teamQuery, p.username, p.region, p.onCallMode, p.manualOnCall, p.schedules].some(
@@ -94,15 +111,38 @@ export class OnCall {
     const out = new Map<string, AlertListItem['proposals']>();
     for (const p of this.deps.repos.proposals.list({ status: 'proposed', sourceKind: 'alert', limit: 500 })) {
       const alertId = (p.sourceId ?? '').split(':')[0]!;
-      out.set(alertId, [...(out.get(alertId) ?? []), { id: p.id, taskKind: p.taskKind, title: p.title, preview: p.previewMd }]);
+      out.set(alertId, [...(out.get(alertId) ?? []), { id: p.id, taskKind: p.taskKind, title: p.title, preview: p.previewMd, actor: p.actor }]);
     }
     return out;
+  }
+
+  /**
+   * Retires proposals the alert overtook: any for a closed alert, and acks for an alert that is
+   * already acknowledged (e.g. by auto-ack or someone else). Runs after every poll.
+   */
+  sweepProposals(now = Date.now()): number {
+    const { repos } = this.deps;
+    let n = 0;
+    for (const p of repos.proposals.list({ status: 'proposed', sourceKind: 'alert', limit: 500 })) {
+      const a = repos.alerts.get((p.sourceId ?? '').split(':')[0]!);
+      const why =
+        !a || a.status === 'closed'
+          ? 'The alert closed'
+          : a.acknowledged && (p.taskKind === 'opsgenie.ack' || p.taskKind === 'opsgenie.auto_ack')
+            ? 'The alert is already acknowledged'
+            : null;
+      if (why && repos.proposals.transition(p.id, ['proposed'], 'rejected', { errorText: why, decidedAt: now })) n++;
+    }
+    if (n) this.deps.onChanged();
+    return n;
   }
 
   /** My open alerts that need me, plus waiting alert proposals (the On-call nav badge). */
   attention(): number {
     const { repos } = this.deps;
-    const needs = repos.alerts.listOpen().filter((a) => a.scope === 'mine' && alertTier(a) === 'attention').length;
+    const needs = repos.alerts
+      .listOpen()
+      .filter((a) => a.scope === 'mine' && (alertTier(a) === 'attention' || repos.investigations.latest(a.id)?.verdict === 'needs_human')).length;
     return needs + [...this.proposalsByAlert().values()].reduce((n, l) => n + l.length, 0);
   }
 
@@ -121,10 +161,36 @@ export class OnCall {
     const { repos } = this.deps;
     const a = repos.alerts.get(id);
     if (!a) return null;
+    // An alert in an incident shares the incident's investigation.
+    const incident = repos.incidents.resolve(a.incidentId);
+    const inv = repos.investigations.latest(a.id) ?? (incident?.investigationId ? repos.investigations.get(incident.investigationId) : null);
     return {
+      incident: incident
+        ? {
+            id: incident.id,
+            title: incident.title,
+            status: incident.status,
+            alertCount: incident.alertCount,
+            firstAlertId: incident.firstAlertId,
+            skippedReason: incident.skippedReason,
+            mergedInto: incident.mergedInto,
+          }
+        : null,
       ...a,
       runbook: this.decorations?.runbookFor(a.id) ?? null,
       proposals: proposals.get(a.id) ?? [],
+      investigation: inv
+        ? {
+            id: inv.id,
+            alertId: inv.alertId,
+            status: inv.status,
+            verdict: inv.verdict,
+            confidence: inv.confidence,
+            cause: inv.cause,
+            noteId: inv.noteId,
+            finishedAt: inv.finishedAt,
+          }
+        : null,
     };
   }
 
@@ -137,10 +203,33 @@ export class OnCall {
     const { repos } = this.deps;
     const alert = this.item(id);
     if (!alert) throw new Error('Unknown alert');
+    const incident = repos.incidents.resolve(alert.incidentId);
     return {
       alert,
       notes: repos.alertNotes.list(id),
       logs: repos.alertLogs.list(id),
+      investigations: this.investigationsFor(alert, incident),
     };
+  }
+
+  /**
+   * The investigations an alert's drawer shows: its own and its incident's (an alert that joined
+   * an incident is covered by the investigation of another alert in it), newest first.
+   */
+  private investigationsFor(alert: Alert, incident: Incident | null): AlertDetail['investigations'] {
+    const { repos } = this.deps;
+    const members = incident ? repos.incidents.alerts(incident.id) : [];
+    const refs = new Map([alert, ...members].map((x) => [x.id, alertRef(x)]));
+    const all = new Map<string, Investigation>();
+    for (const id of refs.keys()) for (const i of repos.investigations.forAlert(id)) all.set(i.id, i);
+    const covering = incident?.investigationId ? repos.investigations.get(incident.investigationId) : null;
+    if (covering && !all.has(covering.id)) {
+      all.set(covering.id, covering);
+      const other = repos.alerts.get(covering.alertId);
+      if (other) refs.set(other.id, alertRef(other));
+    }
+    return [...all.values()]
+      .sort((x, y) => y.startedAt - x.startedAt || (y.id > x.id ? 1 : -1))
+      .map((i) => ({ ...i, via: i.alertId === alert.id ? null : (refs.get(i.alertId) ?? i.alertId.slice(0, 8)) }));
   }
 }

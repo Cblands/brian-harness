@@ -80,7 +80,8 @@ export type TurnOrigin =
   | { kind: 'user' }
   | { kind: 'agent'; agentId: string; runId: string }
   | { kind: 'pr_review'; prId: string; reviewId: string }
-  | { kind: 'pipeline'; prId: string; runId: string; stageRunId: string };
+  | { kind: 'pipeline'; prId: string; runId: string; stageRunId: string }
+  | { kind: 'investigation'; alertId: string; investigationId: string };
 
 export type ErrorKind = 'rate_limit' | 'auth' | 'unavailable' | 'overloaded' | 'aborted' | 'other';
 

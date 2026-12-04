@@ -3,6 +3,7 @@ import { app } from 'electron';
 import { EventBus } from './agents/events';
 import type { Proposals } from './autonomy/proposals';
 import { GhClient } from './github/client';
+import type { Investigator } from './oncall/investigator';
 import type { PipelineEngine } from './pipeline/engine';
 import { MonitorScheduler } from './platform/monitors';
 import { ProcessRegistry } from './platform/procs';
@@ -75,7 +76,9 @@ app.whenReady().then(() => {
 
   // ---- Agents, pipelines ----
   seedBuiltinAgents({ core });
-  const agents = wireAgents({ core, bus, orchestrator, jobs, inbox, reviewer: prs.reviewer });
+  // On-call is wired after agents; the investigate-alerts agent reaches the investigator by ref.
+  const investigatorRef: Ref<Investigator> = { current: null };
+  const agents = wireAgents({ core, bus, orchestrator, jobs, inbox, reviewer: prs.reviewer, investigatorRef });
   const pipeline = wirePipelines({
     core,
     gh,
@@ -103,6 +106,9 @@ app.whenReady().then(() => {
     proposals,
     notifier,
     inbox,
+    orchestrator,
+    jobs,
+    investigatorRef,
   });
   const catalog = wireModelCatalog({ core, notifier });
 

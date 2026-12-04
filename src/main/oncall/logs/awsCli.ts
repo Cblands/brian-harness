@@ -182,6 +182,14 @@ export class AwsCliSource implements LogSource {
     return { health: 'ok', detail: null };
   }
 
+  async ready(): Promise<void> {
+    await this.locate();
+  }
+
+  supersedes(): string[] {
+    return this.health().health === 'ok' ? ['cw_'] : [];
+  }
+
   private env(label: string): AwsEnv {
     const envs = this.deps.envs();
     const e = envs.find((x) => x.label.toLowerCase() === label.toLowerCase());

@@ -37,8 +37,8 @@ export function ProfilePanel() {
       <HowTo id="profile">
         <p>
           Your profile tells every model who you are: your role, teams, the services you own, your environments and how replies should sound. It is added to the
-          system prompt of every chat turn and agent run, on every account, before the persona, so keep it short: the limit is{' '}
-          {MAX_PROFILE_TOKENS.toLocaleString()} tokens.
+          system prompt of every chat turn and agent run (including on-call investigations), on every account, before the persona, so keep it short: the limit
+          is {MAX_PROFILE_TOKENS.toLocaleString()} tokens.
         </p>
         <p>
           Lines inside <code>{'<!-- -->'}</code> are hints for you and are never sent. Sections you leave empty are skipped. Nothing here leaves this Mac except

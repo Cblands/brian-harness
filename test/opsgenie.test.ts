@@ -7,6 +7,8 @@ import { OnCallError } from '../src/main/oncall/providers/types';
 import { Proposals } from '../src/main/autonomy/proposals';
 import { OnCallWrites, registerOnCallExecutors } from '../src/main/oncall/actions';
 import { Jobs } from '../src/main/jobs/jobs';
+import { AutoAcker } from '../src/main/oncall/autoAck';
+import { alertFingerprint } from '../src/shared/oncall';
 import { eventCount, testDb } from './helpers/db';
 // @ts-expect-error plain .mjs test fixture
 import { matches, startFakeOpsGenie } from '../e2e/fakes/fake-opsgenie.mjs';
@@ -280,9 +282,9 @@ describe('OpsGenie writes', () => {
     const a = fake.addAlert({ message: 'm', owner: ME, priority: 'P2' });
     await monitor.poll();
 
-    await expect(writes.propose('opsgenie.ack', a.id)).rejects.toThrow(/Observe/);
+    await expect(writes.propose('opsgenie.ack', a.id, { agent: { id: 'inv', trusted: false } })).rejects.toThrow(/Observe/);
     repos.autonomy.set('opsgenie.ack', 'act_with_approval');
-    const r = await writes.propose('opsgenie.ack', a.id);
+    const r = await writes.propose('opsgenie.ack', a.id, { agent: { id: 'inv', trusted: false } });
     expect(r.executed).toBe(false);
     expect(fake.get(a.id).acknowledged).toBe(false);
     await proposals.approve(r.proposal.id);
@@ -293,5 +295,189 @@ describe('OpsGenie writes', () => {
     expect(repos.alerts.get(a.id)!.acknowledged).toBe(true);
     expect(events.at(-1)!.name).toBe('alert.acked');
     expect(count('alert_acked')).toBe(1);
+  });
+});
+
+describe('auto-ack while on call', () => {
+  function withAutoAck(writeKey = 'og-write') {
+    const { db, repos, tracker } = testDb();
+    const store = new Map<string, string>([[OPSGENIE_READ_KEY, 'og-read']]);
+    repos.settings.set('opsgenie_username', ME);
+    repos.settings.set('oncall_mode', 'manual');
+    repos.settings.set('oncall_manual', '1');
+    const order: string[] = [];
+    const banners: { title: string; bypassQuiet: boolean }[] = [];
+    const inboxNotes: string[] = [];
+    let now = Date.now();
+    const proposals = new Proposals({
+      repos,
+      jobs: new Jobs(repos, () => {}),
+      tracker,
+      notifier: { notify: (n) => (inboxNotes.push(n.title), true) },
+      onChanged: () => {},
+    });
+    const client = new OpsGenieClient({ apiKey: 'og-read', region: 'us', baseUrl: fake.base });
+    const monitor: OnCallMonitor = new OnCallMonitor({
+      repos,
+      secrets: { get: (k: string) => store.get(k) ?? null },
+      provider: () => client,
+      tracker,
+      banner: (n) => banners.push({ title: n.title, bypassQuiet: n.bypassQuiet }),
+      onEvent: (e) => order.push(e.name),
+      afterPoll: () => order.push(...acker.run().map(() => 'ack')),
+      onChanged: () => {},
+    });
+    registerOnCallExecutors(proposals, {
+      repos,
+      tracker,
+      writer: () => ({ provider: new OpsGenieClient({ apiKey: writeKey, region: 'us', baseUrl: fake.base, writeWaitMs: 2000 }), user: ME }),
+      refresh: (id) => monitor.refresh(id),
+      report: (p, o) => o.error && banners.push({ title: `Failed: ${p.title}`, bypassQuiet: true }),
+    });
+    const acker = new AutoAcker({
+      repos,
+      writes: new OnCallWrites(proposals, repos),
+      onCall: () => monitor.onCall.onCall,
+      banner: (n) => banners.push({ title: n.title, bypassQuiet: n.bypassQuiet }),
+      onChanged: () => {},
+      now: () => now,
+    });
+    const count = (k: string) => eventCount(db, k);
+    return { db, repos, monitor, acker, order, banners, inboxNotes, count, setNow: (t: number) => (now = t) };
+  }
+
+  it('is off until opsgenie.auto_ack is raised (Observe by default)', async () => {
+    const { monitor, acker } = withAutoAck();
+    await monitor.poll();
+    const a = fake.addAlert({ message: 'm', owner: ME, priority: 'P2' });
+    await monitor.poll();
+    await acker.idle();
+    expect(fake.get(a.id).acknowledged).toBe(false);
+  });
+
+  it('acknowledges on the poll that first sees the alert, before any event goes out, as me, without an Inbox item', async () => {
+    const { db, repos, monitor, acker, order, inboxNotes, count } = withAutoAck();
+    repos.autonomy.set('opsgenie.auto_ack', 'act_and_report');
+    await monitor.poll();
+    const a = fake.addAlert({ message: 'DB down', owner: ME, priority: 'P1' });
+    await monitor.poll();
+    expect(order).toEqual(['ack', 'alert.opened']);
+    await acker.idle();
+    expect(fake.get(a.id)).toMatchObject({ acknowledged: true, report: { acknowledgedBy: ME } });
+    // A plain ack as me: no note, and the request source is me, not Brian.
+    expect(fake.get(a.id).notes).toEqual([]);
+    expect(fake.state.requests[Object.keys(fake.state.requests).at(-1)!]).toMatchObject({ source: ME, user: ME });
+    expect(repos.alerts.get(a.id)).toMatchObject({ acknowledged: true });
+    expect(repos.alerts.get(a.id)!.autoAckedAt).toBeGreaterThan(0);
+    expect(db.prepare("SELECT actor, result FROM audit_log WHERE task_kind = 'opsgenie.auto_ack'").get() as { actor: string; result: string }).toEqual({
+      actor: 'agent',
+      result: 'ok',
+    });
+    expect(count('alert_acked')).toBe(1);
+    expect(inboxNotes).toEqual([]);
+    // Nothing more to do on the next poll.
+    await monitor.poll();
+    await acker.idle();
+    expect(fake.state.calls.filter((c: { path: string }) => c.path.endsWith('/acknowledge'))).toHaveLength(1);
+  });
+
+  it('does nothing off call', async () => {
+    const { repos, monitor, acker } = withAutoAck();
+    repos.autonomy.set('opsgenie.auto_ack', 'act_and_report');
+    repos.settings.set('oncall_manual', '0');
+    await monitor.poll();
+    const a = fake.addAlert({ message: 'm', owner: ME, priority: 'P1' });
+    await monitor.poll();
+    await acker.idle();
+    expect(fake.get(a.id).acknowledged).toBe(false);
+  });
+
+  it('retries a failed ack every poll and warns (through quiet hours) 3 minutes after the alert fired', async () => {
+    const { repos, monitor, acker, banners, setNow } = withAutoAck('og-read'); // a key without write rights
+    repos.autonomy.set('opsgenie.auto_ack', 'act_and_report');
+    await monitor.poll();
+    const a = fake.addAlert({ message: 'DB down', owner: ME, priority: 'P1' });
+    await monitor.poll();
+    await acker.idle();
+    await monitor.poll();
+    await acker.idle();
+    const tries = fake.state.calls.filter((c: { path: string }) => c.path.endsWith('/acknowledge')).length;
+    expect(tries).toBe(2);
+    expect(fake.get(a.id).acknowledged).toBe(false);
+    expect(banners.filter((b) => b.title.startsWith('Failed: Auto-acknowledge'))).toHaveLength(2);
+    setNow(fake.get(a.id).createdAt + 3 * 60_000 + 1000);
+    await monitor.poll();
+    await acker.idle();
+    const warn = banners.find((b) => b.title === `Acknowledge P1 #${a.tinyId} now`);
+    expect(warn).toMatchObject({ bypassQuiet: true });
+  });
+});
+
+describe('incidents', () => {
+  it('fingerprints alerts that are the same thing alike', () => {
+    const f = (message: string, source = 'node-exporter') => alertFingerprint({ message, source });
+    expect(f('Disk 91% on batch-7')).toBe(f('Disk 93.5% on batch-12'));
+    expect(f('Pod api-7f9c8d6b5-x2x on 10.0.3.17:8080 OOMKilled')).toBe(f('Pod api-5d4c3b2a1-q9q on 10.0.9.2:8080 OOMKilled'));
+    expect(f('Job 4f1d2c3a-1111-2222-3333-444455556666 failed')).toBe(f('Job 9e8d7c6b-aaaa-bbbb-cccc-ddddeeeeffff failed'));
+    expect(f('Disk 91% on batch-7')).not.toBe(f('Memory 91% on batch-7'));
+    expect(f('Disk 91% on batch-7', 'datadog')).not.toBe(f('Disk 91% on batch-7'));
+  });
+
+  it('groups lookalike alerts in the window into one incident and resolves it when they all close', async () => {
+    const { repos, monitor, events } = setup();
+    await monitor.poll();
+    const ids = Array.from(
+      { length: 20 },
+      (_, i) => fake.addAlert({ message: `Disk ${80 + i}% on batch-${i}`, source: 'node-exporter', owner: ME, priority: i === 7 ? 'P1' : 'P3' }).id,
+    );
+    const other = fake.addAlert({ message: 'Payments 5xx above 2%', owner: ME, priority: 'P2' });
+    await monitor.poll();
+    const incs = new Set(ids.map((id) => repos.alerts.get(id)!.incidentId));
+    expect(incs.size).toBe(1);
+    const inc = repos.incidents.get([...incs][0]!)!;
+    expect(inc).toMatchObject({ alertCount: 20, priority: 'P1', status: 'open' });
+    expect(repos.alerts.get(other.id)!.incidentId).not.toBe(inc.id);
+    expect(events.filter((e) => e.name === 'alert.opened').every((e) => !!e.payload.incidentId)).toBe(true);
+    for (const id of ids) fake.closeAlert(id);
+    await monitor.poll();
+    expect(repos.incidents.get(inc.id)!.status).toBe('resolved');
+    // The same thing coming back later (within the window) reopens the incident.
+    const again = fake.addAlert({ message: 'Disk 99% on batch-3', source: 'node-exporter', owner: ME, priority: 'P3' });
+    await monitor.poll();
+    expect(repos.alerts.get(again.id)!.incidentId).toBe(inc.id);
+    expect(repos.incidents.get(inc.id)).toMatchObject({ status: 'open', alertCount: 21 });
+  });
+});
+
+describe('stale alert proposals', () => {
+  it('are retired when the alert is acknowledged (acks) or closes (all)', async () => {
+    const { repos, monitor, tracker } = setup();
+    const { OnCall } = await import('../src/main/oncall/oncall');
+    const proposals = new Proposals({ repos, jobs: new Jobs(repos, () => {}), tracker, onChanged: () => {} });
+    registerOnCallExecutors(proposals, {
+      repos,
+      writer: () => {
+        throw new Error('no writes here');
+      },
+      refresh: async () => {},
+    });
+    const writes = new OnCallWrites(proposals, repos);
+    const oncall = new OnCall({ repos, secrets: { get: () => null, set: () => {}, delete: () => {} }, monitor, reschedule: () => {}, onChanged: () => {} });
+    await monitor.poll();
+    const a = fake.addAlert({ message: 'm', owner: ME, priority: 'P2' });
+    await monitor.poll();
+    repos.autonomy.set('opsgenie.ack', 'propose');
+    repos.autonomy.set('opsgenie.note', 'propose');
+    const ack = await writes.propose('opsgenie.ack', a.id, { agent: { id: 'x', trusted: false } });
+    const note = await writes.propose('opsgenie.note', a.id, { note: 'hi', agent: { id: 'x', trusted: false } });
+    fake.ack(a.id, 'someone@example.com');
+    await monitor.poll();
+    expect(oncall.sweepProposals()).toBe(1);
+    expect(repos.proposals.get(ack.proposal.id)).toMatchObject({ status: 'rejected', errorText: 'The alert is already acknowledged' });
+    expect(repos.proposals.get(note.proposal.id)!.status).toBe('proposed');
+    fake.closeAlert(a.id);
+    await monitor.poll();
+    expect(oncall.sweepProposals()).toBe(1);
+    expect(repos.proposals.get(note.proposal.id)).toMatchObject({ status: 'rejected', errorText: 'The alert closed' });
   });
 });

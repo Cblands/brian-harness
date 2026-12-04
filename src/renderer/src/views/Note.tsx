@@ -11,6 +11,7 @@ const KIND_LABEL: Record<string, string> = {
   ci_failure: 'CI failure',
   comment_review: 'Comment review',
   conflict_resolution: 'Conflict resolution',
+  investigation: 'Investigation',
 };
 
 /** One brain note (pipeline reviews, validations, fix reports…), read-only. */
@@ -22,12 +23,22 @@ export function NoteView({ id }: { id: string }) {
   }, [id, showError]);
   if (!note) return <div className="page" />;
   const pr = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)/.exec(note.sourceRef ?? '');
+  // Investigation reports point at their alert: opsgenie:<id>, or the OpsGenie link (…/alert/detail/<id>/…).
+  const alertId =
+    note.kind === 'investigation'
+      ? (/^opsgenie:(.+)$/.exec(note.sourceRef ?? '')?.[1] ?? /\/alert\/detail\/([^/]+)/.exec(note.sourceRef ?? '')?.[1] ?? null)
+      : null;
   return (
     <div className="page" data-testid="note-view">
       <div className="row">
         {pr && (
           <button className="link" onClick={() => navigate({ view: 'prs', prId: `${pr[1]}#${pr[2]}` })}>
             ← PRs
+          </button>
+        )}
+        {alertId && (
+          <button className="link" onClick={() => navigate({ view: 'oncall', alertId })}>
+            ← On-call
           </button>
         )}
         <span className="spacer" />

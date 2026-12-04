@@ -258,3 +258,16 @@ describe.skipIf(!installed)('aws_cli: the real AWS CLI against e2e/fakes/fake-aw
     expect(fake.state.calls.length).toBe(before);
   });
 });
+
+describe('aws_cli: the SDK tools stay the fallback', () => {
+  it('without the aws binary, aws_cli supersedes nothing (the cw_* tools stay); with it, it replaces them', async () => {
+    const envs: AwsEnv[] = [{ label: 'prod', profile: 'p', region: 'us-east-1' }];
+    const absent = new AwsCliSource({ envs: () => envs, shellPath: async () => '/nowhere', bin: null, onLogin: () => {} });
+    await absent.locate();
+    expect(absent.supersedes()).toEqual([]);
+    expect(absent.health().health).toBe('not_configured');
+    const present = new AwsCliSource({ envs: () => envs, shellPath: async () => '', bin: '/bin/echo', onLogin: () => {} });
+    await present.locate();
+    expect(present.supersedes()).toEqual(['cw_']);
+  });
+});

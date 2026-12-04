@@ -1,5 +1,6 @@
 import type { Agent, AgentRun, AgentRunTrigger, BrianEvent } from '@shared/agents';
 import type { PrReviewInfo } from '@shared/types';
+import type { Investigation } from '@shared/oncall';
 import type { Orchestrator } from '../chat/orchestrator';
 import type { Repos } from '../db/repos/index';
 import { JobCancelled, type Jobs } from '../jobs/jobs';
@@ -17,6 +18,11 @@ export interface AgentRunnerDeps {
     prId: string,
     choice: { accountId: string | null; providerId: string | null; modelId: string | null },
   ): { review: PrReviewInfo; done: Promise<PrReviewInfo> };
+  /** The investigation job (agents with action 'investigate'). */
+  startInvestigation?(
+    alertId: string,
+    choice: { accountId: string | null; providerId: string | null; modelId: string | null; agent: { id: string; trusted: boolean } },
+  ): { done: Promise<Investigation | null>; skipped?: string };
   /** Text for an "About the user" section of the agent prompt. The app leaves it unset: the core profile travels in the system prompt. */
   brainProfile?(): string | null;
   /** Agents, runs or the inbox changed. */
@@ -166,6 +172,7 @@ export class AgentRunner {
     const conversationId = this.ensureConversation(agent);
     const trigger = run.trigger;
     const prId = trigger.kind === 'event' ? (trigger.event.payload.prId ?? null) : null;
+    const alertId = trigger.kind === 'event' ? (trigger.event.payload.alertId ?? null) : null;
     const job = this.deps.jobs.start({
       id: runId,
       kind: 'agent_run',
@@ -176,9 +183,9 @@ export class AgentRunner {
       args: { agentId: agent.id },
       accountId: agent.accountId,
       modelId: agent.modelId,
-      // A pr_review agent only dispatches its own job; holding a slot while that
+      // A pr_review or investigate agent only dispatches its own job; holding a slot while that
       // job waits for one could deadlock the queue.
-      queued: agent.action !== 'pr_review',
+      queued: agent.action !== 'pr_review' && agent.action !== 'investigate',
     });
     const finish = (patch: Partial<AgentRun>, accountId: string | null, modelId: string | null, providerId: string | null) => {
       run = repos.agentRuns.update(runId, { ...patch, finishedAt: Date.now() });
@@ -216,6 +223,32 @@ export class AgentRunner {
           { status: 'done', summary: `Reviewed ${prId}; the review is in the Inbox`, needsAttention: false },
           review.accountId,
           review.modelId,
+          agent.providerId,
+        );
+      }
+
+      if (agent.action === 'investigate') {
+        if (!alertId) throw new Error('This agent investigates alerts; its trigger has no alert (use an alert.* event trigger)');
+        if (!this.deps.startInvestigation) throw new Error('Investigations are not available');
+        job.progress(`Investigating alert ${trigger.kind === 'event' ? trigger.event.title : alertId}`);
+        const r = this.deps.startInvestigation(alertId, {
+          accountId: agent.accountId,
+          providerId: agent.providerId,
+          modelId: agent.modelId,
+          agent: { id: agent.id, trusted: agent.trusted },
+        });
+        const inv = await r.done;
+        job.check();
+        // Not investigated again: the incident already has one, or an alert storm paused new ones.
+        if (r.skipped)
+          return finish({ status: 'done', summary: r.skipped, needsAttention: false }, inv?.accountId ?? null, inv?.modelId ?? null, agent.providerId);
+        if (!inv) throw new Error('The investigation did not start');
+        if (inv.status !== 'done')
+          throw new Error(`The investigation ${inv.status === 'stopped' ? 'was stopped' : `failed: ${inv.errorText ?? 'unknown error'}`}`);
+        return finish(
+          { status: 'done', summary: `Investigated: ${inv.verdict ?? 'unknown'}${inv.cause ? ` — ${inv.cause}` : ''}`, needsAttention: false },
+          inv.accountId,
+          inv.modelId,
           agent.providerId,
         );
       }

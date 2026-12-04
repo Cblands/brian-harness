@@ -122,6 +122,11 @@ export function AgentsView({ focusId }: { focusId?: string }) {
                     runs PR review
                   </span>
                 )}
+                {a.action === 'investigate' && (
+                  <span className="chip" style={{ marginLeft: 6 }}>
+                    investigates alerts
+                  </span>
+                )}
                 {a.trusted && (
                   <span className="chip" style={{ marginLeft: 6 }}>
                     trusted
@@ -303,6 +308,7 @@ function AgentEditor({
           <select aria-label="Action" value={f.action} onChange={(e) => set({ action: e.target.value as AgentInput['action'] })}>
             <option value="turn">Run the prompt (one model turn)</option>
             <option value="pr_review">Start a PR review of the event&apos;s PR</option>
+            <option value="investigate">Investigate the event&apos;s alert (On-call Investigator, runbooks, log tools)</option>
           </select>
         </label>
         {f.action === 'turn' && (

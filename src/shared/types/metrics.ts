@@ -16,7 +16,7 @@ export const APP_EVENT_KINDS = {
     'email_labeled',
     'brief_generated',
   ],
-  oncall: ['alert_flagged', 'alert_investigated', 'alert_acked', 'investigation_time_to_finding_ms'],
+  oncall: ['alert_flagged', 'alert_investigated', 'alert_acked', 'investigation_time_to_finding_ms', 'runbook_matched'],
   code: [
     'pr_opened',
     'pr_notification',
@@ -36,7 +36,16 @@ export type AppEventKind = (typeof APP_EVENT_KINDS)[keyof typeof APP_EVENT_KINDS
 export const ALL_APP_EVENT_KINDS: readonly AppEventKind[] = Object.values(APP_EVENT_KINDS).flat();
 
 export interface MetricsTile {
-  key: 'days_active' | 'chat_turns' | 'drafts_created' | 'prs_opened' | 'prs_reviewed' | 'alerts_investigated' | 'review_precision';
+  key:
+    | 'days_active'
+    | 'chat_turns'
+    | 'drafts_created'
+    | 'prs_opened'
+    | 'prs_reviewed'
+    | 'alerts_investigated'
+    | 'time_to_finding'
+    | 'verdict_mix'
+    | 'review_precision';
   label: string;
   value: number;
   /** Shown instead of the number when set (e.g. "67%", or "—" with no data yet). */
@@ -63,6 +72,8 @@ export interface MetricsDerived {
   reviewPrecision: number | null;
   /** Pipeline runs that converged vs gave up, and fix cycles started. */
   pipelines: { converged: number; gaveUp: number; fixCycles: number } | null;
+  /** Investigation verdicts: verdict → count. */
+  verdicts: Record<string, number> | null;
 }
 
 export interface MetricsBreakdownRow {

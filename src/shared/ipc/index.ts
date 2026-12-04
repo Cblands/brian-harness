@@ -8,6 +8,7 @@ import { commentReviewsRequests, type CommentReviewsResponses } from './commentR
 import { conflictsRequests, type ConflictsResponses } from './conflicts';
 import { githubRequests, type GithubResponses } from './github';
 import { inboxRequests, type InboxPushes, type InboxResponses } from './inbox';
+import { investigationsRequests, type InvestigationsResponses } from './investigations';
 import { mcpRequests, type McpPushes, type McpResponses } from './mcp';
 import { metricsRequests, type MetricsResponses } from './metrics';
 import { modelsRequests, type ModelsPushes, type ModelsResponses } from './models';
@@ -38,6 +39,7 @@ export const requestSchemas = {
   ...conflictsRequests,
   ...githubRequests,
   ...inboxRequests,
+  ...investigationsRequests,
   ...mcpRequests,
   ...metricsRequests,
   ...modelsRequests,
@@ -69,6 +71,7 @@ export interface InvokeResponses
     ConflictsResponses,
     GithubResponses,
     InboxResponses,
+    InvestigationsResponses,
     McpResponses,
     MetricsResponses,
     ModelsResponses,
@@ -110,6 +113,7 @@ type _ContractChecks = Distinct<
       Area<typeof conflictsRequests, ConflictsResponses>,
       Area<typeof githubRequests, GithubResponses>,
       Area<typeof inboxRequests, InboxResponses>,
+      Area<typeof investigationsRequests, InvestigationsResponses>,
       Area<typeof mcpRequests, McpResponses>,
       Area<typeof metricsRequests, MetricsResponses>,
       Area<typeof modelsRequests, ModelsResponses>,

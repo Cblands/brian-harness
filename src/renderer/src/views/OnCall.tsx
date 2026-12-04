@@ -10,15 +10,19 @@ import {
   type OnCallStatus,
   type SourceHealth,
 } from '@shared/oncall';
-import { api, formatRelative, formatTime } from '../api';
+import type { BrainNote } from '@shared/types';
+import { api, formatRelative, formatTime, formatUsd } from '../api';
 import { useIpcQuery } from '../hooks/useIpcQuery';
+import { InvestigateButton } from '../components/Investigate';
+import { Markdown } from '../components/Markdown';
 import { levelOf, useData } from '../stores/data';
 import { HEALTH_LABEL } from './oncall/shared';
 import { approveProposal } from './Autonomy';
 
 type Scope = 'mine' | 'team' | 'all';
+const VERDICT_CLASS: Record<string, string> = { noise: 'ok', known: '', needs_human: 'danger', unknown: 'warn' };
 
-/** On-call: open alerts and the health of every source. */
+/** On-call: open alerts, their investigations, and the health of every source. */
 export function OnCallView({ focusId }: { focusId?: string }) {
   const { showError } = useData();
   const [scope, setScope] = useState<Scope>('mine');
@@ -46,6 +50,16 @@ export function OnCallView({ focusId }: { focusId?: string }) {
 
   const inScope = (a: AlertListItem, s: Scope) => (s === 'all' ? true : a.scope === s && a.status === 'open');
   const shown = (alerts ?? []).filter((a) => inScope(a, scope) && (!maxPriority || priorityRank(a.priority) <= priorityRank(maxPriority)));
+  // One row per incident (alerts that are the same thing); the drawer lists its alerts.
+  const groups = [
+    ...shown.reduce((m, a) => m.set(a.incident?.id ?? a.id, [...(m.get(a.incident?.id ?? a.id) ?? []), a]), new Map<string, AlertListItem[]>()).values(),
+  ].map((group) => {
+    const lead =
+      group.find((x) => x.id === x.incident?.firstAlertId) ??
+      [...group].sort((x, y) => priorityRank(x.priority) - priorityRank(y.priority) || x.createdAt - y.createdAt)[0]!;
+    const top = group.reduce((p, x) => (priorityRank(x.priority) < priorityRank(p) ? x.priority : p), lead.priority);
+    return { a: lead, group, top };
+  });
 
   return (
     <div className="page" data-testid="oncall-view">
@@ -98,11 +112,12 @@ export function OnCallView({ focusId }: { focusId?: string }) {
                 <th style={{ width: 120 }}>Status</th>
                 <th style={{ width: 64 }}>Age</th>
                 <th>Message</th>
+                <th style={{ width: 136 }}>Investigation</th>
                 <th style={{ width: 196 }}>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {shown.map((a) => (
+              {groups.map(({ a, group, top }) => (
                 <tr
                   key={a.id}
                   data-alert={a.tinyId ?? a.id}
@@ -111,10 +126,18 @@ export function OnCallView({ focusId }: { focusId?: string }) {
                   style={{ cursor: 'pointer' }}
                 >
                   <td>
-                    <span className={`chip${priorityRank(a.priority) <= 1 ? ' danger' : priorityRank(a.priority) === 2 ? ' warn' : ''}`}>{a.priority}</span>
+                    <span className={`chip${priorityRank(top) <= 1 ? ' danger' : priorityRank(top) === 2 ? ' warn' : ''}`}>{top}</span>
                   </td>
                   <td className="small status-cell">
-                    {a.status === 'closed' ? (
+                    {group.length > 1 ? (
+                      [
+                        `${group.filter((x) => x.status === 'open' && !x.acknowledged).length} open`,
+                        `${group.filter((x) => x.acknowledged).length} acked`,
+                        `${group.filter((x) => x.status === 'closed').length} closed`,
+                      ]
+                        .filter((t) => !t.startsWith('0 '))
+                        .join(' · ')
+                    ) : a.status === 'closed' ? (
                       'closed'
                     ) : a.acknowledged ? (
                       <span className="ellipsis" title={a.acknowledgedBy ?? undefined}>
@@ -122,6 +145,11 @@ export function OnCallView({ focusId }: { focusId?: string }) {
                       </span>
                     ) : (
                       'open'
+                    )}
+                    {group.length === 1 && a.autoAckedAt && (
+                      <span className="chip ok" style={{ marginLeft: 4 }} title="Acknowledged automatically by Brian while you were on call">
+                        auto {Math.max(1, Math.round((a.autoAckedAt - a.createdAt) / 1000))} s
+                      </span>
                     )}
                     {a.scope === 'team' && (
                       <span className="chip" style={{ marginLeft: 4 }}>
@@ -133,12 +161,38 @@ export function OnCallView({ focusId }: { focusId?: string }) {
                   <td className="message-cell">
                     <span className="muted small">{alertRef(a)} </span>
                     {a.message}
+                    {group.length > 1 && (
+                      <span className="chip accent" style={{ marginLeft: 6 }} title="Alerts that are the same thing: one incident, investigated once">
+                        ×{group.length}
+                      </span>
+                    )}
+                    {a.incident?.skippedReason && !a.investigation && (
+                      <span className="chip warn" style={{ marginLeft: 6 }} title={a.incident.skippedReason}>
+                        not investigated (storm)
+                      </span>
+                    )}
                     <div className="muted small" data-testid="alert-runbook">
                       runbook {a.runbook?.name ?? '—'}
                     </div>
                   </td>
+                  <td className="small">
+                    <VerdictChip inv={a.investigation} />
+                    {group.some((x) => x.proposals.length) && (
+                      <span className="chip accent" style={{ marginLeft: 4 }} title={group.flatMap((x) => x.proposals.map((p) => p.title)).join('\n')}>
+                        {group.reduce((n, x) => n + x.proposals.length, 0)} waiting
+                      </span>
+                    )}
+                  </td>
                   <td onClick={(e) => e.stopPropagation()}>
                     <div className="row nowrap" style={{ gap: 4, flexWrap: 'nowrap' }}>
+                      {a.status === 'open' && (
+                        <InvestigateButton
+                          alertId={a.id}
+                          investigated={!!a.investigation && a.investigation.status !== 'running'}
+                          running={a.investigation?.status === 'running'}
+                          onStarted={load}
+                        />
+                      )}
                       {a.url && (
                         <a className="button" href={a.url} target="_blank" rel="noreferrer" title="Open the alert">
                           ↗
@@ -173,7 +227,7 @@ function OnCallPill({ status, onChanged }: { status: OnCallStatus | null; onChan
     <span className="row small" data-testid="oncall-pill" style={{ marginLeft: 12, gap: 6 }} title={why}>
       <span className={`chip${s.onCall ? ' ok' : ''}`}>{label}</span>
       {s.source !== 'schedule' ? (
-        <label className="row" title="While you're on call Brian acts on your alerts: banners">
+        <label className="row" title="While you're on call Brian acts on your alerts: banners, auto-ack (if on), investigations">
           <input
             type="checkbox"
             aria-label="I'm on call"
@@ -186,6 +240,22 @@ function OnCallPill({ status, onChanged }: { status: OnCallStatus | null; onChan
         <span className="muted">from your schedule</span>
       )}
       {s.source === 'fallback' && <span className="chip warn">{s.detail}</span>}
+    </span>
+  );
+}
+
+function VerdictChip({ inv }: { inv: AlertListItem['investigation'] }) {
+  if (!inv) return <span className="muted">—</span>;
+  if (inv.status === 'running') return <span className="chip accent">investigating…</span>;
+  if (inv.status !== 'done') return <span className="chip warn">{inv.status === 'stopped' ? 'stopped' : 'failed'}</span>;
+  return (
+    <span
+      className={`chip ${VERDICT_CLASS[inv.verdict ?? 'unknown'] ?? ''}`}
+      title={`${inv.cause ? `${inv.cause}\n\n` : ''}Click the row to read the report.`}
+      data-testid="verdict"
+    >
+      {(inv.verdict ?? 'unknown').replace('_', ' ')}
+      {inv.confidence ? ` · ${inv.confidence}` : ''}
     </span>
   );
 }
@@ -242,11 +312,39 @@ function HealthStrip({ status, onStatus }: { status: OnCallStatus | null; onStat
   );
 }
 
+/** Every alert in the drawer's incident (they share one investigation). */
+function IncidentAlerts({ incidentId }: { incidentId: string }) {
+  const { showError } = useData();
+  const [alerts, setAlerts] = useState<AlertListItem[]>([]);
+  useEffect(() => {
+    const load = () =>
+      api
+        .invoke('alerts:list')
+        .then((all) => setAlerts(all.filter((x) => x.incident?.id === incidentId)))
+        .catch(showError);
+    void load();
+    return api.on('oncall:changed', () => void load());
+  }, [incidentId, showError]);
+  return (
+    <details className="small" data-testid="incident-alerts" open={alerts.length <= 10}>
+      <summary>Incident: {alerts.length} alerts that look the same, investigated once</summary>
+      {alerts.map((x) => (
+        <div key={x.id} className={x.status === 'closed' ? 'muted' : ''}>
+          {formatTime(x.createdAt)} · {x.priority} {alertRef(x)} {x.message}
+          {x.acknowledged ? ' · acked' : ''}
+          {x.status === 'closed' ? ' · closed' : ''}
+        </div>
+      ))}
+    </details>
+  );
+}
+
 type WriteKind = 'opsgenie.ack' | 'opsgenie.note' | 'opsgenie.close';
 
 function AlertDrawer({ id, onClose }: { id: string; onClose(): void }) {
   const { showError, taskTypes, navigate } = useData();
   const [d, setD] = useState<AlertDetail | null>(null);
+  const [report, setReport] = useState<BrainNote | null>(null);
   const [note, setNote] = useState('');
   const box = useRef<HTMLDivElement>(null);
   const loaded = !!d;
@@ -254,8 +352,21 @@ function AlertDrawer({ id, onClose }: { id: string; onClose(): void }) {
   useEffect(() => {
     box.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
   }, [id, loaded]);
+  const reportInv = report ? (d?.investigations.find((i) => i.noteId === report.id) ?? null) : null;
   const load = useCallback(() => {
-    api.invoke('alerts:get', { id }).then(setD).catch(showError);
+    api
+      .invoke('alerts:get', { id })
+      .then((x) => {
+        setD(x);
+        const done = x.investigations.find((i) => i.status === 'done' && i.noteId);
+        if (done?.noteId)
+          api
+            .invoke('notes:get', { id: done.noteId })
+            .then(setReport)
+            .catch(() => setReport(null));
+        else setReport(null);
+      })
+      .catch(showError);
   }, [id, showError]);
   useEffect(() => {
     load();
@@ -309,6 +420,7 @@ function AlertDrawer({ id, onClose }: { id: string; onClose(): void }) {
           .filter(Boolean)
           .join(' · ')}
       </div>
+      {a.incident && a.incident.alertCount > 1 && <IncidentAlerts incidentId={a.incident.id} />}
       {a.description && (
         <pre className="small" style={{ whiteSpace: 'pre-wrap', margin: 0 }}>
           {a.description}
@@ -328,6 +440,12 @@ function AlertDrawer({ id, onClose }: { id: string; onClose(): void }) {
       )}
       {a.status === 'open' && (
         <div className="row wrap">
+          <InvestigateButton
+            alertId={a.id}
+            investigated={d.investigations.some((i) => i.status !== 'running')}
+            running={d.investigations[0]?.status === 'running'}
+            onStarted={load}
+          />
           {can('opsgenie.ack') && (
             <button onClick={() => propose('opsgenie.ack')} disabled={a.acknowledged}>
               Ack
@@ -369,7 +487,10 @@ function AlertDrawer({ id, onClose }: { id: string; onClose(): void }) {
           {a.proposals.map((p) => (
             <div key={p.id} className="row wrap">
               <span style={{ flex: 1 }}>
-                {p.title} <span className="muted">· {p.taskKind}</span>
+                {p.title}{' '}
+                <span className="muted">
+                  · {p.actor === 'agent' ? 'from the investigation' : 'from you'} · {p.taskKind}
+                </span>
               </span>
               <button className="primary" onClick={() => approveProposal(p.id, p.taskKind, levelOf(taskTypes, p.taskKind)).then(load).catch(showError)}>
                 Approve
@@ -377,6 +498,66 @@ function AlertDrawer({ id, onClose }: { id: string; onClose(): void }) {
               <button onClick={() => api.invoke('proposals:reject', { id: p.id }).then(load).catch(showError)}>Reject</button>
             </div>
           ))}
+        </section>
+      )}
+      <section className="stack" data-testid="alert-report">
+        <strong>Investigation report</strong>
+        {report ? (
+          <>
+            {reportInv?.via && (
+              <span className="muted small" data-testid="report-via">
+                From the investigation of {reportInv.via}, an earlier alert of this incident.
+              </span>
+            )}
+            <div className="md card">
+              <Markdown text={report.body} />
+            </div>
+            <button className="link small" onClick={() => navigate({ view: 'note', id: report.id })}>
+              Open as a page
+            </button>
+          </>
+        ) : (
+          <span className="muted small">{d.investigations[0]?.status === 'running' ? 'Investigating…' : 'Not investigated yet.'}</span>
+        )}
+      </section>
+      {d.investigations.length > 0 && (
+        <section className="stack small" data-testid="alert-investigations">
+          <strong>Investigations</strong>
+          <table>
+            <tbody>
+              {d.investigations.map((i) => (
+                <tr key={i.id}>
+                  <td style={{ width: 130 }}>{formatTime(i.startedAt)}</td>
+                  <td style={{ width: 70 }}>
+                    {i.trigger}
+                    {i.via && <div className="muted">on {i.via}</div>}
+                  </td>
+                  <td>
+                    {i.status === 'done'
+                      ? `${(i.verdict ?? 'unknown').replace('_', ' ')} (${i.confidence ?? '?'})${i.cause ? ` — ${i.cause}` : ''}`
+                      : i.status === 'running'
+                        ? 'running…'
+                        : `${i.status}: ${i.errorText ?? ''}`}
+                  </td>
+                  <td style={{ width: 150 }} className="muted">
+                    {i.toolCalls} tool call{i.toolCalls === 1 ? '' : 's'} · {formatUsd(i.costUsd)}
+                  </td>
+                  <td style={{ width: 110 }}>
+                    {i.noteId && (
+                      <button className="link" onClick={() => navigate({ view: 'note', id: i.noteId! })}>
+                        report
+                      </button>
+                    )}
+                    {i.processId && (
+                      <button className="link" onClick={() => navigate({ view: 'processes', focusId: i.processId! })}>
+                        log
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </section>
       )}
       <section className="stack small">

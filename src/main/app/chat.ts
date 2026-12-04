@@ -26,7 +26,7 @@ export function wireAccounts(d: { core: Core }) {
   return { accounts, usageSync };
 }
 
-/** The chat orchestrator: every turn (chat, agents, reviews) runs through it. */
+/** The chat orchestrator: every turn (chat, agents, reviews, investigations) runs through it. */
 export function wireOrchestrator(d: {
   core: Core;
   tools: ToolRegistry;

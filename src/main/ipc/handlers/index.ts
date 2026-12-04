@@ -9,6 +9,7 @@ import type { HandlerDeps, Handlers } from './deps';
 import { githubHandlers } from './github';
 import { createHelpers } from './helpers';
 import { inboxHandlers } from './inbox';
+import { investigationsHandlers } from './investigations';
 import { mcpHandlers } from './mcp';
 import { metricsHandlers } from './metrics';
 import { modelsHandlers } from './models';
@@ -43,6 +44,7 @@ export function createHandlers(d: HandlerDeps): Handlers {
     ...conflictsHandlers(d, h),
     ...githubHandlers(d),
     ...inboxHandlers(d),
+    ...investigationsHandlers(d),
     ...mcpHandlers(d),
     ...metricsHandlers(d),
     ...modelsHandlers(d),

@@ -52,7 +52,7 @@ export function wireIpc(d: IpcDeps): void {
   const { inbox, accounts, usageSync, orchestrator, jobs, tools, mcp, skills, catalog, gh, proposals, githubWrites, rescheduleGitHub, pipeline } = d;
   const { github, reviewer, commentReviewer, conflictResolver } = d.prs;
   const { agentRunner, agentScheduler, agentsChanged } = d.agents;
-  const { oncall, onCallMonitor, onCallWrites, oncallExtras, runbooks } = d.oncall;
+  const { oncall, onCallMonitor, onCallWrites, oncallExtras, rescheduleOnCall, runbooks, investigator } = d.oncall;
 
   registerIpc(
     createHandlers({
@@ -92,6 +92,8 @@ export function wireIpc(d: IpcDeps): void {
       inboxChanged: () => inbox.changed(),
       autonomyChanged: () => {
         push.send('autonomy:changed', undefined);
+        // Turning auto-ack on tightens the poll interval (and polls now).
+        rescheduleOnCall();
         changed('prs');
       },
       rescheduleGitHub,
@@ -112,6 +114,7 @@ export function wireIpc(d: IpcDeps): void {
       onCallWrites,
       oncallExtras,
       runbooks,
+      investigator,
       pickFiles: async (filters) => {
         const r = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters });
         return r.canceled ? [] : r.filePaths;

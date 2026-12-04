@@ -158,6 +158,14 @@ export function metricsSummary(
       )
       .all(from, to) as { ms: number }[]
   ).map((r) => r.ms);
+  const verdicts: Record<string, number> = {};
+  for (const r of db
+    .prepare(
+      `SELECT json_extract(meta_json, '$.verdict') AS v, COUNT(*) AS n FROM app_events WHERE kind = 'alert_investigated' AND created_at >= ? AND created_at <= ? GROUP BY v`,
+    )
+    .all(from, to) as { v: string | null; n: number }[]) {
+    verdicts[r.v ?? 'unknown'] = r.n;
+  }
 
   const tiles: MetricsTile[] = [
     { key: 'days_active', label: 'Days active', value: daysActive },
@@ -166,6 +174,8 @@ export function metricsSummary(
     { key: 'prs_opened', label: 'PRs opened', value: count('pr_opened') },
     { key: 'prs_reviewed', label: 'PRs reviewed', value: count('pr_review_posted') },
     { key: 'alerts_investigated', label: 'Alerts investigated', value: count('alert_investigated') },
+    timeToFindingTile(durations.length ? median(durations) : null),
+    verdictMixTile(verdicts),
     reviewPrecisionTile(count('finding_confirmed'), count('finding_dismissed')),
   ];
 
@@ -209,6 +219,7 @@ export function metricsSummary(
         count('pipeline_converged') + count('pipeline_gave_up') + count('fix_cycle')
           ? { converged: count('pipeline_converged'), gaveUp: count('pipeline_gave_up'), fixCycles: count('fix_cycle') }
           : null,
+      verdicts: Object.keys(verdicts).length ? verdicts : null,
     },
     breakdowns: {
       provider: breakdown(`json_extract(meta_json, '$.providerId')`, labels.provider),
@@ -221,6 +232,35 @@ export function metricsSummary(
 /** Of the findings validators judged, the share they confirmed (null before any verdict). */
 export function precision(confirmed: number, dismissed: number): number | null {
   return confirmed + dismissed ? confirmed / (confirmed + dismissed) : null;
+}
+
+/** Alert created → investigation report done, median over the range. */
+function timeToFindingTile(ms: number | null): MetricsTile {
+  const min = ms === null ? null : ms / 60_000;
+  return {
+    key: 'time_to_finding',
+    label: 'Median time to finding',
+    value: min === null ? 0 : Math.round(min),
+    display: min === null ? '—' : min < 1 ? `${Math.round(ms! / 1000)} s` : min < 120 ? `${min.toFixed(min < 10 ? 1 : 0)} min` : `${(min / 60).toFixed(1)} h`,
+    hint: 'From the alert opening to its investigation report (median of investigations finished in the range)',
+  };
+}
+
+const VERDICT_ORDER = ['needs_human', 'known', 'noise', 'unknown'];
+
+/** Investigation verdicts, e.g. "2 known · 1 noise". */
+function verdictMixTile(v: Record<string, number>): MetricsTile {
+  const total = Object.values(v).reduce((a, b) => a + b, 0);
+  const parts = Object.entries(v)
+    .sort((a, b) => (VERDICT_ORDER.indexOf(a[0]) + 1 || 9) - (VERDICT_ORDER.indexOf(b[0]) + 1 || 9))
+    .map(([k, n]) => `${n} ${k.replace('_', ' ')}`);
+  return {
+    key: 'verdict_mix',
+    label: 'Verdict mix',
+    value: total,
+    display: total ? parts.join(' · ') : '—',
+    hint: 'Investigation verdicts: needs human, known, noise, unknown',
+  };
 }
 
 function reviewPrecisionTile(confirmed: number, dismissed: number): MetricsTile {

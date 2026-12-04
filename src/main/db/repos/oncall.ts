@@ -1,9 +1,20 @@
-import { isAlertPriority, type Alert, type AlertLogEntry, type AlertNote, type AlertResponder } from '@shared/oncall';
+import { ulid } from 'ulid';
+import {
+  isAlertPriority,
+  priorityRank,
+  type Alert,
+  type AlertLogEntry,
+  type AlertNote,
+  type AlertPriority,
+  type AlertResponder,
+  type Incident,
+  type Investigation,
+} from '@shared/oncall';
 import type { DB } from '../db';
 import { json, num, str, type Row } from './row';
 
 /** The fields a poll writes (the rest is Brian's own state). */
-export type AlertInput = Omit<Alert, 'lastSeenAt' | 'url' | 'closedAt'> & { closedAt?: number | null };
+export type AlertInput = Omit<Alert, 'lastSeenAt' | 'url' | 'closedAt' | 'autoAckedAt' | 'incidentId'> & { closedAt?: number | null };
 
 function toAlert(r: Row, url: (a: Pick<Alert, 'id'>) => string | null): Alert {
   const a: Alert = {
@@ -29,12 +40,38 @@ function toAlert(r: Row, url: (a: Pick<Alert, 'id'>) => string | null): Alert {
     closedAt: num(r.closed_at),
     scope: r.scope === 'mine' || r.scope === 'team' ? r.scope : null,
     url: null,
+    autoAckedAt: num(r.auto_acked_at),
+    incidentId: str(r.incident_id),
   };
   a.url = url(a);
   return a;
 }
 
-/** On-call data: alerts, notes and logs. */
+function toInvestigation(r: Row): Investigation {
+  return {
+    id: String(r.id),
+    alertId: String(r.alert_id),
+    runbookId: str(r.runbook_id),
+    processId: str(r.process_id),
+    noteId: str(r.note_id),
+    status: r.status as Investigation['status'],
+    verdict: (str(r.verdict) as Investigation['verdict']) ?? null,
+    confidence: (str(r.confidence) as Investigation['confidence']) ?? null,
+    cause: str(r.cause),
+    firstAction: str(r.first_action),
+    acknowledge: r.acknowledge === null || r.acknowledge === undefined ? null : !!r.acknowledge,
+    costUsd: Number(r.cost_usd ?? 0),
+    toolCalls: Number(r.tool_calls ?? 0),
+    accountId: str(r.account_id),
+    modelId: str(r.model_id),
+    trigger: String(r.trigger ?? 'manual'),
+    errorText: str(r.error_text),
+    startedAt: Number(r.started_at),
+    finishedAt: num(r.finished_at),
+  };
+}
+
+/** On-call data: alerts, notes, logs and investigations. */
 export function createOnCallRepo(db: DB) {
   let urlOf: (a: Pick<Alert, 'id'>) => string | null = () => null;
 
@@ -47,7 +84,7 @@ export function createOnCallRepo(db: DB) {
       const r = db.prepare('SELECT * FROM alerts WHERE id = ?').get(id) as Row | undefined;
       return r ? toAlert(r, urlOf) : null;
     },
-    /** Insert or refresh from a poll; Brian's own columns (detail time) are kept. */
+    /** Insert or refresh from a poll; Brian's own columns (detail time, auto-ack) are kept. */
     upsert(a: AlertInput, now = Date.now()): void {
       db.prepare(
         `INSERT INTO alerts (id, tiny_id, alias, message, description, priority, status, acknowledged, acknowledged_by, owner, responders_json, tags_json,
@@ -128,6 +165,9 @@ export function createOnCallRepo(db: DB) {
     markClosed(id: string, at: number): void {
       db.prepare("UPDATE alerts SET status = 'closed', closed_at = COALESCE(closed_at, ?) WHERE id = ?").run(at, id);
     },
+    setAutoAcked(id: string, at: number): void {
+      db.prepare('UPDATE alerts SET auto_acked_at = COALESCE(auto_acked_at, ?) WHERE id = ?').run(at, id);
+    },
   };
 
   const alertNotes = {
@@ -169,5 +209,188 @@ export function createOnCallRepo(db: DB) {
     },
   };
 
-  return { alerts, alertNotes, alertLogs };
+  const investigations = {
+    create(
+      i: { alertId: string; runbookId: string | null; trigger: string; accountId?: string | null; modelId?: string | null },
+      now = Date.now(),
+    ): Investigation {
+      const id = ulid();
+      db.prepare(
+        "INSERT INTO investigations (id, alert_id, runbook_id, status, trigger, account_id, model_id, started_at) VALUES (?, ?, ?, 'running', ?, ?, ?, ?)",
+      ).run(id, i.alertId, i.runbookId, i.trigger, i.accountId ?? null, i.modelId ?? null, now);
+      return this.get(id)!;
+    },
+    get(id: string): Investigation | null {
+      const r = db.prepare('SELECT * FROM investigations WHERE id = ?').get(id) as Row | undefined;
+      return r ? toInvestigation(r) : null;
+    },
+    update(id: string, p: Partial<Omit<Investigation, 'id' | 'alertId' | 'startedAt'>>): Investigation {
+      const cols: Record<string, string> = {
+        runbookId: 'runbook_id',
+        processId: 'process_id',
+        noteId: 'note_id',
+        status: 'status',
+        verdict: 'verdict',
+        confidence: 'confidence',
+        cause: 'cause',
+        firstAction: 'first_action',
+        acknowledge: 'acknowledge',
+        costUsd: 'cost_usd',
+        toolCalls: 'tool_calls',
+        accountId: 'account_id',
+        modelId: 'model_id',
+        trigger: 'trigger',
+        errorText: 'error_text',
+        finishedAt: 'finished_at',
+      };
+      const sets: string[] = [];
+      const vals: unknown[] = [];
+      for (const [k, v] of Object.entries(p)) {
+        if (!cols[k] || v === undefined) continue;
+        sets.push(`${cols[k]} = ?`);
+        vals.push(typeof v === 'boolean' ? (v ? 1 : 0) : v);
+      }
+      if (sets.length) db.prepare(`UPDATE investigations SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
+      return this.get(id)!;
+    },
+    forAlert(alertId: string): Investigation[] {
+      return (db.prepare('SELECT * FROM investigations WHERE alert_id = ? ORDER BY started_at DESC, id DESC').all(alertId) as Row[]).map(toInvestigation);
+    },
+    latest(alertId: string): Investigation | null {
+      return this.forAlert(alertId)[0] ?? null;
+    },
+    running(alertId: string): Investigation | null {
+      const r = db.prepare("SELECT * FROM investigations WHERE alert_id = ? AND status = 'running' ORDER BY started_at DESC LIMIT 1").get(alertId) as
+        Row | undefined;
+      return r ? toInvestigation(r) : null;
+    },
+    /** Finished investigations of alerts with the same alias or message (newest first). */
+    previous(a: Pick<Alert, 'id' | 'alias' | 'message'>, limit = 3): (Investigation & { alert: Alert })[] {
+      return (
+        db
+          .prepare(
+            `SELECT i.* FROM investigations i JOIN alerts a ON a.id = i.alert_id
+             WHERE i.status = 'done' AND i.alert_id != ? AND ((a.alias IS NOT NULL AND a.alias = ?) OR a.message = ?)
+             ORDER BY i.finished_at DESC LIMIT ?`,
+          )
+          .all(a.id, a.alias, a.message, limit) as Row[]
+      ).map((r) => {
+        const inv = toInvestigation(r);
+        return { ...inv, alert: alerts.get(inv.alertId)! };
+      });
+    },
+    /** Automatic investigations (agent or update) started since a time (the storm guard). */
+    automaticSince(since: number): number {
+      return (db.prepare("SELECT COUNT(*) AS n FROM investigations WHERE started_at >= ? AND trigger IN ('agent', 'update')").get(since) as { n: number }).n;
+    },
+    /** Investigations left running by a quit are marked failed. */
+    recoverInterrupted(now = Date.now()): number {
+      return db
+        .prepare("UPDATE investigations SET status = 'error', error_text = 'Interrupted (Brian quit)', finished_at = ? WHERE status = 'running'")
+        .run(now).changes;
+    },
+  };
+
+  const toIncident = (r: Row): Incident => ({
+    id: String(r.id),
+    fingerprint: String(r.fingerprint),
+    title: String(r.title),
+    status: r.status as Incident['status'],
+    mergedInto: str(r.merged_into),
+    priority: isAlertPriority(r.priority) ? r.priority : 'P3',
+    alertCount: Number(r.alert_count),
+    firstAlertId: String(r.first_alert_id),
+    investigationId: str(r.investigation_id),
+    skippedReason: str(r.skipped_reason),
+    firstAt: Number(r.first_at),
+    lastAt: Number(r.last_at),
+    resolvedAt: num(r.resolved_at),
+  });
+
+  const incidents = {
+    get(id: string): Incident | null {
+      const r = db.prepare('SELECT * FROM incidents WHERE id = ?').get(id) as Row | undefined;
+      return r ? toIncident(r) : null;
+    },
+    /** Follows merges to the incident that stands. */
+    resolve(id: string | null): Incident | null {
+      let cur = id ? this.get(id) : null;
+      for (let i = 0; cur?.status === 'merged' && cur.mergedInto && i < 10; i++) cur = this.get(cur.mergedInto);
+      return cur;
+    },
+    /**
+     * Puts an alert in the incident with its fingerprint last seen within the window (reopening it
+     * if its alerts had all closed: the same thing recurring every few hours is one incident), or a
+     * new one.
+     */
+    assign(
+      a: Pick<Alert, 'id' | 'message' | 'priority' | 'createdAt'>,
+      fingerprint: string,
+      windowMs: number,
+      now = Date.now(),
+    ): { incident: Incident; isNew: boolean } {
+      const open = db
+        .prepare("SELECT * FROM incidents WHERE status != 'merged' AND fingerprint = ? AND last_at >= ? ORDER BY last_at DESC LIMIT 1")
+        .get(fingerprint, Math.min(a.createdAt, now) - windowMs) as Row | undefined;
+      if (open) {
+        const inc = toIncident(open);
+        const priority: AlertPriority = priorityRank(a.priority) < priorityRank(inc.priority) ? a.priority : inc.priority;
+        db.prepare(
+          "UPDATE incidents SET alert_count = alert_count + 1, last_at = MAX(last_at, ?), priority = ?, status = 'open', resolved_at = NULL WHERE id = ?",
+        ).run(a.createdAt, priority, inc.id);
+        db.prepare('UPDATE alerts SET incident_id = ? WHERE id = ?').run(inc.id, a.id);
+        return { incident: this.get(inc.id)!, isNew: false };
+      }
+      const id = ulid();
+      db.prepare(
+        "INSERT INTO incidents (id, fingerprint, title, status, priority, alert_count, first_alert_id, first_at, last_at) VALUES (?, ?, ?, 'open', ?, 1, ?, ?, ?)",
+      ).run(id, fingerprint, a.message.slice(0, 300), a.priority, a.id, a.createdAt, a.createdAt);
+      db.prepare('UPDATE alerts SET incident_id = ? WHERE id = ?').run(id, a.id);
+      return { incident: this.get(id)!, isNew: true };
+    },
+    setInvestigation(id: string, investigationId: string): void {
+      db.prepare('UPDATE incidents SET investigation_id = ?, skipped_reason = NULL WHERE id = ?').run(investigationId, id);
+    },
+    setSkipped(id: string, reason: string): void {
+      db.prepare('UPDATE incidents SET skipped_reason = ? WHERE id = ?').run(reason, id);
+    },
+    alerts(id: string): Alert[] {
+      return (db.prepare('SELECT * FROM alerts WHERE incident_id = ? ORDER BY created_at').all(id) as Row[]).map((r) => toAlert(r, urlOf));
+    },
+    /** Incidents active since `since` (open, or resolved after it), newest first. */
+    recent(since: number, limit = 30): Incident[] {
+      return (
+        db
+          .prepare("SELECT * FROM incidents WHERE status != 'merged' AND (last_at >= ? OR status = 'open') ORDER BY last_at DESC LIMIT ?")
+          .all(since, limit) as Row[]
+      ).map(toIncident);
+    },
+    /** Incidents started in a window (the storm guard). */
+    startedSince(since: number): number {
+      return (db.prepare("SELECT COUNT(*) AS n FROM incidents WHERE first_at >= ? AND status != 'merged'").get(since) as { n: number }).n;
+    },
+    /** Moves every alert of `from` into `into` (an investigation said they're the same incident). */
+    merge(from: string, into: string): Incident | null {
+      if (from === into) return this.get(into);
+      db.transaction(() => {
+        const moved = db.prepare('UPDATE alerts SET incident_id = ? WHERE incident_id = ?').run(into, from).changes;
+        const f = this.get(from)!;
+        db.prepare("UPDATE incidents SET status = 'merged', merged_into = ? WHERE id = ?").run(into, from);
+        db.prepare(
+          "UPDATE incidents SET alert_count = alert_count + ?, first_at = MIN(first_at, ?), last_at = MAX(last_at, ?), status = 'open', resolved_at = NULL WHERE id = ?",
+        ).run(moved, f.firstAt, f.lastAt, into);
+      })();
+      return this.get(into);
+    },
+    /** Open incidents whose alerts are all closed become resolved. */
+    resolveClosed(now = Date.now()): number {
+      return db
+        .prepare(
+          "UPDATE incidents SET status = 'resolved', resolved_at = ? WHERE status = 'open' AND NOT EXISTS (SELECT 1 FROM alerts a WHERE a.incident_id = incidents.id AND a.status = 'open')",
+        )
+        .run(now).changes;
+    },
+  };
+
+  return { alerts, alertNotes, alertLogs, investigations, incidents };
 }

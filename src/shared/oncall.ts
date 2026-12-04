@@ -1,6 +1,6 @@
 /**
  * On-call: OpsGenie alerts, log sources (CloudWatch, New Relic, OpsGenie
- * notes/logs) and runbooks. Shared between main and renderer.
+ * notes/logs), runbooks and investigations. Shared between main and renderer.
  */
 
 export const ALERT_PRIORITIES = ['P1', 'P2', 'P3', 'P4', 'P5'] as const;
@@ -51,6 +51,48 @@ export interface Alert {
   scope: AlertScope;
   /** The OpsGenie web link, when the region/account is known. */
   url: string | null;
+  /** When Brian acknowledged it automatically (I was on call). */
+  autoAckedAt: number | null;
+  /** The incident this alert belongs to (alerts that are the same thing). */
+  incidentId: string | null;
+}
+
+/** Alerts that are the same thing, investigated once (the first alert's investigation covers them all). */
+export interface Incident {
+  id: string;
+  fingerprint: string;
+  title: string;
+  status: 'open' | 'resolved' | 'merged';
+  mergedInto: string | null;
+  priority: AlertPriority;
+  alertCount: number;
+  firstAlertId: string;
+  investigationId: string | null;
+  /** Why it wasn't investigated automatically (an alert storm). */
+  skippedReason: string | null;
+  firstAt: number;
+  lastAt: number;
+  resolvedAt: number | null;
+}
+
+/**
+ * What makes alerts "the same thing": the source and the message with numbers, ids, hex, IP
+ * addresses and quoted values blanked ("Disk 91% on batch-7" ≈ "Disk 93% on batch-12").
+ */
+export function alertFingerprint(a: { message: string; source: string | null }): string {
+  const msg = a.message
+    .toLowerCase()
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '#')
+    .replace(/\b\d{1,3}(\.\d{1,3}){3}(:\d+)?\b/g, '#')
+    .replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{6,}\b/g, '#')
+    .replace(/(["'`])[^"'`]{1,80}\1/g, '#')
+    // Generated names: tokens of 3+ letters and digits with a digit in them (pod suffixes, build ids).
+    .replace(/\b(?=[a-z]*\d)[a-z0-9]{3,}\b/g, '#')
+    .replace(/\d+(\.\d+)?/g, '#')
+    .replace(/#([\s#._:/-]*#)+/g, '#')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return `${(a.source ?? '').toLowerCase().trim()}|${msg}`;
 }
 
 export interface AlertNote {
@@ -69,6 +111,33 @@ export interface AlertLogEntry {
   log: string;
   type: string | null;
   createdAt: number;
+}
+
+export const INVESTIGATION_VERDICTS = ['noise', 'known', 'needs_human', 'unknown'] as const;
+export type InvestigationVerdict = (typeof INVESTIGATION_VERDICTS)[number];
+export type InvestigationConfidence = 'low' | 'med' | 'high';
+
+export interface Investigation {
+  id: string;
+  alertId: string;
+  runbookId: string | null;
+  processId: string | null;
+  noteId: string | null;
+  status: 'running' | 'done' | 'error' | 'stopped';
+  verdict: InvestigationVerdict | null;
+  confidence: InvestigationConfidence | null;
+  cause: string | null;
+  firstAction: string | null;
+  acknowledge: boolean | null;
+  costUsd: number;
+  toolCalls: number;
+  accountId: string | null;
+  modelId: string | null;
+  /** 'agent' (alert.opened), 'manual', or 'update' (re-run on alert.updated). */
+  trigger: string;
+  errorText: string | null;
+  startedAt: number;
+  finishedAt: number | null;
 }
 
 export type OpsGenieRegion = 'us' | 'eu';
@@ -107,6 +176,17 @@ export interface OnCallSettings {
   hasWriteKey: boolean;
   aws: AwsEnv[];
   newRelic: { region: 'us' | 'eu'; accountIds: number[]; hasKey: boolean };
+  investigate: {
+    maxToolCalls: number;
+    maxMinutes: number;
+    budgetUsd: number;
+    /** Alerts with the same fingerprint within this many minutes of the last one are one incident (even if the earlier ones closed). */
+    incidentWindowMinutes: number;
+    /** How far back the investigator looks for other incidents that may share the root cause. */
+    relatedHours: number;
+    /** At most this many automatic investigations start in any 5 minutes (alert storms). */
+    stormLimit: number;
+  };
 }
 
 /** OpsGenie has no `responders` search field; `recipients` is the documented one. */
@@ -127,7 +207,7 @@ export interface OnCallState {
 
 export interface OnCallStatus {
   onCall: OnCallState;
-  /** On-call nav badge: my open alerts that need me (unacked P1–P3) plus waiting alert proposals. */
+  /** On-call nav badge: my open alerts that need me (unacked P1–P3, or needs human) plus waiting alert proposals. */
   attention: number;
   opsgenie: { health: SourceHealth; detail: string | null; lastPollAt: number | null; lastPollError: string | null; polling: boolean };
   aws: { label: string; profile: string; health: SourceHealth; detail: string | null }[];
@@ -137,15 +217,19 @@ export interface OnCallStatus {
 }
 
 export interface AlertListItem extends Alert {
+  incident: Pick<Incident, 'id' | 'title' | 'status' | 'alertCount' | 'firstAlertId' | 'skippedReason' | 'mergedInto'> | null;
   runbook: { id: string; name: string } | null;
   /** Undecided opsgenie.* proposals for this alert (approve them in On-call). */
-  proposals: { id: string; taskKind: string; title: string; preview: string }[];
+  proposals: { id: string; taskKind: string; title: string; preview: string; actor: string }[];
+  investigation: Pick<Investigation, 'id' | 'alertId' | 'status' | 'verdict' | 'confidence' | 'cause' | 'noteId' | 'finishedAt'> | null;
 }
 
 export interface AlertDetail {
   alert: AlertListItem;
   notes: AlertNote[];
   logs: AlertLogEntry[];
+  /** Its incident's investigations, newest first; `via` names the alert one ran on when it's another alert of the incident. */
+  investigations: (Investigation & { via: string | null })[];
 }
 
 export function alertRef(a: Pick<Alert, 'tinyId' | 'id'>): string {

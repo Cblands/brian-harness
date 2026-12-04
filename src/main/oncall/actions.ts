@@ -7,11 +7,11 @@ import type { Proposals } from '../autonomy/proposals';
 import type { Tracker } from '../metrics/metrics';
 import { OBSERVE_MESSAGE } from '../autonomy/autonomy';
 
-const ack = z.object({ alertId: z.string().min(1), note: z.string().max(25_000).optional() });
-const note = z.object({ alertId: z.string().min(1), note: z.string().min(1).max(25_000) });
-const close = z.object({ alertId: z.string().min(1), note: z.string().max(25_000).optional() });
+const ack = z.object({ alertId: z.string().min(1), note: z.string().max(25_000).optional(), investigationId: z.string().nullable().optional() });
+const note = z.object({ alertId: z.string().min(1), note: z.string().min(1).max(25_000), investigationId: z.string().nullable().optional() });
+const close = z.object({ alertId: z.string().min(1), note: z.string().max(25_000).optional(), investigationId: z.string().nullable().optional() });
 
-export type OnCallTaskKind = 'opsgenie.ack' | 'opsgenie.note' | 'opsgenie.close';
+export type OnCallTaskKind = 'opsgenie.ack' | 'opsgenie.auto_ack' | 'opsgenie.note' | 'opsgenie.close';
 
 export interface OnCallWriteDeps {
   repos: Repos;
@@ -26,6 +26,7 @@ export interface OnCallWriteDeps {
 
 const what: Record<OnCallTaskKind, string> = {
   'opsgenie.ack': 'Acknowledged',
+  'opsgenie.auto_ack': 'Acknowledged (automatically)',
   'opsgenie.note': 'Added a note to',
   'opsgenie.close': 'Closed',
 };
@@ -40,7 +41,7 @@ export function registerOnCallExecutors(p: Proposals, d: OnCallWriteDeps): void 
     let result;
     try {
       result =
-        kind === 'opsgenie.ack'
+        kind === 'opsgenie.ack' || kind === 'opsgenie.auto_ack'
           ? await provider.ack(alert.id, { user, note: a.note }, ctx.job.signal)
           : kind === 'opsgenie.note'
             ? await provider.addNote(alert.id, { user, note: a.note! }, ctx.job.signal)
@@ -66,7 +67,7 @@ export function registerOnCallExecutors(p: Proposals, d: OnCallWriteDeps): void 
       result: 'ok',
       detail: result.detail,
     });
-    if (kind === 'opsgenie.ack')
+    if (kind === 'opsgenie.ack' || kind === 'opsgenie.auto_ack')
       d.tracker?.track('alert_acked', {
         refKind: 'alert',
         refId: alert.id,
@@ -74,6 +75,7 @@ export function registerOnCallExecutors(p: Proposals, d: OnCallWriteDeps): void 
           priority: alert.priority,
           proposalId: ctx.proposalId,
           actor: ctx.actor,
+          auto: kind === 'opsgenie.auto_ack',
           latencyMs: Date.now() - alert.createdAt,
         },
       });
@@ -96,13 +98,14 @@ export function registerOnCallExecutors(p: Proposals, d: OnCallWriteDeps): void 
     },
   });
   p.register({ ...common('opsgenie.ack'), schema: ack, run: run('opsgenie.ack') });
+  p.register({ ...common('opsgenie.auto_ack'), schema: ack, run: run('opsgenie.auto_ack') });
   p.register({ ...common('opsgenie.note'), schema: note, run: run('opsgenie.note') });
   p.register({ ...common('opsgenie.close'), schema: close, run: run('opsgenie.close') });
 }
 
 /**
- * The OpsGenie write buttons (On-call view). Buttons propose with
- * `confirmed: true` (the user clicked and confirmed).
+ * The OpsGenie write buttons (On-call view) and investigation proposals. Buttons propose with
+ * `confirmed: true` (the user clicked and confirmed); investigations propose as an agent.
  */
 export class OnCallWrites {
   constructor(
@@ -113,27 +116,32 @@ export class OnCallWrites {
   async propose(
     kind: OnCallTaskKind,
     alertId: string,
-    opts: { note?: string; confirmed?: boolean } = {},
+    opts: { note?: string; confirmed?: boolean; agent?: { id: string; trusted: boolean } | null; investigationId?: string | null } = {},
   ): Promise<{ proposal: ActionProposal; executed: boolean }> {
     if (this.repos.autonomy.level(kind) === 'observe') throw new Error(OBSERVE_MESSAGE(kind));
     const a = this.repos.alerts.get(alertId);
     if (!a) throw new Error('Unknown alert');
     if (kind === 'opsgenie.note' && !opts.note?.trim()) throw new Error('The note is empty');
     const ref = `${a.priority} ${alertRef(a)}`;
-    const isAck = kind === 'opsgenie.ack';
-    const title = isAck ? `Acknowledge ${ref}: ${a.message}` : kind === 'opsgenie.note' ? `Add a note to ${ref}: ${a.message}` : `Close ${ref}: ${a.message}`;
+    const isAck = kind === 'opsgenie.ack' || kind === 'opsgenie.auto_ack';
+    const title = isAck
+      ? `${kind === 'opsgenie.auto_ack' ? 'Auto-acknowledge' : 'Acknowledge'} ${ref}: ${a.message}`
+      : kind === 'opsgenie.note'
+        ? `Add a note to ${ref}: ${a.message}`
+        : `Close ${ref}: ${a.message}`;
     const preview = [
       `**${isAck ? 'Acknowledge' : kind === 'opsgenie.note' ? 'Add a note to' : 'Close'}** OpsGenie alert ${a.url ? `[${ref}](${a.url})` : ref} — ${a.message}`,
       opts.note?.trim() ? `\n${opts.note.trim()}` : '',
     ].join('\n');
     const r = await this.proposals.propose({
       taskKind: kind,
-      action: { alertId, ...(opts.note?.trim() ? { note: opts.note.trim() } : {}) },
+      action: { alertId, ...(opts.note?.trim() ? { note: opts.note.trim() } : {}), investigationId: opts.investigationId ?? null },
       title: title.slice(0, 200),
       preview,
       // One undecided proposal per (alert, kind): a newer one replaces it.
       source: { kind: 'alert', id: `${alertId}:${kind}` },
       confirmed: opts.confirmed,
+      agent: opts.agent ?? null,
     });
     return { proposal: r.proposal, executed: r.executed };
   }

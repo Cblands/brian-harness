@@ -40,9 +40,12 @@ export interface AgentEventFilter {
 export type AgentTrigger =
   { kind: 'cron'; expr: string; tz: string | null } | { kind: 'event'; event: AgentEventName; filter: AgentEventFilter } | { kind: 'manual' };
 
-/** What a run does: one model turn (default), or start the existing PR review job for the event's PR. */
-export type AgentAction = 'turn' | 'pr_review';
-export const AGENT_ACTIONS: readonly AgentAction[] = ['turn', 'pr_review'];
+/**
+ * What a run does: one model turn (default), start the existing PR review job for the event's
+ * PR, or investigate the event's alert.
+ */
+export type AgentAction = 'turn' | 'pr_review' | 'investigate';
+export const AGENT_ACTIONS: readonly AgentAction[] = ['turn', 'pr_review', 'investigate'];
 
 export interface Agent {
   id: string;
@@ -93,6 +96,7 @@ export interface BrianEvent {
     detail?: string;
     /** Alert events. */
     alertId?: string;
+    incidentId?: string;
     tinyId?: string | null;
     alias?: string | null;
     priority?: AlertPriority;
