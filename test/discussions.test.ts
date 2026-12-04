@@ -12,7 +12,7 @@ import { Discussions, UPDATE_FINDINGS_PROMPT } from '../src/main/discussions/dis
 import type { AlertInput } from '../src/main/db/repos/oncall';
 import type { LogSource } from '../src/main/oncall/logs/types';
 import { FakeBackend } from './helpers/backends';
-import { testDb } from './helpers/db';
+import { prRow, testDb } from './helpers/db';
 import { testOrchestrator } from './helpers/orchestrator';
 
 const report = (verdict: string, cause: string) =>
@@ -213,6 +213,28 @@ describe('discussions', () => {
     expect(d).toMatchObject({ kind: 'note', canUpdate: false, target: { view: 'note', id: note.id } });
     expect(repos.conversations.get(d.conversationId)!.tools).toEqual(['brain_search', 'brain_get']);
     await expect(discussions.updateFindings(d.id)).rejects.toThrow(/only be discussed/);
+  });
+
+  // The pull request decides what its test command runs (package.json scripts, a Makefile, a
+  // conftest.py), so running the tests of someone else's PR runs their code on this Mac.
+  it('offers run_tests on my own pull requests only', async () => {
+    const { repos, acct, discussions } = setup();
+    repos.codeRepos.create({ slug: 'acme/web', testCommand: 'npm test' });
+    const reviewOf = (number: number, isMine: boolean) => {
+      repos.prs.upsert(
+        prRow({ repo: 'acme/web', number, title: 'Change', authorLogin: isMine ? 'me' : 'mallory', isMine, headRef: 'feature', headSha: 'abc' }),
+        1,
+      );
+      const note = repos.brainNotes.create({ kind: 'review', title: 'Review', body: '## Summary', sourceRef: null });
+      const r = repos.prReviews.create({ prId: `acme/web#${number}`, headSha: 'abc', personaId: null, truncated: false });
+      repos.prReviews.update(r.id, { status: 'done', noteId: note.id, accountId: acct.id, modelId: 'claude-test' });
+      return r.id;
+    };
+    const toolsOf = async (reviewId: string) => repos.conversations.get((await discussions.open('pr_review', reviewId)).conversationId)!.tools;
+    expect(await toolsOf(reviewOf(1, true))).toContain('run_tests');
+    const theirs = await toolsOf(reviewOf(2, false));
+    expect(theirs).toContain('repo_read');
+    expect(theirs).not.toContain('run_tests');
   });
 
   it('a deleted discussion conversation starts a fresh discussion', async () => {

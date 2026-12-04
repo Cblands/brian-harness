@@ -109,7 +109,7 @@ in any of these runs becomes a proposal, as described above.
 | Chat on a Codex subscription | `codex` with its read-only sandbox | Your Codex user configuration is ignored. It may call the selected Brian tools through Brian's MCP server. |
 | Prompt agent | A chat turn started by a schedule or an event | The tools chosen in the agent's editor |
 | On-call investigation | A chat turn | Read-only log tools and brain search, within the limits on tool calls, time and cost |
-| Discussion | A chat turn | The original run's read-only tools. For code, file-reading tools over a read-only checkout and `run_tests`, which runs the repository's test command. |
+| Discussion | A chat turn | The original run's read-only tools. For code, file-reading tools over a read-only checkout. On your own pull requests also `run_tests`, which runs the repository's test command; never on someone else's. |
 | Pull request review (agent mode) | `claude` in a checkout of the pull request | Read, Glob, Grep, read-only git commands (`log`, `show`, `diff`, `blame`, `grep`, `ls-files`, `status`) and `cat`, `head`, `tail`, `wc`, `ls`. No edits. 30-minute limit. |
 | Pipeline review or validation pass | `claude` or `codex` in a worktree | On Claude, the same as an agent review. On Codex, the read-only sandbox, or the workspace-write sandbox when the repository has a test command. |
 | Pipeline fix, on-call fix | `claude` or `codex` in a worktree | On Claude: Read, Edit, Write, Glob, Grep, `git status`, `diff`, `log`, `show`, and the repository's test and lint commands. On Codex: the workspace-write sandbox. Brian, not the agent, commits and pushes, and the push is a write under `github.push`. |

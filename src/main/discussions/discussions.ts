@@ -416,6 +416,16 @@ export class Discussions {
     return pr;
   }
 
+  /**
+   * The test command a discussion may run in a PR's checkout: the repository's, on my own pull
+   * requests only. The checkout is the PR head, and the head decides what the command runs
+   * (package.json scripts, a Makefile, a conftest.py), so on anyone else's pull request it would
+   * run their code on this Mac. Null takes `run_tests` out of the tool list and out of the checkout.
+   */
+  private testCommandFor(pr: PrRow | null): string | null {
+    return pr?.isMine ? (this.deps.repos.codeRepos.bySlug(pr.repo)?.testCommand ?? null) : null;
+  }
+
   private prCheckout(prId: string): (refId: string, dir: string) => Promise<Omit<Checkout, 'dir'>> {
     return async (_refId, dir) => {
       const pr = this.prOf(prId);
@@ -423,7 +433,7 @@ export class Discussions {
       const c = await checkoutPrHead(ws, pr, basename(dir), () => {});
       return {
         cwd: c.worktree,
-        testCommand: this.deps.repos.codeRepos.bySlug(pr.repo)?.testCommand ?? null,
+        testCommand: this.testCommandFor(pr),
         base: c.mergeBase ?? `origin/${pr.baseRef ?? 'main'}`,
         worktrees: [[c.repoPath, c.worktree]],
       };
@@ -561,7 +571,7 @@ export class Discussions {
           }),
         };
       },
-      tools: (id) => this.codeTools(repos.codeRepos.bySlug(this.prOf(get(id).prId).repo)?.testCommand ?? null, ['pr_comments']),
+      tools: (id) => this.codeTools(this.testCommandFor(this.prOf(get(id).prId)), ['pr_comments']),
       checkout: (id, dir) => this.prCheckout(get(id).prId)(id, dir),
       head: (id) => repos.prs.get(get(id).prId)?.headSha ?? null,
       contract: () =>
@@ -613,7 +623,7 @@ export class Discussions {
           }),
         };
       },
-      tools: (id) => this.codeTools(repos.codeRepos.bySlug(this.prOf(get(id).prId).repo)?.testCommand ?? null, ['pr_comments']),
+      tools: (id) => this.codeTools(this.testCommandFor(this.prOf(get(id).prId)), ['pr_comments']),
       checkout: (id, dir) => this.prCheckout(get(id).prId)(id, dir),
       head: (id) => repos.prs.get(get(id).prId)?.headSha ?? null,
       contract: () =>
@@ -675,7 +685,7 @@ export class Discussions {
       tools: (id) => {
         const { run } = get(id);
         const pr = run ? repos.prs.get(run.prId) : null;
-        return this.codeTools(pr ? (repos.codeRepos.bySlug(pr.repo)?.testCommand ?? null) : null);
+        return this.codeTools(this.testCommandFor(pr));
       },
       checkout: (id, dir) => {
         const { run } = get(id);
@@ -821,7 +831,7 @@ export class Discussions {
           }),
         };
       },
-      tools: (id) => this.codeTools(repos.codeRepos.bySlug(get(id).pr.repo)?.testCommand ?? null, ['pr_comments']),
+      tools: (id) => this.codeTools(this.testCommandFor(get(id).pr), ['pr_comments']),
       checkout: (id, dir) => this.prCheckout(get(id).t.prId)(id, dir),
       head: (id) => repos.prs.get(get(id).t.prId)?.headSha ?? null,
       contract: () =>

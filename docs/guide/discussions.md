@@ -36,11 +36,14 @@ account and model per turn, as in any chat.
 The agent gets the tools of the original run, and all of them are read-only.
 
 - **Investigations** get the investigator's log tools, with its tool-call limit applied per turn.
-- **Code** (reviews, pipeline notes, fix plans) gets `repo_diff`, `repo_read`, `repo_grep`,
-  `repo_list` and `run_tests` over a read-only checkout of the pull request's head or of the fix
-  plan's repositories. The checkout is made on the first turn and removed after 6 idle hours;
-  it comes back on the next turn. When the pull request gets new commits, the next turn reads the
-  new head.
+- **Code** (reviews, pipeline notes, fix plans) gets `repo_diff`, `repo_read`, `repo_grep` and
+  `repo_list` over a read-only checkout of the pull request's head or of the fix plan's
+  repositories. The checkout is made on the first turn and removed after 6 idle hours; it comes
+  back on the next turn. When the pull request gets new commits, the next turn reads the new
+  head.
+- **`run_tests`** is added on your own pull requests when the repository has a test command. It
+  is never offered on someone else's pull request: the branch decides what the test command
+  runs, so running it would run their code on your Mac.
 
 There is no shell and no git, so the agent reads files instead of pulling.
 

@@ -9,6 +9,9 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   from the worktree it runs in, so a checked-out pull request could run its own hooks when Brian
   or an agent ran git there. Hooks and `core.fsmonitor` are now off for every subprocess. Brian's
   own commits and pushes therefore skip your hooks too.
+- **No test runs on other people's pull requests**: a discussion about a review offered
+  `run_tests` whenever the repository had a test command, and the pull request's branch decides
+  what that command runs. The tool is now offered on your own pull requests only.
 
 ### Fixed
 - **Brian opens after a proposal expired while it was closed**: startup marked the proposal
