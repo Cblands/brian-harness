@@ -2,6 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import type { ImportSummary } from '@shared/types';
 import type { setupRequests } from '@shared/ipc/setup';
 import { exportConfig, importConfig } from '../../setup/configTransfer';
+import { onboardingMetrics, testModelFor } from '../../setup/onboarding';
 import type { AreaHandlers, HandlerDeps } from './deps';
 import type { Helpers } from './helpers';
 
@@ -48,5 +49,40 @@ export function setupHandlers(d: HandlerDeps, h: Helpers) {
       repos.settings.set('first_run_choice', 'import');
       return { pending: false, imported };
     },
+    // The typed word is checked by the schema (z.literal) and again here; only the main window gets here.
+    'app:reset': (r) => {
+      if (r.confirm !== 'RESET') throw new Error('Type RESET to confirm');
+      d.requestReset();
+      return { restarting: true as const };
+    },
+    'data:clear': (r) => {
+      if (r.confirm !== 'CLEAR') throw new Error('Type CLEAR to confirm');
+      return d.clearData(r.what);
+    },
+    'onboarding:get': () => d.onboarding.view(),
+    'onboarding:goto': (r) => d.onboarding.goto(r.step),
+    'onboarding:advance': (r) => d.onboarding.advance(r.from, r.outcome, r.to),
+    'onboarding:finish': () => d.onboarding.finish(),
+    'onboarding:restart': () => d.onboarding.restart(),
+    'onboarding:trackTest': (r) => d.onboarding.trackTest(r.step, r.ok, r.detail),
+    'onboarding:detect': () => d.onboardingDetect(),
+    'onboarding:testModel': (r) => {
+      const a = repos.accounts.get(r.accountId);
+      if (!a) throw new Error('Unknown account');
+      return d.onboarding.testModel(a, testModelFor(repos, a));
+    },
+    // One PR search through the user's own gh login.
+    'onboarding:testGithub': async () => {
+      try {
+        const login = await d.gh.login();
+        const prs = await d.gh.searchPrs('is:pr is:open involves:@me', 20);
+        d.onboarding.trackTest('github', true);
+        return { login, count: prs.length };
+      } catch (e) {
+        d.onboarding.trackTest('github', false, e instanceof Error ? e.message : String(e));
+        throw e;
+      }
+    },
+    'onboarding:metrics': () => onboardingMetrics(d.db),
   } satisfies AreaHandlers<typeof setupRequests>;
 }

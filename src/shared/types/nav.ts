@@ -2,6 +2,8 @@ import type { BrainTab } from './brain';
 
 export type NavTarget =
   | { view: 'inbox' }
+  /** The onboarding wizard, full window. */
+  | { view: 'onboarding' }
   | { view: 'chat'; conversationId?: string; messageId?: string }
   | { view: 'settings'; tab?: SettingsTab; accountId?: string; modelsAddedSince?: number }
   | { view: 'usage'; accountId?: string }

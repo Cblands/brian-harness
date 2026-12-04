@@ -197,6 +197,10 @@ export class AdminKeys {
     return this.repos.adminSecrets.has(accountId);
   }
 
+  forgetAll(): void {
+    this.cache.clear();
+  }
+
   set(accountId: string, key: string | null): void {
     this.cache.delete(accountId);
     if (key === null) return this.repos.adminSecrets.delete(accountId);

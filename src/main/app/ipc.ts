@@ -23,6 +23,7 @@ import type { AgentsWiring } from './agents';
 import type { Core } from './context';
 import type { GitHubWiring } from './github';
 import type { OnCallWiring } from './oncall';
+import type { SetupWiring } from './setup';
 import type { MainWindowController } from './window';
 
 /** Everything the IPC handlers reach, grouped by the stage that built it. */
@@ -53,6 +54,7 @@ export interface IpcDeps {
   pipeline: PipelineEngine;
   oncall: OnCallWiring;
   discussions: Discussions;
+  setup: SetupWiring;
 }
 
 /** Assembles the handler deps (adding the dialogs, the theme switch and a few adapters) and registers every channel. */
@@ -83,6 +85,7 @@ export function wireIpc(d: IpcDeps): void {
   const { github, reviewer, commentReviewer, conflictResolver } = d.prs;
   const { agentRunner, agentScheduler, agentsChanged } = d.agents;
   const { oncall, onCallMonitor, onCallWrites, oncallExtras, rescheduleOnCall, runbooks, investigator, fixerRef } = d.oncall;
+  const { onboarding, onboardingDetect, requestReset, clearDataNow } = d.setup;
 
   registerIpc(
     createHandlers({
@@ -146,6 +149,10 @@ export function wireIpc(d: IpcDeps): void {
       onCallMonitor,
       onCallWrites,
       oncallExtras,
+      onboarding,
+      onboardingDetect,
+      requestReset,
+      clearData: clearDataNow,
       runbooks,
       investigator,
       discussions,
@@ -164,5 +171,6 @@ export function wireIpc(d: IpcDeps): void {
       },
       changed,
     }),
+    { mainOnly: ['app:reset', 'data:clear'], isMainWindow: (wc) => d.windows.isMainWindow(wc) },
   );
 }

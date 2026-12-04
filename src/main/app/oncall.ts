@@ -439,7 +439,7 @@ export function wireOnCall(d: {
   const oncallExtras = oncallSourceExtras({ cloudwatch: logs.cloudwatch, newrelic: logs.newrelic, oncall, onCallMonitor, oncallChanged });
   wireOnCallExecutors({ ...d, onCallMonitor, onCallProvider, oncallChanged });
 
-  return { oncall, onCallMonitor, onCallWrites, rescheduleOnCall, oncallExtras, runbooks, investigator, fixerRef };
+  return { oncall, onCallMonitor, onCallWrites, rescheduleOnCall, oncallChanged, oncallExtras, runbooks, investigator, fixerRef };
 }
 
 export type OnCallWiring = ReturnType<typeof wireOnCall>;

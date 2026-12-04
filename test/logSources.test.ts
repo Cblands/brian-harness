@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AwsEnv } from '@shared/oncall';
-import { CloudWatchSource, isSsoExpired, listAwsProfiles } from '../src/main/oncall/logs/cloudwatch';
+import { CloudWatchSource, isSsoExpired, listAwsProfileDetails, listAwsProfiles } from '../src/main/oncall/logs/cloudwatch';
 import { NewRelicSource } from '../src/main/oncall/logs/newrelic';
 import { AlertLogSource } from '../src/main/oncall/logs/alertLogs';
 import { LOG_RESULT_CHARS, truncateResult } from '../src/main/oncall/logs/types';
@@ -72,6 +72,13 @@ describe('CloudWatch log source (real AWS SDK against e2e/fakes/fake-aws.mjs)', 
 
   it('lists the profiles in ~/.aws (config and credentials), nothing hardcoded', () => {
     expect(listAwsProfiles()).toEqual(['fake-sso', 'fake-static']);
+  });
+
+  it("reads each profile's region from ~/.aws/config (the sso-session's sso_region is not a profile region)", () => {
+    expect(listAwsProfileDetails()).toEqual([
+      { name: 'fake-sso', region: 'us-east-1' },
+      { name: 'fake-static', region: 'us-east-1' },
+    ]);
   });
 
   it('filters log events in a window with a pattern', async () => {

@@ -111,7 +111,8 @@ function ProviderRow({ p, accounts, models, run }: { p: ProviderInfo; accounts: 
   );
 }
 
-function AddProvider({ onAdded }: { onAdded(): void }) {
+/** `stay`: don't jump to Settings › Models afterwards (the onboarding wizard). */
+export function AddProvider({ onAdded, stay }: { onAdded(): void; stay?: boolean }) {
   const { showError, navigate } = useData();
   const [label, setLabel] = useState('');
   const [id, setId] = useState('');
@@ -125,7 +126,7 @@ function AddProvider({ onAdded }: { onAdded(): void }) {
       setId('');
       setBaseUrl('');
       onAdded();
-      navigate({ view: 'settings', tab: 'models' });
+      if (!stay) navigate({ view: 'settings', tab: 'models' });
     } catch (e) {
       showError(e);
     }

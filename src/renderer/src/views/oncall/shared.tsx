@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { InvokeRequest } from '@shared/ipc';
 import type { OnCallSettings, SourceHealth } from '@shared/oncall';
 
-// On-call connection pieces shared by Settings › On-call.
+// On-call connection pieces shared by Settings › On-call and the onboarding wizard.
 
 export const HEALTH_LABEL: Record<SourceHealth, string> = { ok: 'ok', needs_login: 'needs login', error: 'error', not_configured: 'not set up' };
 

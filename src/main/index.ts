@@ -11,6 +11,7 @@ import type { PipelineEngine } from './pipeline/engine';
 import { MonitorScheduler } from './platform/monitors';
 import { ProcessRegistry } from './platform/procs';
 import { resolveShellPath } from './platform/shellEnv';
+import { applyPendingReset } from './setup/reset';
 import { seedBuiltinAgents, wireAgents } from './app/agents';
 import { scheduleProposalExpiry, wireProposals } from './app/autonomy';
 import { wireBrain, wireBriefs, wireConsolidation, wireDigests } from './app/brain';
@@ -27,6 +28,7 @@ import { wireMcpBridge, wireMcpClients } from './app/mcp';
 import { wireOnCall } from './app/oncall';
 import { wirePipelineTools, wirePipelines, wireWorktreeAgent } from './app/pipelines';
 import { wireReviewThreads } from './app/reviewThreads';
+import { wireSetup } from './app/setup';
 import { wireSkills } from './app/skills';
 import { installTestHooks } from './app/testHooks';
 import { wireBuiltinTools, wireToolRegistry } from './app/tools';
@@ -43,6 +45,14 @@ let quitting = false;
 app.setPath('userData', process.env.BRIAN_USER_DATA || join(app.getPath('appData'), 'Brian'));
 
 if (!app.requestSingleInstanceLock()) app.quit();
+// A reset requested in Settings empties Brian's own data folder now, before anything opens it.
+else
+  applyPendingReset({
+    userDataDir: app.getPath('userData'),
+    appDataDir: app.getPath('appData'),
+    overrideDir: process.env.BRIAN_USER_DATA || null,
+    log: (l) => process.stderr.write(`${l}\n`),
+  });
 
 // The composition root. Each wire* call (src/main/app/) builds one feature's services and returns
 // what later stages need. The order of the calls is the order the services have always been built,
@@ -115,7 +125,7 @@ app.whenReady().then(() => {
   const monitors = new MonitorScheduler();
   const { rescheduleGitHub, clearThreadsTimer } = wireGitHubPolling({ core, monitors, github: prs.github, reviewThreads });
 
-  // ---- On-call, discussions ----
+  // ---- On-call, discussions, setup ----
   const oncall = wireOnCall({
     core,
     gh,
@@ -147,6 +157,22 @@ app.whenReady().then(() => {
     discussionsRef,
   });
   const catalog = wireModelCatalog({ core, notifier });
+  const setup = wireSetup({
+    core,
+    github: prs.github,
+    onCallMonitor: oncall.onCallMonitor,
+    cheap,
+    setQuitting: () => (quitting = true),
+    agentScheduler: agents.agentScheduler,
+    monitors,
+    jobs,
+    orchestrator,
+    mcpBridge,
+    mcp,
+    accounts,
+    inbox,
+    oncallChanged: oncall.oncallChanged,
+  });
 
   // ---- Tray, IPC, window ----
   const tray = new HarnessTray({
@@ -181,6 +207,7 @@ app.whenReady().then(() => {
     pipeline,
     oncall,
     discussions,
+    setup,
   });
 
   windows.create();

@@ -3,12 +3,14 @@ import type { MetricsBreakdownRow, MetricsSummary } from '@shared/types';
 import { api } from '../api';
 import { useData } from '../stores/data';
 import type { InboxLearnRow } from '@shared/types';
+import type { OnboardingMetrics } from '@shared/onboarding';
 import type { BrainMetrics } from '@shared/brain';
 
 type Range = '7d' | '30d' | '90d' | 'all';
 const RANGE_DAYS: Record<Exclude<Range, 'all'>, number> = { '7d': 7, '30d': 30, '90d': 90 };
 const AREA_LABEL: Record<string, string> = {
   chat: 'Chat',
+  setup: 'Setup',
   agents: 'Agents',
   brain: 'Brain',
   comms: 'Slack & email',
@@ -239,15 +241,21 @@ function BrainPanel({ from, to }: { from: number | null; to: number }) {
 /** Inbox: per kind over 30 days, raised vs opened vs resolved without opening. */
 function InboxPanel() {
   const [rows, setRows] = useState<InboxLearnRow[]>([]);
+  const [setup, setSetup] = useState<OnboardingMetrics | null>(null);
   useEffect(() => {
     api
       .invoke('inbox:learn')
       .then(setRows)
       .catch(() => {});
+    api
+      .invoke('onboarding:metrics')
+      .then(setSetup)
+      .catch(() => {});
   }, []);
   return (
     <>
       <h2>Inbox (last 30 days)</h2>
+      {setup && setup.steps.length > 0 && <OnboardingTile m={setup} />}
       {rows.length === 0 ? (
         <div className="muted small">Nothing raised yet.</div>
       ) : (
@@ -277,5 +285,24 @@ function InboxPanel() {
         </table>
       )}
     </>
+  );
+}
+
+/** Onboarding: shown once the wizard has recorded anything. */
+function OnboardingTile({ m }: { m: OnboardingMetrics }) {
+  const mins = m.medianElapsedMs === null ? null : Math.max(1, Math.round(m.medianElapsedMs / 60_000));
+  return (
+    <div className="card stack small" data-testid="onboarding-tile" style={{ marginBottom: 12 }}>
+      <strong>Onboarding</strong>
+      <span>
+        {m.finished} finished{m.started ? ` of ${m.started} started` : ''}
+        {mins !== null ? ` · median ${mins} min` : ''}
+      </span>
+      <span className="muted">
+        {m.steps
+          .map((s) => `${s.step}: ${s.done} done, ${s.skipped} skipped${s.testOk || s.testFailed ? `, tests ${s.testOk} ok / ${s.testFailed} failed` : ''}`)
+          .join(' · ')}
+      </span>
+    </div>
   );
 }

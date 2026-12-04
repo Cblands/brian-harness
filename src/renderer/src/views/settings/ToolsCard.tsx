@@ -96,7 +96,7 @@ export function ToolsCard() {
   );
 }
 
-function CopyCommand({ cmd, onCopy }: { cmd: string; onCopy(cmd: string): void }) {
+export function CopyCommand({ cmd, onCopy }: { cmd: string; onCopy(cmd: string): void }) {
   if (!cmd.includes(' ') || cmd.startsWith('Install ') || cmd.includes('://')) return <span>{cmd}</span>;
   return (
     <button className="link" title="Copy to clipboard" onClick={() => onCopy(cmd)}>

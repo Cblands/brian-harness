@@ -45,6 +45,12 @@ export class KeychainSecrets implements SecretStore {
     this.cache.delete(accountId);
     this.undecryptable.delete(accountId);
   }
+
+  /** After Settings › General › Forget all credentials. */
+  forgetAll(): void {
+    this.cache.clear();
+    this.undecryptable.clear();
+  }
 }
 
 /** Encrypted values by string key (MCP tokens, client secrets, secret env values). */

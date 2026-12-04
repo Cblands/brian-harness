@@ -210,7 +210,7 @@ function AccountCard({ account: a, provider, focused, onMove }: { account: Accou
   );
 }
 
-function AddAccount() {
+export function AddAccount() {
   const { providers, showError, loadAccounts } = useData();
   const [providerId, setProviderId] = useState('anthropic');
   const provider = providers.find((p) => p.id === providerId) ?? providers[0];

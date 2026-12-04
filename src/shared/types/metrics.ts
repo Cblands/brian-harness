@@ -4,6 +4,8 @@
  */
 export const APP_EVENT_KINDS = {
   chat: ['chat_turn', 'account_failover', 'model_switch', 'conversation_created', 'persona_used', 'search_run', 'budget_alert'],
+  /** Onboarding wizard: step meta {step, outcome: done|skipped|test_ok|test_failed}; finished meta {connected, elapsedMs}. */
+  setup: ['onboarding_step', 'onboarding_finished'],
   agents: ['agent_run', 'proposal_created', 'proposal_approved', 'proposal_rejected', 'mcp_tool_call', 'skill_used', 'skill_created', 'models_refreshed'],
   pipelines: ['pipeline_run', 'pipeline_stage', 'finding_confirmed', 'finding_dismissed', 'fix_cycle', 'pipeline_converged', 'pipeline_gave_up'],
   brain: [

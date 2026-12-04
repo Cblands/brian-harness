@@ -54,11 +54,22 @@ export class CheapModel {
     throw new Error(`The cheap model failed: ${errors.join('; ')}`);
   }
 
+  /** One turn on exactly this account and model (no failover): the onboarding wizard's connection test. */
+  async completeOn(
+    account: Account,
+    modelId: string | null,
+    input: { system: string; prompt: string; signal?: AbortSignal },
+  ): Promise<CheapResult & { servedModel: string | null }> {
+    const r = await this.attempt(account, modelId, input);
+    if (r.failure) throw new Error(r.failure);
+    return r.result;
+  }
+
   private async attempt(
     account: Account,
     modelId: string | null,
     input: { system: string; prompt: string; signal?: AbortSignal },
-  ): Promise<{ failure: string | null; result: CheapResult }> {
+  ): Promise<{ failure: string | null; result: CheapResult & { servedModel: string | null } }> {
     const backend = this.deps.registry.forAccount(account);
     const secret = account.kind === 'api' ? this.deps.secrets.get(account.id) : null;
     let text = '';
@@ -75,6 +86,6 @@ export class CheapModel {
       else if (ev.type === 'error' || ev.type === 'rate_limited') failure = ev.message;
     }
     const costUsd = usage ? this.deps.orchestrator.recordAgentUsage(account, modelId, served, usage) : 0;
-    return { failure, result: { text: text.trim(), accountId: account.id, modelId, costUsd } };
+    return { failure, result: { text: text.trim(), accountId: account.id, modelId, costUsd, servedModel: served ?? null } };
   }
 }

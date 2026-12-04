@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import type { NavTarget } from '@shared/types';
 import { InboxList } from './components/InboxList';
 import { TitleCrane } from './components/CraneMark';
+import { SetupBanner } from './components/SetupCard';
 import { ThemeSwitch } from './components/ThemeSwitch';
 import { Popover } from './popover/Popover';
 import { initChatSync } from './stores/chat';
@@ -22,6 +23,8 @@ import { PrsView } from './views/Prs';
 import { UsageView } from './views/Usage';
 import { OnCallView } from './views/OnCall';
 import { BrainView } from './views/Brain';
+import { OnboardingView } from './views/Onboarding';
+import { api } from './api';
 
 const NAV: { view: NavTarget['view']; label: string }[] = [
   { view: 'inbox', label: 'Inbox' },
@@ -55,6 +58,14 @@ export function App() {
 function Shell() {
   const { view, navigate, inboxCount, oncallCount, toast, clearToast, jobs } = useData();
 
+  // A first run (or a setup left half-way) opens the onboarding wizard.
+  useEffect(() => {
+    api
+      .invoke('onboarding:get')
+      .then((v) => v.autoOpen && navigate({ view: 'onboarding' }))
+      .catch(() => {});
+  }, [navigate]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey && e.key === 'k') {
@@ -82,6 +93,21 @@ function Shell() {
       {toast.text}
     </div>
   );
+
+  if (view.view === 'onboarding') {
+    return (
+      <div className="app onboarding-app">
+        <div className="titlebar">
+          <TitleCrane />
+        </div>
+        <main className="main">
+          <OnboardingView />
+        </main>
+        {statusbar}
+        {toastEl}
+      </div>
+    );
+  }
 
   return (
     <div className="app">
@@ -127,6 +153,7 @@ function Shell() {
         {view.view === 'inbox' && (
           <div className="page">
             <h1>Inbox</h1>
+            <SetupBanner />
             <div className="card" style={{ padding: 0 }}>
               <InboxList onOpen={navigate} />
             </div>

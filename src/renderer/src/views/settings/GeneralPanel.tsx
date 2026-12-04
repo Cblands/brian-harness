@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import type { InvokeRequest } from '@shared/ipc';
 import type { GeneralSettings } from '@shared/types';
 import { api } from '../../api';
+import { DangerZone } from '../../components/DangerZone';
 import { importSummaryText } from '../../components/SetupCard';
 import { ThemeSwitch } from '../../components/ThemeSwitch';
 import { modelKey, parseModelKey, selectableModels, useData } from '../../stores/data';
 import { ToolsCard } from './ToolsCard';
 
 export function GeneralPanel() {
-  const { accounts, models, providers, showError, notify } = useData();
+  const { accounts, models, providers, showError, notify, navigate } = useData();
   const [g, setG] = useState<GeneralSettings | null>(null);
   useEffect(() => {
     api.invoke('settings:getGeneral').then(setG).catch(showError);
@@ -21,6 +22,24 @@ export function GeneralPanel() {
 
   return (
     <div className="stack" style={{ maxWidth: 720 }}>
+      <div className="card row" data-testid="run-setup-again">
+        <div className="stack" style={{ gap: 2 }}>
+          <strong>Setup</strong>
+          <span className="muted small">The guided setup, from step 1 with your current settings filled in (connected steps can be skipped past).</span>
+        </div>
+        <span className="spacer" />
+        <button
+          className="nowrap"
+          onClick={() =>
+            api
+              .invoke('onboarding:restart')
+              .then(() => navigate({ view: 'onboarding' }))
+              .catch(showError)
+          }
+        >
+          Run setup again
+        </button>
+      </div>
       <div className="card stack">
         <strong>Appearance</strong>
         <ThemeSwitch />
@@ -177,6 +196,7 @@ export function GeneralPanel() {
           </button>
         </div>
       </div>
+      <DangerZone />
     </div>
   );
 }

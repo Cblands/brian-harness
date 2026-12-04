@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow, shell, type WebContents } from 'electron';
 import type { NavTarget } from '@shared/types';
 import type { PushBus } from '../platform/push';
 
@@ -65,6 +65,7 @@ export function mainWindowController(deps: MainWindowDeps) {
     create: () => {
       mainWindow = createMainWindow(deps);
     },
+    isMainWindow: (wc: WebContents) => !!mainWindow && !mainWindow.isDestroyed() && wc === mainWindow.webContents,
   };
 }
 

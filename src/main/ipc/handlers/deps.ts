@@ -1,6 +1,8 @@
 import type { z } from 'zod';
 import type { InvokeChannel, InvokeResponse, requestSchemas } from '@shared/ipc';
 import type { AlertFix, OnCallStatus } from '@shared/oncall';
+import type { OnboardingDetect } from '@shared/onboarding';
+import type { ClearKind, ClearResult } from '@shared/reset';
 import type { NavTarget, ThemePref } from '@shared/types';
 import type { AgentRunner } from '../../agents/runner';
 import type { AgentScheduler } from '../../agents/scheduler';
@@ -34,6 +36,7 @@ import type { PipelineEngine } from '../../pipeline/engine';
 import type { AccountsService } from '../../providers/accounts';
 import type { ModelCatalog } from '../../providers/catalog';
 import type { KeychainSecrets } from '../../providers/secrets';
+import type { Onboarding } from '../../setup/onboarding';
 import type { SkillsService } from '../../skills/service';
 import type { ToolRegistry } from '../../tools/registry';
 import type { AdminKeys, UsageSync } from '../../usage/usageSync';
@@ -92,6 +95,12 @@ export interface HandlerDeps {
   discussions: Pick<Discussions, 'open' | 'find' | 'forConversation' | 'updateFindings' | 'beforeTurn'>;
   fixer: { plan(alertId: string): AlertFix; openPrs(fixId: string, only: string[] | null): AlertFix };
   pickFiles(filters: { name: string; extensions: string[] }[]): Promise<string[]>;
+  /** Danger zone: marker + restart, and the lighter clears with their side effects. */
+  requestReset(): void;
+  clearData(what: ClearKind): ClearResult;
+  /** Onboarding wizard. */
+  onboarding: Onboarding;
+  onboardingDetect(): Promise<OnboardingDetect>;
   oncallExtras: { awsProfiles(): string[]; checkSources(): Promise<OnCallStatus>; awsLogin(profile: string): Promise<void>; changed(): void };
 }
 

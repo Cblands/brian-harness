@@ -40,6 +40,28 @@ export function listAwsProfiles(env: NodeJS.ProcessEnv = process.env): string[] 
   return [...names].sort();
 }
 
+/** Each profile with the `region` its ~/.aws/config section sets (null when it sets none). */
+export function listAwsProfileDetails(env: NodeJS.ProcessEnv = process.env): { name: string; region: string | null }[] {
+  let config = '';
+  try {
+    config = readFileSync(env.AWS_CONFIG_FILE || join(home(), '.aws', 'config'), 'utf8');
+  } catch {
+    /* no config file */
+  }
+  const regions = new Map<string, string>();
+  let section: string | null = null;
+  for (const line of config.split('\n')) {
+    const head = /^\s*\[\s*(?:profile\s+)?([^\]\s]+)\s*\]/.exec(line);
+    if (head) {
+      section = /^\s*\[\s*(sso-session|services)\s/.test(line) ? null : head[1]!;
+      continue;
+    }
+    const region = /^\s*region\s*=\s*(\S+)/.exec(line);
+    if (section && region) regions.set(section, region[1]!);
+  }
+  return listAwsProfiles(env).map((name) => ({ name, region: regions.get(name) ?? null }));
+}
+
 /** Expired or missing SSO tokens (the SDK's messages all say to run `aws sso login`). */
 export function isSsoExpired(e: unknown): boolean {
   const msg = e instanceof Error ? `${e.name} ${e.message}` : String(e);
