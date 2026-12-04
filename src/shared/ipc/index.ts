@@ -1,23 +1,57 @@
 import type { z } from 'zod';
-import type { AccountsPushes } from './accounts';
-import type { ChatPushes } from './chat';
-import type { UsagePushes } from './usage';
+import { accountsRequests, type AccountsPushes, type AccountsResponses } from './accounts';
+import { appRequests, type AppResponses } from './app';
+import { chatRequests, type ChatPushes, type ChatResponses } from './chat';
+import { modelsRequests, type ModelsPushes, type ModelsResponses } from './models';
+import { settingsRequests, type SettingsPushes, type SettingsResponses } from './settings';
+import { usageRequests, type UsagePushes, type UsageResponses } from './usage';
 
 /**
  * The IPC contract, composed from one file per feature area (src/main/ipc/handlers/ mirrors this folder).
  * Request schemas: every invoke payload is validated in main before the handler runs.
  */
-export const requestSchemas = {} as const;
+export const requestSchemas = {
+  ...accountsRequests,
+  ...appRequests,
+  ...chatRequests,
+  ...modelsRequests,
+  ...settingsRequests,
+  ...usageRequests,
+} as const;
 
 export type InvokeChannel = keyof typeof requestSchemas;
 export type InvokeRequest<C extends InvokeChannel> = z.input<(typeof requestSchemas)[C]>;
 
-export type InvokeResponses = Record<InvokeChannel, never>;
+export interface InvokeResponses extends AccountsResponses, AppResponses, ChatResponses, ModelsResponses, SettingsResponses, UsageResponses {}
 
 export type InvokeResponse<C extends InvokeChannel> = InvokeResponses[C];
 
+/**
+ * Compile-time checks on the contract. `Area` fails when an area's
+ * responses do not cover exactly the channels of its request schemas; `Distinct` fails, naming the
+ * channel, when two areas declare the same one. A new area goes in all three lists of this file.
+ * Nothing reads `_ContractChecks`: declaring it is what makes the compiler run the checks.
+ */
+type Area<S extends Record<keyof R, unknown>, R extends Record<keyof S, unknown>> = S;
+type Overlap<T extends readonly unknown[], Seen = never> = T extends readonly [infer H, ...infer Rest]
+  ? (keyof H & Seen) | Overlap<Rest, Seen | keyof H>
+  : never;
+type Distinct<T extends never> = T;
+type _ContractChecks = Distinct<
+  Overlap<
+    [
+      Area<typeof accountsRequests, AccountsResponses>,
+      Area<typeof appRequests, AppResponses>,
+      Area<typeof chatRequests, ChatResponses>,
+      Area<typeof modelsRequests, ModelsResponses>,
+      Area<typeof settingsRequests, SettingsResponses>,
+      Area<typeof usageRequests, UsageResponses>,
+    ]
+  >
+>;
+
 /** Main → renderer push channels. */
-export interface PushPayloads extends AccountsPushes, ChatPushes, UsagePushes {}
+export interface PushPayloads extends AccountsPushes, ChatPushes, ModelsPushes, SettingsPushes, UsagePushes {}
 
 export type PushChannel = keyof PushPayloads;
 

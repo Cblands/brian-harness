@@ -108,4 +108,5 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   cheap_model_id: 'claude-haiku-4-5',
   cheap_model_account_id: '',
   embedding_account_id: '',
+  theme: 'system',
 };

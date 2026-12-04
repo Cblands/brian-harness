@@ -33,4 +33,16 @@ export class KeychainSecrets implements SecretStore {
   has(accountId: string): boolean {
     return this.cache.has(accountId) || (this.repos.secrets.has(accountId) && this.get(accountId) !== null);
   }
+
+  set(accountId: string, plaintext: string): void {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('OS encryption (Keychain) is unavailable; refusing to store the key');
+    this.repos.secrets.set(accountId, safeStorage.encryptString(plaintext.trim()));
+    this.cache.set(accountId, plaintext.trim());
+    this.undecryptable.delete(accountId);
+  }
+
+  forget(accountId: string): void {
+    this.cache.delete(accountId);
+    this.undecryptable.delete(accountId);
+  }
 }

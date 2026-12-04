@@ -1,9 +1,13 @@
 import OpenAI from 'openai';
-import type { Account, StreamEvent } from '@shared/types';
-import { apiBaseUrl, apiKeyFor, type ChatBackend, type TranscriptTurn, type TurnRequest } from './types';
+import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
+import { apiBaseUrl, apiKeyFor, type BackendContext, type ChatBackend, type TranscriptTurn, type TurnRequest } from './types';
 import { errorEventFromText, sdkErrorEvent } from './errors';
 
 export const DEFAULT_OPENAI_MODEL = 'gpt-5.5';
+
+// Chat-capable families only; the list endpoint also returns embeddings, audio, images...
+const CHAT_MODEL = /^(gpt-|o\d)/;
+const NON_CHAT = /embedding|audio|realtime|transcribe|tts|image|search|moderation|instruct/;
 
 export function toOpenAIInput(history: TranscriptTurn[], prompt: string): OpenAI.Responses.ResponseInputItem[] {
   return [
@@ -17,8 +21,51 @@ export class OpenAIApiBackend implements ChatBackend {
   readonly provider = 'openai' as const;
   readonly kind = 'api' as const;
 
+  constructor(private readonly ctx: BackendContext) {}
+
   private client(account: Account, secret: string | null): OpenAI {
     return new OpenAI({ apiKey: apiKeyFor(secret), baseURL: apiBaseUrl(account), maxRetries: 1 });
+  }
+
+  async availability() {
+    return { available: true };
+  }
+
+  async loginState(account: Account, secret: string | null): Promise<LoginState> {
+    if (!secret) return { status: 'logged_out', detail: 'No API key' };
+    try {
+      await this.client(account, secret).models.list();
+      return { status: 'logged_in', detail: 'API key valid' };
+    } catch (e) {
+      if (e instanceof OpenAI.AuthenticationError || e instanceof OpenAI.PermissionDeniedError) {
+        return { status: 'logged_out', detail: e.message };
+      }
+      return { status: 'unknown', detail: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  async listModels(account: Account, secret: string | null): Promise<ModelInfo[]> {
+    const client = this.client(account, secret);
+    const known = new Map(this.ctx.knownModels(account.provider).map((m) => [m.id, m]));
+    const out: ModelInfo[] = [];
+    for await (const m of client.models.list()) {
+      // OpenAI's own list mixes in embeddings/audio/images.
+      if (!CHAT_MODEL.test(m.id) || NON_CHAT.test(m.id)) continue;
+      out.push(
+        known.get(m.id) ?? {
+          id: m.id,
+          provider: account.provider,
+          displayName: m.id,
+          inPrice: null,
+          outPrice: null,
+          cacheReadPrice: null,
+          cacheWritePrice: null,
+          contextWindow: null,
+          source: 'api',
+        },
+      );
+    }
+    return out;
   }
 
   async *stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<StreamEvent> {

@@ -34,6 +34,18 @@ export class FakeBackend implements ChatBackend {
     return this.calls.map((c) => c.prompt);
   }
 
+  async availability() {
+    return { available: true };
+  }
+
+  async loginState() {
+    return { status: 'logged_in' as const };
+  }
+
+  async listModels() {
+    return [];
+  }
+
   /** The events of one turn. With no script given or overridden, the turn ends at once with nothing said. */
   async *script(_req: TurnRequest, _signal: AbortSignal): AsyncIterable<StreamEvent> {
     yield { type: 'done' };

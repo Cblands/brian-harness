@@ -30,6 +30,20 @@ export interface Account {
   createdAt: number;
 }
 
+export type LoginState =
+  | { status: 'logged_in'; detail?: string }
+  | { status: 'logged_out'; detail?: string }
+  | { status: 'unavailable'; detail: string }
+  | { status: 'unknown'; detail?: string };
+
+export interface AccountView extends Account {
+  hasSecret: boolean;
+  windows: RateLimitWindow[];
+  login: LoginState;
+  /** Spend in the current budget period (USD). */
+  periodSpendUsd: number;
+}
+
 export interface RateLimitWindow {
   accountId: string;
   /** five_hour | seven_day | seven_day_<model> | window_<n>m */

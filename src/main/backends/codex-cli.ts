@@ -1,6 +1,7 @@
+import { execFile } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { z } from 'zod';
-import type { Account, StreamEvent } from '@shared/types';
+import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
 import { serializeForCli } from '../chat/transcript';
 import { cliBaseEnv, which } from '../platform/shellEnv';
 import { runNdjson } from './cliRunner';
@@ -102,6 +103,11 @@ export class CodexCliBackend implements ChatBackend {
     return which('codex', await this.ctx.shellPath());
   }
 
+  async availability() {
+    const bin = await this.binary();
+    return bin ? { available: true, detail: bin } : { available: false, detail: 'codex not found on PATH. Install: npm i -g @openai/codex' };
+  }
+
   async env(account: Account): Promise<NodeJS.ProcessEnv> {
     const env = cliBaseEnv(await this.ctx.shellPath());
     const dir = cliConfigDir(account, this.ctx);
@@ -110,6 +116,23 @@ export class CodexCliBackend implements ChatBackend {
       env.CODEX_HOME = dir;
     }
     return env;
+  }
+
+  async loginState(account: Account): Promise<LoginState> {
+    const bin = await this.binary();
+    if (!bin) return { status: 'unavailable', detail: 'codex not on PATH (npm i -g @openai/codex)' };
+    const env = await this.env(account);
+    return new Promise((resolve) => {
+      execFile(bin, ['login', 'status'], { env, timeout: 15_000 }, (err, stdout, stderr) => {
+        const text = `${stdout}${stderr}`.trim();
+        if (!err && /logged in/i.test(text) && !/not logged in/i.test(text)) resolve({ status: 'logged_in', detail: text });
+        else resolve({ status: 'logged_out', detail: text || undefined });
+      });
+    });
+  }
+
+  async listModels(): Promise<ModelInfo[]> {
+    return this.ctx.knownModels('openai');
   }
 
   async *stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<StreamEvent> {

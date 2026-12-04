@@ -1,0 +1,47 @@
+import type { chatRequests } from '@shared/ipc/chat';
+import type { AreaHandlers, HandlerDeps } from './deps';
+
+export function chatHandlers(d: HandlerDeps) {
+  const { repos } = d;
+
+  return {
+    'personas:list': () => repos.personas.list(),
+    'personas:create': (r) => repos.personas.create(r.name, r.systemPrompt),
+    'personas:update': (r) => repos.personas.update(r.id, r.patch),
+    'personas:delete': (r) => repos.personas.delete(r.id),
+    'conversations:list': (r) => repos.conversations.list(r?.archived ?? false),
+    'conversations:get': (r) => {
+      const conversation = repos.conversations.get(r.id);
+      if (!conversation) throw new Error('Conversation not found');
+      return { conversation, messages: repos.messages.list(r.id) };
+    },
+    'conversations:create': (r) => {
+      const c = repos.conversations.create({ personaId: r?.personaId, accountId: r?.accountId, modelId: r?.modelId });
+      d.changed('conversations');
+      return c;
+    },
+    'conversations:update': (r) => {
+      const c = repos.conversations.update(r.id, r.patch);
+      d.changed('conversations');
+      return c;
+    },
+    'conversations:delete': (r) => {
+      if (d.orchestrator.activeTurns().some((t) => t.conversationId === r.id)) throw new Error('Stop the running turn first');
+      repos.conversations.delete(r.id);
+      d.changed('conversations');
+    },
+    'chat:send': (r) => {
+      // The per-turn picker becomes the conversation default for the next turn.
+      repos.conversations.update(r.conversationId, {
+        defaultAccountId: r.accountId,
+        defaultModelId: r.modelId,
+      });
+      const { turnId, userMessage, assistantMessage } = d.orchestrator.send(r);
+      d.changed('conversations');
+      return { turnId, userMessage, assistantMessage };
+    },
+    'chat:abort': (r) => d.orchestrator.abort(r.turnId),
+    'chat:activeTurns': () => d.orchestrator.activeTurns(),
+    'search:query': (r) => repos.search.query(r.q, r.limit),
+  } satisfies AreaHandlers<typeof chatRequests>;
+}

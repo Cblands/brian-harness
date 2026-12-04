@@ -6,7 +6,9 @@ const PUSH_CHANNEL_SET: Record<PushChannel, true> = {
   'chat:event': true,
   'usage:changed': true,
   'accounts:changed': true,
+  'models:changed': true,
   'conversations:changed': true,
+  'theme:changed': true,
 };
 const PUSH_CHANNELS = Object.keys(PUSH_CHANNEL_SET) as PushChannel[];
 

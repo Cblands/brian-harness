@@ -1,5 +1,26 @@
 import type { z } from 'zod';
 import type { InvokeChannel, InvokeResponse, requestSchemas } from '@shared/ipc';
+import type { ThemePref } from '@shared/types';
+import type { BackendRegistry } from '../../backends/registry';
+import type { BackendContext } from '../../backends/types';
+import type { Orchestrator } from '../../chat/orchestrator';
+import type { Repos } from '../../db/repos/index';
+import type { AccountsService } from '../../providers/accounts';
+import type { KeychainSecrets } from '../../providers/secrets';
+
+export interface HandlerDeps {
+  repos: Repos;
+  registry: BackendRegistry;
+  secrets: KeychainSecrets;
+  accounts: AccountsService;
+  orchestrator: Orchestrator;
+  ctx: BackendContext;
+  setTheme(theme: ThemePref): void;
+  changed(what: 'accounts' | 'conversations' | 'usage' | 'models'): void;
+}
 
 type Req<C extends InvokeChannel> = z.output<(typeof requestSchemas)[C]>;
 export type Handlers = { [C in InvokeChannel]: (req: Req<C>) => InvokeResponse<C> | Promise<InvokeResponse<C>> };
+
+/** The handlers one area file must provide: exactly the channels of its request schemas (`<area>Requests` in @shared/ipc/<area>). */
+export type AreaHandlers<S extends object> = Pick<Handlers, Extract<keyof S, InvokeChannel>>;

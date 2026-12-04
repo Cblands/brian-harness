@@ -20,6 +20,17 @@ function toAccount(r: Row): Account {
   };
 }
 
+function toWindow(r: Row): RateLimitWindow {
+  return {
+    accountId: String(r.account_id),
+    kind: String(r.kind),
+    resetsAt: num(r.resets_at),
+    remaining: num(r.remaining),
+    status: str(r.status),
+    updatedAt: Number(r.updated_at),
+  };
+}
+
 export function createAccountsRepo(db: DB) {
   const accounts = {
     list(): Account[] {
@@ -51,12 +62,25 @@ export function createAccountsRepo(db: DB) {
     setCooldown(id: string, until: number | null, reason: string | null): void {
       db.prepare('UPDATE accounts SET cooldown_until = ?, cooldown_reason = ? WHERE id = ?').run(until, reason, id);
     },
+    reorder(ids: string[]): void {
+      const stmt = db.prepare('UPDATE accounts SET priority = ? WHERE id = ?');
+      db.transaction(() => ids.forEach((id, i) => stmt.run((i + 1) * 10, id)))();
+    },
+    delete(id: string): void {
+      db.prepare('DELETE FROM accounts WHERE id = ?').run(id);
+    },
   };
 
   const secrets = {
     get(accountId: string): Buffer | null {
       const r = db.prepare('SELECT ciphertext FROM secrets WHERE account_id = ?').get(accountId) as { ciphertext: Buffer } | undefined;
       return r?.ciphertext ?? null;
+    },
+    set(accountId: string, ciphertext: Buffer): void {
+      db.prepare('INSERT INTO secrets (account_id, ciphertext) VALUES (?, ?) ON CONFLICT (account_id) DO UPDATE SET ciphertext = excluded.ciphertext').run(
+        accountId,
+        ciphertext,
+      );
     },
     has(accountId: string): boolean {
       return !!db.prepare('SELECT 1 FROM secrets WHERE account_id = ?').get(accountId);
@@ -77,6 +101,9 @@ export function createAccountsRepo(db: DB) {
                             THEN rate_limit_windows.remaining ELSE excluded.remaining END,
            resets_at = excluded.resets_at, status = excluded.status, updated_at = excluded.updated_at`,
       ).run({ ...w, now: Date.now() });
+    },
+    forAccount(accountId: string): RateLimitWindow[] {
+      return (db.prepare('SELECT * FROM rate_limit_windows WHERE account_id = ? ORDER BY kind').all(accountId) as Row[]).map(toWindow);
     },
   };
 

@@ -1,4 +1,96 @@
-/** The window shows the app name until the app shell arrives. */
+import { useEffect } from 'react';
+import type { NavTarget } from '@shared/types';
+import { TitleCrane } from './components/CraneMark';
+import { ThemeSwitch } from './components/ThemeSwitch';
+import { initChatSync } from './stores/chat';
+import { initDataSync, useData } from './stores/data';
+import { AccountsPanel } from './views/Accounts';
+import { ChatView } from './views/Chat';
+import { PersonasView } from './views/Personas';
+import { SearchView } from './views/Search';
+import { UsageView } from './views/Usage';
+
+const NAV: { view: NavTarget['view']; label: string }[] = [
+  { view: 'chat', label: 'Chat' },
+  { view: 'search', label: 'Search' },
+  { view: 'usage', label: 'Usage' },
+  { view: 'personas', label: 'Personas' },
+  { view: 'accounts', label: 'Accounts' },
+];
+
 export function App() {
-  return <h1>Brian</h1>;
+  useEffect(() => {
+    const offData = initDataSync();
+    const offChat = initChatSync();
+    return () => {
+      offData();
+      offChat();
+    };
+  }, []);
+  return <Shell />;
+}
+
+function Shell() {
+  const { view, navigate, toast, clearToast } = useData();
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey && e.key === 'k') {
+        e.preventDefault();
+        navigate({ view: 'search' });
+      }
+      if (e.metaKey && e.key === 'n') {
+        e.preventDefault();
+        navigate({ view: 'chat' });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [navigate]);
+
+  const statusbar = (
+    <footer className="statusbar" data-testid="build-info">
+      <span>
+        Brian v{__APP_VERSION__} · built {new Date(__BUILD_TIME__).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+      </span>
+    </footer>
+  );
+  const toastEl = toast && (
+    <div className={`toast ${toast.kind}`} onClick={clearToast}>
+      {toast.text}
+    </div>
+  );
+
+  return (
+    <div className="app">
+      {/* Full-width drag strip: the window uses a hidden-inset title bar, so without this
+          only the sidebar could be grabbed. Content starts below it on every page. */}
+      <div className="titlebar">
+        <TitleCrane />
+      </div>
+      <nav className="nav">
+        {NAV.map((n) => (
+          <button key={n.view} className={view.view === n.view ? 'active' : ''} onClick={() => navigate({ view: n.view } as NavTarget)}>
+            {n.label}
+          </button>
+        ))}
+        <span className="spacer" />
+        <ThemeSwitch />
+      </nav>
+      <main className="main">
+        {view.view === 'chat' && <ChatView conversationId={view.conversationId} messageId={view.messageId} />}
+        {view.view === 'search' && <SearchView initial={view.q} />}
+        {view.view === 'usage' && <UsageView focusId={view.accountId} />}
+        {view.view === 'accounts' && (
+          <div className="page">
+            <h1>Accounts</h1>
+            <AccountsPanel focusId={view.accountId} />
+          </div>
+        )}
+        {view.view === 'personas' && <PersonasView />}
+      </main>
+      {statusbar}
+      {toastEl}
+    </div>
+  );
 }

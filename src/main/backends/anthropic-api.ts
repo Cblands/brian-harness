@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
-import type { Account, StreamEvent } from '@shared/types';
+import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
 import { sdkErrorEvent } from './errors';
-import { apiBaseUrl, apiKeyFor, type ChatBackend, type TranscriptTurn, type TurnRequest } from './types';
+import { apiBaseUrl, apiKeyFor, type BackendContext, type ChatBackend, type TranscriptTurn, type TurnRequest } from './types';
 
 export const DEFAULT_ANTHROPIC_MODEL = 'claude-opus-5';
 
@@ -30,8 +30,51 @@ export class AnthropicApiBackend implements ChatBackend {
   readonly provider = 'anthropic' as const;
   readonly kind = 'api' as const;
 
+  constructor(private readonly ctx: BackendContext) {}
+
   private client(account: Account, secret: string | null): Anthropic {
     return new Anthropic({ apiKey: apiKeyFor(secret), baseURL: apiBaseUrl(account), maxRetries: 1 });
+  }
+
+  async availability() {
+    return { available: true };
+  }
+
+  async loginState(account: Account, secret: string | null): Promise<LoginState> {
+    if (!secret) return { status: 'logged_out', detail: 'No API key' };
+    try {
+      await this.client(account, secret).models.list({ limit: 1 });
+      return { status: 'logged_in', detail: 'API key valid' };
+    } catch (e) {
+      if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) {
+        return { status: 'logged_out', detail: e.message };
+      }
+      return { status: 'unknown', detail: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  async listModels(account: Account, secret: string | null): Promise<ModelInfo[]> {
+    const client = this.client(account, secret);
+    const known = new Map(this.ctx.knownModels(account.provider).map((m) => [m.id, m]));
+    const out: ModelInfo[] = [];
+    for await (const m of client.models.list()) {
+      const k = known.get(m.id);
+      const ctxWindow = (m as { max_input_tokens?: number }).max_input_tokens ?? null;
+      out.push(
+        k ?? {
+          id: m.id,
+          provider: account.provider,
+          displayName: m.display_name,
+          inPrice: null,
+          outPrice: null,
+          cacheReadPrice: null,
+          cacheWritePrice: null,
+          contextWindow: ctxWindow,
+          source: 'api',
+        },
+      );
+    }
+    return out;
   }
 
   async *stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<StreamEvent> {

@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { app } from 'electron';
+import { app, nativeTheme } from 'electron';
+import type { ThemePref } from '@shared/types';
 import { BackendRegistry } from '../backends/registry';
 import type { BackendContext } from '../backends/types';
 import { openDatabase } from '../db/db';
@@ -11,7 +12,7 @@ import { resolveShellPath } from '../platform/shellEnv';
 import { KeychainSecrets } from '../providers/secrets';
 import type { Changed, Core } from './context';
 
-/** The data folder, the database and its repos, the push bus, backends, secrets. */
+/** The data folder, the database and its repos, the theme, the push bus, backends, secrets. */
 export function wireCore(d: { procs: ProcessRegistry }): Core {
   const { procs } = d;
   const userDataDir = app.getPath('userData');
@@ -21,6 +22,9 @@ export function wireCore(d: { procs: ProcessRegistry }): Core {
   const db = openDatabase(join(userDataDir, 'harness.db'));
   const repos = createRepos(db);
   repos.messages.recoverInterrupted();
+  // nativeTheme drives prefers-color-scheme in every renderer (main window)
+  // and native controls, so the CSS media queries need no extra wiring.
+  nativeTheme.themeSource = (repos.settings.get('theme') as ThemePref | null) ?? 'system';
 
   const push = new PushBus();
   const ctx: BackendContext = {
@@ -28,6 +32,7 @@ export function wireCore(d: { procs: ProcessRegistry }): Core {
     cliWorkDir,
     procs,
     shellPath: resolveShellPath,
+    knownModels: (provider) => repos.models.list(provider),
   };
   void resolveShellPath();
   const registry = new BackendRegistry(ctx);

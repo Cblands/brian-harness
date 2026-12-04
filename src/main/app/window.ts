@@ -15,6 +15,7 @@ function createMainWindow(deps: Pick<MainWindowDeps, 'paths' | 'rendererUrl' | '
     minWidth: 820,
     minHeight: 520,
     show: false,
+    titleBarStyle: 'hiddenInset',
     webPreferences: { preload: paths.preload, sandbox: true, contextIsolation: true },
   });
   win.on('ready-to-show', () => win.show());

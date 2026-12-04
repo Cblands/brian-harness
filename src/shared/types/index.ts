@@ -6,4 +6,6 @@ export * from './accounts';
 export * from './personas';
 export * from './chat';
 export * from './usage';
+export * from './nav';
 export * from './search';
+export * from './app';

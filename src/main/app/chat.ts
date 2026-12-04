@@ -1,5 +1,15 @@
 import { Orchestrator } from '../chat/orchestrator';
+import { AccountsService } from '../providers/accounts';
 import type { Core } from './context';
+
+/** Provider accounts. */
+export function wireAccounts(d: { core: Core }) {
+  const { repos, registry, secrets, ctx, changed } = d.core;
+
+  const accounts = new AccountsService(repos, registry, secrets, ctx, () => changed('accounts'));
+
+  return { accounts };
+}
 
 /** The chat orchestrator: every turn runs through it. */
 export function wireOrchestrator(d: { core: Core }): Orchestrator {

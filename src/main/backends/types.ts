@@ -1,4 +1,4 @@
-import type { Account, AccountKind, BackendId, Provider, StreamEvent } from '@shared/types';
+import type { Account, AccountKind, BackendId, LoginState, ModelInfo, Provider, StreamEvent } from '@shared/types';
 import type { ProcessRegistry } from '../platform/procs';
 
 /** One prior turn, reduced to text. Every backend can replay this regardless of who served it. */
@@ -26,6 +26,9 @@ export interface ChatBackend {
   readonly id: BackendId;
   readonly provider: Provider;
   readonly kind: AccountKind;
+  availability(): Promise<{ available: boolean; detail?: string }>;
+  loginState(account: Account, secret: string | null): Promise<LoginState>;
+  listModels(account: Account, secret: string | null): Promise<ModelInfo[]>;
   /** Must end with exactly one `done` or `error` event and never throw. */
   stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<StreamEvent>;
 }
@@ -36,6 +39,8 @@ export interface BackendContext {
   cliWorkDir: string;
   procs: ProcessRegistry;
   shellPath(): Promise<string>;
+  /** Existing models table, used for CLI model lists and cost estimates. */
+  knownModels(provider: Provider): ModelInfo[];
 }
 
 /** Endpoint for an API account: account override, else official. */

@@ -7,7 +7,7 @@ import type { PushBus } from '../platform/push';
 import type { KeychainSecrets } from '../providers/secrets';
 
 /** Tells every renderer that one of the app-wide lists changed. */
-export type Changed = (what: 'accounts' | 'conversations' | 'usage') => void;
+export type Changed = (what: 'accounts' | 'conversations' | 'usage' | 'models') => void;
 
 /**
  * What nearly every wiring stage needs: storage, the push bus to the renderers, the

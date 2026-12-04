@@ -30,6 +30,20 @@ export function createProvidersRepo(db: DB) {
       const r = db.prepare('SELECT * FROM models WHERE provider = ? AND id = ?').get(provider, id) as Row | undefined;
       return r ? toModel(r) : null;
     },
+    /** Adds models discovered from a provider's list endpoint without clobbering known prices. */
+    upsertDiscovered(list: Pick<ModelInfo, 'id' | 'provider' | 'displayName' | 'contextWindow'>[]): number {
+      const stmt = db.prepare(`
+        INSERT INTO models (provider, id, display_name, context_window, source) VALUES (?, ?, ?, ?, 'api')
+        ON CONFLICT (id) DO UPDATE SET context_window = COALESCE(excluded.context_window, models.context_window)`);
+      let added = 0;
+      db.transaction(() => {
+        for (const m of list) {
+          if (!this.get(m.provider, m.id)) added++;
+          stmt.run(m.provider, m.id, m.displayName, m.contextWindow);
+        }
+      })();
+      return added;
+    },
     /**
      * Any edit marks the row 'user' so startup seeding no longer overwrites it. Prices are
      * per million tokens; null means unknown (turns are recorded as 'unpriced').

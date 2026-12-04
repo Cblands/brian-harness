@@ -1,3 +1,4 @@
+import { ulid } from 'ulid';
 import type { Persona } from '@shared/types';
 import type { DB } from '../db';
 import type { Row } from './row';
@@ -20,6 +21,22 @@ export function createPersonasRepo(db: DB) {
     get(id: string): Persona | null {
       const r = db.prepare('SELECT * FROM personas WHERE id = ?').get(id) as Row | undefined;
       return r ? toPersona(r) : null;
+    },
+    create(name: string, systemPrompt: string): Persona {
+      const id = ulid();
+      const now = Date.now();
+      db.prepare('INSERT INTO personas (id, name, system_prompt, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(id, name, systemPrompt, now, now);
+      return this.get(id)!;
+    },
+    update(id: string, patch: Partial<Pick<Persona, 'name' | 'systemPrompt'>>): Persona {
+      const cur = this.get(id);
+      if (!cur) throw new Error(`Unknown persona ${id}`);
+      const next = { ...cur, ...patch };
+      db.prepare('UPDATE personas SET name = ?, system_prompt = ?, updated_at = ? WHERE id = ?').run(next.name, next.systemPrompt, Date.now(), id);
+      return this.get(id)!;
+    },
+    delete(id: string): void {
+      db.prepare('DELETE FROM personas WHERE id = ?').run(id);
     },
   };
   return { personas };

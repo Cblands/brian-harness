@@ -43,6 +43,9 @@ export function messageBodyText(content: MessageContent): string {
 
 export function createConversationsRepo(db: DB) {
   const conversations = {
+    list(archived = false): Conversation[] {
+      return (db.prepare('SELECT * FROM conversations WHERE archived = ? ORDER BY updated_at DESC').all(archived ? 1 : 0) as Row[]).map(toConversation);
+    },
     get(id: string): Conversation | null {
       const r = db.prepare('SELECT * FROM conversations WHERE id = ?').get(id) as Row | undefined;
       return r ? toConversation(r) : null;
@@ -68,6 +71,12 @@ export function createConversationsRepo(db: DB) {
     },
     touch(id: string): void {
       db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(Date.now(), id);
+    },
+    delete(id: string): void {
+      db.transaction(() => {
+        db.prepare('DELETE FROM messages_fts WHERE conversation_id = ?').run(id);
+        db.prepare('DELETE FROM conversations WHERE id = ?').run(id);
+      })();
     },
   };
 

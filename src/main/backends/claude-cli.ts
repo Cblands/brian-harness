@@ -1,7 +1,8 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { z } from 'zod';
-import type { Account, StreamEvent } from '@shared/types';
+import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
 import { serializeForCli } from '../chat/transcript';
 import { cliBaseEnv, which } from '../platform/shellEnv';
 import { runNdjson } from './cliRunner';
@@ -167,6 +168,11 @@ export class ClaudeCliBackend implements ChatBackend {
     return which('claude', await this.ctx.shellPath());
   }
 
+  async availability() {
+    const bin = await this.binary();
+    return bin ? { available: true, detail: bin } : { available: false, detail: 'claude not found on PATH. Install: brew install claude-code' };
+  }
+
   async env(account: Account): Promise<NodeJS.ProcessEnv> {
     const env = cliBaseEnv(await this.ctx.shellPath());
     env.DISABLE_AUTOUPDATER = '1';
@@ -176,6 +182,28 @@ export class ClaudeCliBackend implements ChatBackend {
       env.CLAUDE_CONFIG_DIR = dir;
     }
     return env;
+  }
+
+  async loginState(account: Account): Promise<LoginState> {
+    const bin = await this.binary();
+    if (!bin) return { status: 'unavailable', detail: 'claude not on PATH' };
+    const env = await this.env(account);
+    return new Promise((resolve) => {
+      execFile(bin, ['auth', 'status', '--json'], { env, timeout: 15_000 }, (err, stdout) => {
+        try {
+          const s = JSON.parse(stdout) as { loggedIn?: boolean; email?: string; subscriptionType?: string; authMethod?: string };
+          if (s.loggedIn) {
+            resolve({ status: 'logged_in', detail: [s.email, s.subscriptionType].filter(Boolean).join(' · ') || s.authMethod });
+          } else resolve({ status: 'logged_out' });
+        } catch {
+          resolve({ status: 'unknown', detail: err?.message ?? 'Unparseable auth status' });
+        }
+      });
+    });
+  }
+
+  async listModels(): Promise<ModelInfo[]> {
+    return this.ctx.knownModels('anthropic');
   }
 
   async *stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<StreamEvent> {

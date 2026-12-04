@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { app } from 'electron';
 import { ProcessRegistry } from './platform/procs';
-import { wireOrchestrator } from './app/chat';
+import { wireAccounts, wireOrchestrator } from './app/chat';
 import { wireCore } from './app/core';
 import { wireIpc } from './app/ipc';
 import { wireShutdown } from './app/lifecycle';
@@ -30,10 +30,15 @@ app.whenReady().then(() => {
   // ---- Core, chat ----
   const core = wireCore({ procs });
   const windows = mainWindowController({ paths, rendererUrl, isQuitting: () => quitting });
+  const { accounts } = wireAccounts({ core });
   const orchestrator = wireOrchestrator({ core });
 
   // ---- IPC, window ----
-  wireIpc();
+  wireIpc({
+    core,
+    accounts,
+    orchestrator,
+  });
 
   windows.create();
 

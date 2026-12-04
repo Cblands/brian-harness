@@ -1,5 +1,4 @@
 import { ipcMain } from 'electron';
-import type { z } from 'zod';
 import { requestSchemas, type InvokeChannel, type InvokeResult } from '@shared/ipc';
 import type { Handlers } from './handlers';
 
@@ -7,7 +6,7 @@ import type { Handlers } from './handlers';
 export function registerIpc(handlers: Handlers): void {
   for (const channel of Object.keys(requestSchemas) as InvokeChannel[]) {
     ipcMain.handle(channel, async (_event, payload: unknown): Promise<InvokeResult<unknown>> => {
-      const parsed = (requestSchemas[channel] as z.ZodType).safeParse(payload);
+      const parsed = requestSchemas[channel].safeParse(payload);
       if (!parsed.success) return { ok: false, error: `Invalid ${channel} payload: ${parsed.error.message}` };
       try {
         const handler = handlers[channel] as (req: unknown) => unknown;

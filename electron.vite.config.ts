@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
@@ -11,6 +12,11 @@ export default defineConfig({
     resolve: { alias: { '@shared': resolve('src/shared') } },
   },
   renderer: {
+    // Which build this is: the version (bumped by every `npm run dist`) and when it was built.
+    define: {
+      __APP_VERSION__: JSON.stringify((JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version),
+      __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+    },
     resolve: {
       alias: {
         '@shared': resolve('src/shared'),
