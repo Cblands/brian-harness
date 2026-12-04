@@ -138,6 +138,34 @@ export class CommentReviewer {
     },
   ) {}
 
+  /** A new comment review from a discussion's Update Findings, over the same threads; the original stays. */
+  createFromDiscussion(baseId: string, text: string, by: { accountId: string | null; modelId: string | null }): PrCommentReview {
+    const { repos } = this.deps;
+    const base = repos.commentReviews.get(baseId);
+    if (!base) throw new Error('Unknown comment review');
+    const pr = repos.prs.get(base.prId);
+    if (!pr) throw new Error('The PR is no longer tracked');
+    const review = repos.commentReviews.create({ prId: pr.id, headSha: base.headSha });
+    repos.commentReviews.update(review.id, { threads: base.threads });
+    const { doc, actions, parseError } = parseCommentReview(text, base.threads);
+    const note = repos.brainNotes.create({
+      kind: 'comment_review',
+      title: `Comments on ${pr.repo}#${pr.number}: ${pr.title} (updated)`,
+      body: doc,
+      sourceRef: pr.url,
+    });
+    const done = repos.commentReviews.update(review.id, {
+      status: 'done',
+      noteId: note.id,
+      accountId: by.accountId ?? base.accountId,
+      modelId: by.modelId ?? base.modelId,
+      actions,
+      errorText: parseError,
+    });
+    this.deps.onChanged();
+    return done;
+  }
+
   start(prId: string, choice: ReviewChoice): { review: PrCommentReview; done: Promise<PrCommentReview> } {
     const { repos } = this.deps;
     const pr = repos.prs.get(prId);

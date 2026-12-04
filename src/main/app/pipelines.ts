@@ -4,6 +4,7 @@ import type { ClaudeCliBackend } from '../backends/claude-cli';
 import type { CodexCliBackend } from '../backends/codex-cli';
 import type { Orchestrator } from '../chat/orchestrator';
 import { WorktreeAgent } from '../code/worktreeAgent';
+import type { Discussions } from '../discussions/discussions';
 import type { GhClient } from '../github/client';
 import type { CommentReviewer } from '../github/commentReviews';
 import type { GitHubPrMonitor } from '../github/monitor';
@@ -17,7 +18,7 @@ import { resolveShellPath } from '../platform/shellEnv';
 import type { ToolRegistry } from '../tools/registry';
 import type { Core, Ref } from './context';
 
-/** The coding agent that works in git worktrees (pipeline stages, alert fixes). */
+/** The coding agent that works in git worktrees (pipeline stages, alert fixes, discussions). */
 export function wireWorktreeAgent(d: { core: Core; gh: GhClient; orchestrator: Orchestrator }): WorktreeAgent {
   const { repos, userDataDir, registry } = d.core;
   const { gh, orchestrator } = d;
@@ -45,11 +46,20 @@ export function wireWorktreeAgent(d: { core: Core; gh: GhClient; orchestrator: O
 }
 
 /** The repo tools (read, grep, list, diff, run) that work on whichever checkout a run id points at. */
-export function wirePipelineTools(d: { tools: ToolRegistry; worktreeAgent: WorktreeAgent; pipelineRef: Ref<PipelineEngine> }): void {
-  const { tools, worktreeAgent, pipelineRef } = d;
+export function wirePipelineTools(d: {
+  tools: ToolRegistry;
+  worktreeAgent: WorktreeAgent;
+  discussionsRef: Ref<Discussions>;
+  pipelineRef: Ref<PipelineEngine>;
+}): void {
+  const { tools, worktreeAgent, discussionsRef, pipelineRef } = d;
 
   registerPipelineTools(tools, {
-    checkout: (id) => pipelineRef.current?.checkoutFor(id) ?? null,
+    // A discussion's turns run with runId discussion:<id>; pipeline stages with their stage run id.
+    checkout: (id) =>
+      id.startsWith('discussion:')
+        ? (discussionsRef.current?.checkoutFor(id.slice('discussion:'.length)) ?? null)
+        : (pipelineRef.current?.checkoutFor(id) ?? null),
     shellPath: resolveShellPath,
     runCommand: (cwd, command, opts) => worktreeAgent.runCommand(cwd, command, opts),
   });

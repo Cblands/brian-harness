@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { BrainNote } from '@shared/types';
 import { api, formatTime } from '../api';
+import { DiscussButton } from '../components/Discuss';
 import { Markdown } from '../components/Markdown';
 import { useData } from '../stores/data';
 
@@ -15,6 +16,9 @@ const KIND_LABEL: Record<string, string> = {
   fix_plan: 'Fix plan',
   fix_report: 'Fix report',
 };
+
+/** Notes an agent wrote: they can be discussed with it (person/service/decision notes are yours). */
+const DISCUSSABLE = new Set(Object.keys(KIND_LABEL));
 
 /** One brain note (pipeline reviews, validations, fix reports…), read-only. */
 export function NoteView({ id }: { id: string }) {
@@ -46,6 +50,7 @@ export function NoteView({ id }: { id: string }) {
         <span className="spacer" />
         <span className="chip">{KIND_LABEL[note.kind] ?? note.kind}</span>
         <span className="muted small">{formatTime(note.createdAt)}</span>
+        {DISCUSSABLE.has(note.kind) && <DiscussButton kind="note" refId={note.id} />}
       </div>
       <h1>{note.title}</h1>
       {note.sourceRef && /^https?:/.test(note.sourceRef) && (

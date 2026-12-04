@@ -3,6 +3,7 @@ import type { InvokeResponse } from '@shared/ipc';
 import type { DraftReviewComment, PrReviewInfo, PrRow, ReviewEvent } from '@shared/types';
 import { api, formatRelative, formatTime } from '../api';
 import { useJob } from '../components/Jobs';
+import { DiscussButton } from '../components/Discuss';
 import { Markdown } from '../components/Markdown';
 import { PrRunPage, RunProgress } from '../components/PrRunPage';
 import { useData } from '../stores/data';
@@ -42,6 +43,7 @@ export function PrReviewView({ reviewId }: { reviewId: string }) {
   return (
     <PrRunPage
       onBack={() => navigate({ view: 'prs' })}
+      actions={review.status !== 'running' && review.noteId && <DiscussButton kind="pr_review" refId={review.id} label="Discuss with the reviewer" />}
       pr={pr}
       fallbackTitle={note?.title ?? 'Review'}
       meta={

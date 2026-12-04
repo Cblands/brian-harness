@@ -60,6 +60,6 @@ describe('repo_diff', () => {
     const { cwd, base } = repo();
     expect((await tools({ cwd, testCommand: null, base })({ path: '../etc/passwd' })).isError).toBe(true);
     expect((await tools({ cwd, testCommand: null, base: null })({ path: 'calc.sh' })).output).toMatch(/base of this pull request is unknown/);
-    expect((await tools(null)({})).output).toMatch(/only works inside a pipeline stage/);
+    expect((await tools(null)({})).output).toMatch(/only works inside a pipeline stage or a discussion/);
   });
 });

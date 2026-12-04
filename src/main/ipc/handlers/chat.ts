@@ -39,14 +39,19 @@ export function chatHandlers(d: HandlerDeps) {
       repos.conversations.delete(r.id);
       d.changed('conversations');
     },
-    'chat:send': (r) => {
+    'chat:send': async (r) => {
+      // A discussion binds its checkout (repo tools) and tool budget to the turn; throws while its run is going.
+      const ctx = await d.discussions.beforeTurn(r.conversationId);
       // The per-turn picker becomes the conversation default for the next turn.
       repos.conversations.update(r.conversationId, {
         defaultAccountId: r.accountId,
         defaultProviderId: r.modelId ? (r.providerId ?? null) : null,
         defaultModelId: r.modelId,
       });
-      const { turnId, userMessage, assistantMessage } = d.orchestrator.send(r);
+      const { context, ...toolCtx } = ctx ?? { runId: '' };
+      const { turnId, userMessage, assistantMessage } = d.orchestrator.send(
+        ctx ? { ...r, toolCtx: { source: 'chat', ...toolCtx }, ...(context ? { context } : {}) } : r,
+      );
       d.changed('conversations');
       return { turnId, userMessage, assistantMessage };
     },

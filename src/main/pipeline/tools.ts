@@ -42,7 +42,7 @@ async function inside(cwd: string, p: string): Promise<string> {
 export function registerPipelineTools(registry: Pick<ToolRegistry, 'register'>, d: PipelineToolDeps): void {
   const where = (ctx: ToolCtx): StageCheckout => {
     const c = ctx.runId ? d.checkout(ctx.runId) : null;
-    if (!c) throw new Error('This tool only works inside a pipeline stage');
+    if (!c) throw new Error('This tool only works inside a pipeline stage or a discussion of a PR');
     return c;
   };
   registry.register({

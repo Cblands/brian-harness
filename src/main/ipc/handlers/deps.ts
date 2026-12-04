@@ -10,6 +10,7 @@ import type { BackendContext } from '../../backends/types';
 import type { Orchestrator } from '../../chat/orchestrator';
 import type { DB } from '../../db/db';
 import type { Repos } from '../../db/repos/index';
+import type { Discussions } from '../../discussions/discussions';
 import type { GitHubWrites } from '../../github/actions';
 import type { GhClient } from '../../github/client';
 import type { CommentReviewer } from '../../github/commentReviews';
@@ -79,6 +80,7 @@ export interface HandlerDeps {
   onCallWrites: OnCallWrites;
   runbooks: Runbooks;
   investigator: Investigator;
+  discussions: Pick<Discussions, 'open' | 'find' | 'forConversation' | 'updateFindings' | 'beforeTurn'>;
   fixer: { plan(alertId: string): AlertFix; openPrs(fixId: string, only: string[] | null): AlertFix };
   pickFiles(filters: { name: string; extensions: string[] }[]): Promise<string[]>;
   oncallExtras: { awsProfiles(): string[]; checkSources(): Promise<OnCallStatus>; awsLogin(profile: string): Promise<void>; changed(): void };

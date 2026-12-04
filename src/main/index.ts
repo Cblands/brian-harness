@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { app } from 'electron';
 import { EventBus } from './agents/events';
 import type { Proposals } from './autonomy/proposals';
+import type { Discussions } from './discussions/discussions';
 import { GhClient } from './github/client';
 import type { Investigator } from './oncall/investigator';
 import type { PipelineEngine } from './pipeline/engine';
@@ -13,6 +14,7 @@ import { scheduleProposalExpiry, wireProposals } from './app/autonomy';
 import { wireAccounts, wireModelCatalog, wireOrchestrator } from './app/chat';
 import type { Ref } from './app/context';
 import { wireCore } from './app/core';
+import { wireDiscussions } from './app/discussions';
 import { wireGitHub, wireGitHubPolling, wireGitHubWrites } from './app/github';
 import { wireInbox } from './app/inbox';
 import { wireIpc } from './app/ipc';
@@ -70,7 +72,9 @@ app.whenReady().then(() => {
   const githubWrites = wireGitHubWrites({ core, prs, proposals, pipelineRef });
   wireBuiltinTools({ core, tools, proposals, gh });
   const worktreeAgent = wireWorktreeAgent({ core, gh, orchestrator });
-  wirePipelineTools({ tools, worktreeAgent, pipelineRef });
+  // The repo tools are registered before discussions exist; they find a discussion's checkout by ref.
+  const discussionsRef: Ref<Discussions> = { current: null };
+  wirePipelineTools({ tools, worktreeAgent, discussionsRef, pipelineRef });
   const mcp = wireMcpClients({ core, tools, notifier, inbox });
   const expiryTimer = scheduleProposalExpiry({ proposals });
 
@@ -97,7 +101,7 @@ app.whenReady().then(() => {
   const monitors = new MonitorScheduler();
   const { rescheduleGitHub } = wireGitHubPolling({ core, monitors, github: prs.github });
 
-  // ---- On-call ----
+  // ---- On-call, discussions ----
   const oncall = wireOnCall({
     core,
     gh,
@@ -111,6 +115,19 @@ app.whenReady().then(() => {
     jobs,
     worktreeAgent,
     investigatorRef,
+  });
+  const { discussions, discussionSweep } = wireDiscussions({
+    core,
+    gh,
+    orchestrator,
+    reviewer: prs.reviewer,
+    commentReviewer: prs.commentReviewer,
+    investigator: oncall.investigator,
+    fixerRef: oncall.fixerRef,
+    worktreeAgent,
+    runbooks: oncall.runbooks,
+    onCallMonitor: oncall.onCallMonitor,
+    discussionsRef,
   });
   const catalog = wireModelCatalog({ core, notifier });
 
@@ -142,6 +159,7 @@ app.whenReady().then(() => {
     agents,
     pipeline,
     oncall,
+    discussions,
   });
 
   windows.create();
@@ -162,6 +180,8 @@ app.whenReady().then(() => {
     setQuitting: () => (quitting = true),
     usageSync,
     expiryTimer,
+    discussionSweep,
+    discussions,
     agentScheduler: agents.agentScheduler,
     pipeline,
     mcpBridge,

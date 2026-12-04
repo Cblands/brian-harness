@@ -362,7 +362,7 @@ export class Investigator {
     return c.id;
   }
 
-  /** The investigation's prompt and tools for an alert now. */
+  /** The investigation's prompt and tools for an alert now (also the start of a discussion about it). */
   async prepare(alert: Alert, runbook: Runbook | null, s: OnCallSettings) {
     const { repos } = this.deps;
     const env = runbook?.logEnv ?? s.aws[0]?.label ?? null;

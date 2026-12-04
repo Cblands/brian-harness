@@ -318,6 +318,11 @@ export function createPipelinesRepo(db: DB) {
       );
       return this.get(id)!;
     },
+    /** The stage run that wrote a note (pipeline reviews and validations). */
+    byNote(noteId: string): StageRun | null {
+      const r = db.prepare('SELECT id FROM pipeline_stage_runs WHERE note_id = ? LIMIT 1').get(noteId) as { id: string } | undefined;
+      return r ? this.get(r.id) : null;
+    },
     get(id: string): StageRun | null {
       const r = db.prepare('SELECT * FROM pipeline_stage_runs WHERE id = ?').get(id) as Row | undefined;
       return r ? toStageRun(r) : null;

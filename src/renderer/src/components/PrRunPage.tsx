@@ -9,6 +9,7 @@ import { StopButton } from './Jobs';
 export function PrRunPage({
   onBack,
   bareBack,
+  actions,
   pr,
   titlePrefix,
   fallbackTitle,
@@ -16,8 +17,10 @@ export function PrRunPage({
   children,
 }: {
   onBack(): void;
-  /** The back link alone, without the row (conflict resolution). */
+  /** The back link alone, without the row that also holds `actions` (conflict resolution). */
   bareBack?: boolean;
+  /** Right of the back link (the Discuss button). */
+  actions?: ReactNode;
   pr: { url: string; repo: string; number: number; title: string } | null;
   /** Before "repo#number: title" in the link, e.g. "Comments on ". */
   titlePrefix?: string;
@@ -40,6 +43,7 @@ export function PrRunPage({
         <div className="row">
           {back}
           <span className="spacer" />
+          {actions}
         </div>
       )}
       <h1 style={{ marginTop: 8 }}>

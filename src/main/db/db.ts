@@ -31,6 +31,7 @@ import m028 from './migrations/028_agent_investigate.sql?raw';
 import m029 from './migrations/029_alert_auto_ack.sql?raw';
 import m030 from './migrations/030_incidents.sql?raw';
 import m031 from './migrations/031_alert_fixes.sql?raw';
+import m032 from './migrations/032_discussions.sql?raw';
 import prCommentResolver from '../personas/pr-comment-resolver.md?raw';
 import codeReviewEngineer from '../personas/code-review-engineer.md?raw';
 import reviewValidator from '../personas/review-validator.md?raw';
@@ -79,6 +80,7 @@ export const MIGRATIONS: string[] = [
   m029,
   m030,
   m031,
+  m032,
 ];
 
 /** Built-in personas: inserted once by key; user edits are kept; they can't be deleted. */

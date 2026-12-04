@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import type { AgentScheduler } from '../agents/scheduler';
 import type { Orchestrator } from '../chat/orchestrator';
+import type { Discussions } from '../discussions/discussions';
 import type { Jobs } from '../jobs/jobs';
 import type { McpBridge } from '../mcp/bridge';
 import type { McpClients } from '../mcp/client';
@@ -18,6 +19,8 @@ export function wireShutdown(d: {
   setQuitting(): void;
   usageSync: UsageSync;
   expiryTimer: Interval;
+  discussionSweep: Interval;
+  discussions: Discussions;
   agentScheduler: AgentScheduler;
   pipeline: PipelineEngine;
   mcpBridge: McpBridge;
@@ -27,12 +30,14 @@ export function wireShutdown(d: {
   orchestrator: Orchestrator;
 }): void {
   const { db, procs } = d.core;
-  const { usageSync, expiryTimer, agentScheduler, pipeline, mcpBridge, mcp, monitors, jobs, orchestrator } = d;
+  const { usageSync, expiryTimer, discussionSweep, discussions, agentScheduler, pipeline, mcpBridge, mcp, monitors, jobs, orchestrator } = d;
 
   app.on('before-quit', (e) => {
     d.setQuitting();
     usageSync.stop();
     clearInterval(expiryTimer);
+    clearInterval(discussionSweep);
+    void discussions.sweep(true);
     agentScheduler.stop();
     // Before jobs are cancelled: interrupted pipeline runs resume on the next launch.
     pipeline.shutdown();

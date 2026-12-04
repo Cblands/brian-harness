@@ -14,6 +14,7 @@ import type { BrainNote } from '@shared/types';
 import { api, formatRelative, formatTime, formatUsd } from '../api';
 import { useIpcQuery } from '../hooks/useIpcQuery';
 import { InvestigateButton } from '../components/Investigate';
+import { DiscussButton } from '../components/Discuss';
 import { Markdown } from '../components/Markdown';
 import { levelOf, useData } from '../stores/data';
 import { HEALTH_LABEL } from './oncall/shared';
@@ -394,6 +395,16 @@ function FixSection({ detail, onChanged }: { detail: AlertDetail; onChanged(): v
       {fix?.plan && (
         <>
           {fix.plan.summary && <span>{fix.plan.summary}</span>}
+          {fix.noteId && (
+            <div className="row">
+              <DiscussButton
+                kind="fix_plan"
+                refId={fix.id}
+                label="Discuss the plan"
+                disabled={fix.status === 'implementing' ? 'Opening PRs; discuss once it finishes' : null}
+              />
+            </div>
+          )}
           {fix.plan.repos.map((r) => {
             const pr = fix.prs.find((p) => p.repo === r.repo);
             return (
@@ -653,9 +664,13 @@ function AlertDrawer({ id, onClose }: { id: string; onClose(): void }) {
             <div className="md card">
               <Markdown text={report.body} />
             </div>
-            <button className="link small" onClick={() => navigate({ view: 'note', id: report.id })}>
-              Open as a page
-            </button>
+            <div className="row">
+              <button className="link small" onClick={() => navigate({ view: 'note', id: report.id })}>
+                Open as a page
+              </button>
+              <span className="spacer" />
+              {reportInv && <DiscussButton kind="investigation" refId={reportInv.id} label="Discuss with the investigator" />}
+            </div>
           </>
         ) : (
           <span className="muted small">{d.investigations[0]?.status === 'running' ? 'Investigating…' : 'Not investigated yet.'}</span>

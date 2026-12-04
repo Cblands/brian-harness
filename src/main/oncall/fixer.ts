@@ -23,7 +23,7 @@ const APPLY_TIMEOUT_MS = 30 * 60_000;
 const TEST_TIMEOUT_MS = 15 * 60_000;
 const MAX_REPOS = 5;
 
-/** The planner's instructions (also the built-in Fix Planner persona). */
+/** The planner's instructions (also the built-in Fix Planner persona, so a discussion talks to the same agent). */
 export const FIX_PLAN_SYSTEM = fixPlanner.trim();
 
 export const FIX_APPLY_SYSTEM = [

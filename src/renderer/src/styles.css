@@ -434,6 +434,30 @@ table.prs a:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.discussion-bar {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-hover);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.discussion-bar .row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+.discussion-bar .row > button.link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  text-align: left;
+}
+.discussion-bar .warn {
+  color: var(--warn);
+}
 .messages {
   flex: 1;
   overflow: auto;

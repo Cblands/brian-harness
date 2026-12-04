@@ -4,6 +4,7 @@ import { buildFixPrompt } from '@shared/agentPrompt';
 import type { CommentAction, CommentActionKind, PrCommentReview, PrRow } from '@shared/types';
 import { api, formatTime } from '../api';
 import { StopButton, useActionsJob, useJob } from '../components/Jobs';
+import { DiscussButton } from '../components/Discuss';
 import { Markdown } from '../components/Markdown';
 import { PrRunPage, RunProgress } from '../components/PrRunPage';
 import { useData } from '../stores/data';
@@ -98,6 +99,7 @@ export function PrCommentReviewView({ id }: { id: string }) {
   return (
     <PrRunPage
       onBack={() => navigate({ view: 'prs', prId: review.prId })}
+      actions={review.status === 'done' && review.noteId && <DiscussButton kind="comment_review" refId={review.id} label="Discuss with the agent" />}
       pr={pr}
       titlePrefix="Comments on "
       fallbackTitle={note?.title ?? 'Comment review'}

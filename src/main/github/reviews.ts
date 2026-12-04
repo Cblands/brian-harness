@@ -230,7 +230,7 @@ export class PrReviewer {
   private finish(
     pr: PrRow,
     review: PrReviewInfo,
-    job: JobHandle,
+    job: Pick<JobHandle, 'log'>,
     text: string,
     details: GhPrDetails,
     lineMap: DiffLineMap,
@@ -268,6 +268,40 @@ export class PrReviewer {
       modelId,
       meta: { reviewId: review.id, truncated, mode: done.mode },
     });
+    return done;
+  }
+
+  /**
+   * A new review from a discussion's Update Findings (the reviewer's rewritten output): parsed
+   * against the PR's current diff into a fresh local review; the original stays as it was.
+   */
+  async createFromDiscussion(baseId: string, text: string, by: { accountId: string | null; modelId: string | null }): Promise<PrReviewInfo> {
+    const { repos, gh } = this.deps;
+    const base = repos.prReviews.get(baseId);
+    if (!base) throw new Error('Unknown review');
+    const pr = repos.prs.get(base.prId);
+    if (!pr) throw new Error('The PR is no longer tracked');
+    const [details, diff] = await Promise.all([gh.prDetails(pr.url), gh.prDiff(pr.url)]);
+    const review = repos.prReviews.create({
+      prId: pr.id,
+      headSha: details.headRefOid ?? pr.headSha,
+      personaId: repos.personas.byBuiltinKey(REVIEW_PERSONA_KEY)?.id ?? null,
+      truncated: false,
+    });
+    repos.prReviews.update(review.id, { mode: base.mode ?? 'diff' });
+    const logged: string[] = [];
+    const done = this.finish(
+      pr,
+      review,
+      { log: (t: string) => void logged.push(t) },
+      text,
+      details,
+      diffLineMap(diff),
+      false,
+      by.accountId ?? base.accountId,
+      by.modelId ?? base.modelId,
+    );
+    this.deps.onChanged();
     return done;
   }
 

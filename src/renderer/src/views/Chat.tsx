@@ -5,6 +5,7 @@ import { runnerFor, type SkillOption } from '@shared/skills';
 import { worstWindow } from '@shared/limits';
 import { api, formatRelative, formatTime } from '../api';
 import { Markdown } from '../components/Markdown';
+import { DiscussionBar } from '../components/Discuss';
 import { useShallow } from 'zustand/react/shallow';
 import { useChat, type LiveTurn } from '../stores/chat';
 import { levelOf, modelKey, parseModelKey, selectableModels, useData } from '../stores/data';
@@ -157,6 +158,7 @@ function Thread({ conversation, highlightId }: { conversation: Conversation; hig
           Delete
         </button>
       </div>
+      <DiscussionBar conversationId={conversation.id} turnRunning={!!liveTurn} />
       <div
         className="messages"
         ref={scroller}
@@ -291,6 +293,16 @@ export function ModelPicker({
 
 function MessageView({ message, live, accounts, highlight }: { message: Message; live?: LiveTurn; accounts: AccountView[]; highlight: boolean }) {
   const label = (id: string | null) => accounts.find((a) => a.id === id)?.label ?? 'deleted account';
+  if (message.role === 'system') {
+    // Context the model gets every turn (e.g. what a discussion is about).
+    const text = message.content.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
+    return (
+      <details className="msg system small muted" data-id={message.id}>
+        <summary>Context given to the agent</summary>
+        <Markdown text={text} />
+      </details>
+    );
+  }
   if (message.role === 'user') {
     const text = message.content.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
     return (

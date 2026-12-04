@@ -6,6 +6,7 @@ import { autonomyRequests, type AutonomyPushes, type AutonomyResponses } from '.
 import { chatRequests, type ChatPushes, type ChatResponses } from './chat';
 import { commentReviewsRequests, type CommentReviewsResponses } from './commentReviews';
 import { conflictsRequests, type ConflictsResponses } from './conflicts';
+import { discussionsRequests, type DiscussionsPushes, type DiscussionsResponses } from './discussions';
 import { githubRequests, type GithubResponses } from './github';
 import { inboxRequests, type InboxPushes, type InboxResponses } from './inbox';
 import { investigationsRequests, type InvestigationsResponses } from './investigations';
@@ -37,6 +38,7 @@ export const requestSchemas = {
   ...chatRequests,
   ...commentReviewsRequests,
   ...conflictsRequests,
+  ...discussionsRequests,
   ...githubRequests,
   ...inboxRequests,
   ...investigationsRequests,
@@ -69,6 +71,7 @@ export interface InvokeResponses
     ChatResponses,
     CommentReviewsResponses,
     ConflictsResponses,
+    DiscussionsResponses,
     GithubResponses,
     InboxResponses,
     InvestigationsResponses,
@@ -111,6 +114,7 @@ type _ContractChecks = Distinct<
       Area<typeof chatRequests, ChatResponses>,
       Area<typeof commentReviewsRequests, CommentReviewsResponses>,
       Area<typeof conflictsRequests, ConflictsResponses>,
+      Area<typeof discussionsRequests, DiscussionsResponses>,
       Area<typeof githubRequests, GithubResponses>,
       Area<typeof inboxRequests, InboxResponses>,
       Area<typeof investigationsRequests, InvestigationsResponses>,
@@ -141,6 +145,7 @@ export interface PushPayloads
     AppPushes,
     AutonomyPushes,
     ChatPushes,
+    DiscussionsPushes,
     InboxPushes,
     McpPushes,
     ModelsPushes,

@@ -93,6 +93,8 @@ export interface SendInput {
   toolCtx?: Pick<ToolCtx, 'source' | 'agentId' | 'runId' | 'trusted' | 'budget'>;
   /** Skills and provider tools picked for this turn (SkillOption ids). */
   skills?: string[];
+  /** What this conversation is about, added to the system prompt every turn (e.g. a discussion's opening). */
+  context?: string;
 }
 
 interface ActiveTurn {
@@ -203,7 +205,8 @@ export class Orchestrator {
     const { repos, registry, secrets } = this.deps;
     const conv = repos.conversations.get(input.conversationId)!;
     const persona = conv.personaId ? repos.personas.get(conv.personaId) : null;
-    const system = buildSystemPrompt({ persona, profile: profileForPrompt(repos.brainProfile.markdown()) });
+    const base = buildSystemPrompt({ persona, profile: profileForPrompt(repos.brainProfile.markdown()) });
+    const system = input.context?.trim() ? `${base}\n\n## This conversation\n${input.context.trim()}` : base;
     const history = buildHistory(prior);
     const emit = (e: TurnEvent) => this.deps.emit(turnId, conv.id, placeholder.id, e);
 
