@@ -9,6 +9,8 @@ export const oncallRequests = {
   'oncall:setSettings': z
     .object({
       enabled: z.boolean(),
+      connection: z.enum(['atlassian', 'opsgenie', 'rootly']),
+      atlassianSite: z.string().max(200),
       onCallMode: z.enum(['schedule', 'manual']),
       manualOnCall: z.boolean(),
       schedules: z.array(z.string().min(1).max(200)).max(20),
@@ -42,7 +44,7 @@ export const oncallRequests = {
     .partial(),
   /** value null = forget the key. */
   'oncall:setSecret': z.object({
-    name: z.enum(['opsgenie_read', 'opsgenie_write', 'newrelic']),
+    name: z.enum(['opsgenie_read', 'opsgenie_write', 'atlassian_token', 'rootly_token', 'newrelic']),
     value: z.string().min(1).max(500).nullable(),
   }),
   'oncall:testQuery': z.object({ query: z.string().min(1).max(2000), team: z.boolean().optional() }),

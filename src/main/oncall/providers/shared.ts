@@ -30,7 +30,7 @@ export async function requestJson(o: {
   contentType: string;
   body?: unknown;
   signal?: AbortSignal;
-  rawKey: 'message';
+  rawKey: 'message' | 'error';
 }): Promise<{ res: Response; json: J }> {
   const f = o.fetchImpl ?? fetch;
   const timeout = AbortSignal.timeout(TIMEOUT_MS);

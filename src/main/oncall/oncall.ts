@@ -12,7 +12,8 @@ import type { InvokeRequest } from '@shared/ipc';
 import type { Repos } from '../db/repos/index';
 import type { KeyedSecrets } from '../providers/secrets';
 import type { OnCallMonitor } from './monitor';
-import { NEWRELIC_KEY, OPSGENIE_READ_KEY, OPSGENIE_WRITE_KEY, alertTier, readOnCallSettings } from './monitor';
+import { ATLASSIAN_TOKEN_KEY, ROOTLY_TOKEN_KEY, NEWRELIC_KEY, OPSGENIE_READ_KEY, OPSGENIE_WRITE_KEY, alertTier, readOnCallSettings } from './monitor';
+import { normalizeSite } from './providers/jsm';
 
 /** Health of the other sources (AWS envs, New Relic). */
 export interface LogSourceHealth {
@@ -29,6 +30,8 @@ export interface AlertDecorations {
 const SECRET_KEYS = {
   opsgenie_read: OPSGENIE_READ_KEY,
   opsgenie_write: OPSGENIE_WRITE_KEY,
+  atlassian_token: ATLASSIAN_TOKEN_KEY,
+  rootly_token: ROOTLY_TOKEN_KEY,
   newrelic: NEWRELIC_KEY,
 } as const;
 
@@ -59,6 +62,19 @@ export class OnCall {
     const { settings } = this.deps.repos;
     const set = (k: string, v: string) => settings.set(k, v);
     if (p.enabled !== undefined) set('oncall_enabled', p.enabled ? '1' : '0');
+    if (p.connection !== undefined) {
+      // Under Rootly, "mine" drives auto-ack: a filter that names neither me nor a team would match
+      // every open alert in the organization, so it goes back to the default (what notified me).
+      const q = settings.get('opsgenie_query') ?? '';
+      if (p.connection === 'rootly' && p.query === undefined && q && !/\b(notified|owner|recipients|responders|teams?|groups)\s*:/i.test(q))
+        set('opsgenie_query', '');
+      set('oncall_connection', p.connection);
+    }
+    if (p.atlassianSite !== undefined) {
+      const site = p.atlassianSite.trim() ? normalizeSite(p.atlassianSite) : '';
+      if (site === null) throw new Error('The Atlassian site is a host like your-company.atlassian.net');
+      set('atlassian_site', site);
+    }
     if (p.onCallMode !== undefined) set('oncall_mode', p.onCallMode);
     if (p.manualOnCall !== undefined) set('oncall_manual', p.manualOnCall ? '1' : '0');
     if (p.schedules !== undefined) set('oncall_schedules', JSON.stringify(p.schedules.map((x) => x.trim()).filter(Boolean)));
@@ -93,9 +109,20 @@ export class OnCall {
     }
     // Anything that changes what a poll sees (or whether I'm on call) polls again now.
     if (
-      [p.enabled, p.pollSeconds, p.offCallPollMinutes, p.query, p.teamQuery, p.username, p.region, p.onCallMode, p.manualOnCall, p.schedules].some(
-        (v) => v !== undefined,
-      )
+      [
+        p.connection,
+        p.atlassianSite,
+        p.enabled,
+        p.pollSeconds,
+        p.offCallPollMinutes,
+        p.query,
+        p.teamQuery,
+        p.username,
+        p.region,
+        p.onCallMode,
+        p.manualOnCall,
+        p.schedules,
+      ].some((v) => v !== undefined)
     )
       this.deps.reschedule();
     this.deps.onChanged();
@@ -153,6 +180,7 @@ export class OnCall {
 
   status(): OnCallStatus {
     return {
+      connection: this.settings().connection,
       attention: this.attention(),
       onCall: this.deps.monitor.onCall,
       opsgenie: this.deps.monitor.state,

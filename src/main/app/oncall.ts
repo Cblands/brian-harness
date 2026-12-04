@@ -15,9 +15,11 @@ import { AlertLogSource } from '../oncall/logs/alertLogs';
 import { AwsCliSource } from '../oncall/logs/awsCli';
 import { CloudWatchSource, listAwsProfiles } from '../oncall/logs/cloudwatch';
 import { NewRelicSource } from '../oncall/logs/newrelic';
-import { NEWRELIC_KEY, OnCallMonitor, OPSGENIE_READ_KEY, OPSGENIE_WRITE_KEY } from '../oncall/monitor';
+import { ATLASSIAN_TOKEN_KEY, NEWRELIC_KEY, OnCallMonitor, OPSGENIE_READ_KEY, OPSGENIE_WRITE_KEY, ROOTLY_TOKEN_KEY } from '../oncall/monitor';
 import { OnCall } from '../oncall/oncall';
+import { JsmOpsClient } from '../oncall/providers/jsm';
 import { OpsGenieClient } from '../oncall/providers/opsgenie';
+import { RootlyClient } from '../oncall/providers/rootly';
 import type { OnCallProvider } from '../oncall/providers/types';
 import { Runbooks } from '../oncall/runbooks';
 import type { MonitorScheduler } from '../platform/monitors';
@@ -50,9 +52,29 @@ function wireOnCallAlerts(d: {
   };
   // Smoke tests point OpsGenie at e2e/fakes/fake-opsgenie.mjs.
   const opsgenieBase = process.env.BRIAN_TEST === '1' ? (process.env.BRIAN_OPSGENIE_URL ?? null) : null;
+  // …and the Atlassian connection at the same fake (it serves the JSM Operations routes too).
+  const atlassianBase = process.env.BRIAN_TEST === '1' ? (process.env.BRIAN_ATLASSIAN_URL ?? null) : null;
+  const rootlyBase = process.env.BRIAN_TEST === '1' ? (process.env.BRIAN_ROOTLY_URL ?? null) : null;
   const onCallClients = new Map<string, OnCallProvider>();
-  /** One client per credentials (they cache the account name). */
+  /** One client per connection and credentials (they cache the account name, cloud id, my account id). */
   const onCallProvider = (s: OnCallSettings, purpose: 'read' | 'write'): OnCallProvider | null => {
+    if (s.connection === 'rootly') {
+      const token = keyedSecrets.get(ROOTLY_TOKEN_KEY);
+      if (!token) return null;
+      const k = `rootly|${token}`;
+      let c = onCallClients.get(k);
+      if (!c) onCallClients.set(k, (c = new RootlyClient({ token, baseUrl: rootlyBase })));
+      return c;
+    }
+    if (s.connection === 'atlassian') {
+      const token = keyedSecrets.get(ATLASSIAN_TOKEN_KEY);
+      if (!token || !s.atlassianSite || !s.username) return null;
+      const k = `atlassian|${s.atlassianSite}|${s.username}|${token}`;
+      let c = onCallClients.get(k);
+      if (!c)
+        onCallClients.set(k, (c = new JsmOpsClient({ site: s.atlassianSite, email: s.username, token, apiBase: atlassianBase, siteBase: atlassianBase })));
+      return c;
+    }
     const apiKey = purpose === 'write' ? (keyedSecrets.get(OPSGENIE_WRITE_KEY) ?? keyedSecrets.get(OPSGENIE_READ_KEY)) : keyedSecrets.get(OPSGENIE_READ_KEY);
     if (!apiKey) return null;
     const k = `opsgenie|${s.region}|${apiKey}`;
@@ -82,7 +104,7 @@ function wireOnCallAlerts(d: {
     // offCallPollMinutes. With the manual switch nothing changes until it's flipped.
     const onSecs = autoAcker.enabled() ? (s.pollSeconds > 0 ? Math.min(s.pollSeconds, 60) : 60) : s.pollSeconds;
     const offSecs = s.onCallMode === 'schedule' ? 60 : s.offCallPollMinutes * 60;
-    monitors.scheduleSeconds(onCallMonitor, s.enabled && s.hasReadKey ? (onCallMonitor.onCall.onCall ? onSecs : offSecs) : 0, runNow);
+    monitors.scheduleSeconds(onCallMonitor, s.enabled && s.connected ? (onCallMonitor.onCall.onCall ? onSecs : offSecs) : 0, runNow);
   };
   const onCallWrites = new OnCallWrites(proposals, repos);
   const autoAcker = new AutoAcker({
@@ -341,7 +363,14 @@ function wireOnCallExecutors(d: {
     writer: () => {
       const s = onCallMonitor.settings();
       const provider = onCallProvider(s, 'write');
-      if (!provider) throw new Error('No OpsGenie API key (Settings › On-call)');
+      if (!provider)
+        throw new Error(
+          s.connection === 'rootly'
+            ? 'No Rootly API key (Settings › On-call)'
+            : s.connection === 'atlassian'
+              ? 'Not connected to Atlassian (Settings › On-call)'
+              : 'No OpsGenie API key (Settings › On-call)',
+        );
       return { provider, user: s.username };
     },
     refresh: (alertId) => onCallMonitor.refresh(alertId),

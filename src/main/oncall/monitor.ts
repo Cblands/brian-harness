@@ -1,6 +1,7 @@
 import type { BrianEvent } from '@shared/agents';
 import {
   DEFAULT_ALERT_QUERY,
+  DEFAULT_ROOTLY_QUERY,
   alertFingerprint,
   alertRef,
   priorityRank,
@@ -21,6 +22,8 @@ import { OnCallError, type OnCallProvider, type ProviderAlert } from './provider
 export const OPSGENIE_READ_KEY = 'oncall:opsgenie:read';
 export const OPSGENIE_WRITE_KEY = 'oncall:opsgenie:write';
 export const NEWRELIC_KEY = 'oncall:newrelic';
+export const ATLASSIAN_TOKEN_KEY = 'oncall:atlassian:token';
+export const ROOTLY_TOKEN_KEY = 'oncall:rootly:token';
 
 function list<T>(repos: Pick<Repos, 'settings'>, key: string, ok: (v: unknown) => v is T): T[] {
   const v = readJsonSetting<unknown>(repos.settings, key, []);
@@ -47,9 +50,31 @@ export function readOnCallSettings(repos: Pick<Repos, 'settings'>, secrets: Pick
       return false;
     }
   };
+  // New installs connect with the Atlassian account (OpsGenie's REST API ends 2027-04-05); an
+  // install that already has an OpsGenie key keeps it until switched.
+  const stored = repos.settings.get('oncall_connection');
+  const connection =
+    stored === 'opsgenie' || stored === 'atlassian' || stored === 'rootly'
+      ? stored
+      : has(OPSGENIE_READ_KEY)
+        ? 'opsgenie'
+        : has(ROOTLY_TOKEN_KEY)
+          ? 'rootly'
+          : 'atlassian';
+  const atlassianSite = repos.settings.get('atlassian_site') ?? '';
   const username = repos.settings.get('opsgenie_username') ?? '';
   return {
     enabled: repos.settings.get('oncall_enabled') !== '0',
+    connection,
+    atlassianSite,
+    hasAtlassianToken: has(ATLASSIAN_TOKEN_KEY),
+    hasRootlyToken: has(ROOTLY_TOKEN_KEY),
+    connected:
+      connection === 'atlassian'
+        ? !!atlassianSite && !!username && has(ATLASSIAN_TOKEN_KEY)
+        : connection === 'rootly'
+          ? has(ROOTLY_TOKEN_KEY)
+          : has(OPSGENIE_READ_KEY),
     onCallMode: repos.settings.get('oncall_mode') === 'manual' ? 'manual' : 'schedule',
     manualOnCall: repos.settings.get('oncall_manual') === '1',
     schedules: list(repos, 'oncall_schedules', (v): v is string => typeof v === 'string' && !!v.trim()),
@@ -57,7 +82,7 @@ export function readOnCallSettings(repos: Pick<Repos, 'settings'>, secrets: Pick
     username,
     pollSeconds: n('opsgenie_poll_seconds', 60),
     offCallPollMinutes: n('opsgenie_offcall_poll_minutes', 1440),
-    query: repos.settings.get('opsgenie_query') || DEFAULT_ALERT_QUERY,
+    query: repos.settings.get('opsgenie_query') || (connection === 'rootly' ? DEFAULT_ROOTLY_QUERY : DEFAULT_ALERT_QUERY),
     teamQuery: repos.settings.get('opsgenie_team_query') ?? '',
     bannerBypassQuiet: repos.settings.get('oncall_banner_bypass_quiet') !== '0',
     hasReadKey: has(OPSGENIE_READ_KEY),
@@ -98,6 +123,11 @@ export function formatEvery(minutes: number): string {
 }
 
 /** `<me>` in a query becomes the OpsGenie username (quoted when it needs to be). */
+/** Who `<me>` is in queries: the username, or (Rootly: the API key says who) "me". */
+export function meOf(s: Pick<OnCallSettings, 'connection' | 'username'>): string {
+  return s.username || (s.connection === 'rootly' ? 'me' : '');
+}
+
 export function resolveQuery(query: string, username: string): string {
   const me = /^[\w.@+-]+$/.test(username) ? username : `"${username.replace(/"/g, '\\"')}"`;
   return query.replace(/<me>/g, me);
@@ -148,7 +178,7 @@ export function alertBusEvent(
 export interface OnCallMonitorDeps {
   repos: Repos;
   secrets: Pick<KeyedSecrets, 'get'>;
-  /** The provider (null when it isn't set up); `write` may use other credentials. */
+  /** The provider for the chosen connection (null when it isn't set up); `write` may use other credentials. */
   provider(settings: OnCallSettings, purpose: 'read' | 'write'): OnCallProvider | null;
   tracker?: Pick<Tracker, 'track'>;
   /** A native banner; `bypassQuiet` for P1/P2 when the setting allows. */
@@ -190,16 +220,21 @@ export class OnCallMonitor implements Monitor {
   /** A provider for reads (null when not connected). */
   reader(): OnCallProvider | null {
     const s = this.settings();
-    return s.hasReadKey ? this.deps.provider(s, 'read') : null;
+    return s.connected ? this.deps.provider(s, 'read') : null;
   }
 
   /** Runs the query once without storing anything ("Test query" in Settings). */
   async testQuery(query: string, teamQuery = false): Promise<{ count: number; sample: string[] }> {
     const s = this.settings();
     const p = this.reader();
-    if (!p) throw new Error('Add the OpsGenie API key first (Settings › On-call)');
-    if (!teamQuery && /<me>/.test(query) && !s.username) throw new Error('Set your OpsGenie username first: the query uses <me>');
-    const alerts = await p.listOpenAlerts(resolveQuery(query, s.username));
+    if (!p)
+      throw new Error(
+        s.connection === 'atlassian'
+          ? 'Connect your Atlassian account first: site, email and API token (Settings › On-call)'
+          : 'Add the OpsGenie API key first (Settings › On-call)',
+      );
+    if (!teamQuery && /<me>/.test(query) && !meOf(s)) throw new Error('Set your OpsGenie username first: the query uses <me>');
+    const alerts = await p.listOpenAlerts(resolveQuery(query, meOf(s)));
     return { count: alerts.length, sample: alerts.slice(0, 5).map((a) => `${a.priority} ${a.tinyId ? `#${a.tinyId} ` : ''}${a.message}`) };
   }
 
@@ -225,15 +260,19 @@ export class OnCallMonitor implements Monitor {
   private async pollOnce(force: boolean): Promise<void> {
     const { repos } = this.deps;
     const s = this.settings();
-    if (!s.enabled || !s.hasReadKey) {
+    if (!s.enabled || !s.connected) {
       this.state = {
         ...this.state,
         health: 'not_configured',
-        detail: !s.enabled ? 'Turned off' : 'No OpsGenie API key',
+        detail: !s.enabled
+          ? 'Turned off'
+          : s.connection === 'atlassian'
+            ? 'Not connected: add your Atlassian site, email and API token'
+            : 'No OpsGenie API key',
       };
       return;
     }
-    if (/<me>/.test(s.query) && !s.username) {
+    if (/<me>/.test(s.query) && !meOf(s)) {
       this.state = { ...this.state, health: 'error', detail: 'Set your OpsGenie username (the query uses <me>)' };
       return;
     }
@@ -262,8 +301,8 @@ export class OnCallMonitor implements Monitor {
     let mine: ProviderAlert[];
     let team: ProviderAlert[] = [];
     try {
-      mine = await provider.listOpenAlerts(resolveQuery(s.query, s.username));
-      if (s.teamQuery.trim()) team = await provider.listOpenAlerts(resolveQuery(s.teamQuery, s.username));
+      mine = await provider.listOpenAlerts(resolveQuery(s.query, meOf(s)));
+      if (s.teamQuery.trim()) team = await provider.listOpenAlerts(resolveQuery(s.teamQuery, meOf(s)));
     } catch (e) {
       this.failed(e);
       return;
@@ -405,19 +444,34 @@ export class OnCallMonitor implements Monitor {
     }
     try {
       if (!provider.onCall) throw new Error('This on-call provider has no schedules');
-      if (!s.username) throw new Error('Set your OpsGenie username');
-      const r = await provider.onCall(s.username, s.schedules);
+      if (!meOf(s)) throw new Error(s.connection === 'atlassian' ? 'Set your Atlassian email' : 'Set your OpsGenie username');
+      const r = await provider.onCall(meOf(s), s.schedules);
       this.onCall = {
         onCall: r.onCall,
         source: 'schedule',
         until: r.until,
         schedules: r.schedules.map((x) => ({ name: x.name, onCall: x.onCall })),
-        detail: r.schedules.length ? null : 'You are in no OpsGenie schedule',
+        detail: r.schedules.length
+          ? null
+          : s.connection === 'rootly'
+            ? 'No on-call shift for you in the next week'
+            : s.connection === 'atlassian'
+              ? 'You are in no schedule rotation (name your schedules if you are on one through a team)'
+              : 'You are in no OpsGenie schedule',
         checkedAt: at,
       };
     } catch (e) {
       const err = e instanceof OnCallError ? e : null;
-      const why = err?.kind === 'auth' ? "The OpsGenie key can't read schedules (it needs configuration access)" : e instanceof Error ? e.message : String(e);
+      const why =
+        err?.kind === 'auth'
+          ? s.connection === 'rootly'
+            ? `Rootly refused the on-call lookup (${err.message})`
+            : s.connection === 'atlassian'
+              ? `Your Atlassian account can't read the schedules (${err.message})`
+              : "The OpsGenie key can't read schedules (it needs configuration access)"
+          : e instanceof Error
+            ? e.message
+            : String(e);
       // Keep the last schedule answer through a brief outage; otherwise use the switch.
       const recent = this.onCall.source === 'schedule' && this.onCall.checkedAt !== null && at - this.onCall.checkedAt < 10 * 60_000;
       this.onCall = recent

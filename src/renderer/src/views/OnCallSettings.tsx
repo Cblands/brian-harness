@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { DEFAULT_ALERT_QUERY, type OnCallSettings, type OnCallStatus } from '@shared/oncall';
+import { DEFAULT_ALERT_QUERY, DEFAULT_ROOTLY_QUERY, ONCALL_SYSTEM_NAME, type OnCallSettings, type OnCallStatus } from '@shared/oncall';
 import { api, formatRelative } from '../api';
 import { HowTo } from '../components/HowTo';
 import { useIpcQuery } from '../hooks/useIpcQuery';
 import { useSettings } from '../hooks/useSettings';
 import { levelOf, useData } from '../stores/data';
-import { AWS_REGIONS, HEALTH_LABEL, NewRelicAccountIdsField, SecretRow, TextField, type OnCallPatch } from './oncall/shared';
+import { AWS_REGIONS, AtlassianFields, HEALTH_LABEL, NewRelicAccountIdsField, SecretRow, TextField, type OnCallPatch } from './oncall/shared';
 import { RunbooksCard } from './Runbooks';
 
 /** Settings › On-call: OpsGenie, log sources, investigation limits, runbooks. */
@@ -28,9 +28,9 @@ export function OnCallPanel() {
     <div className="stack" style={{ maxWidth: 820 }} data-testid="oncall-settings">
       <HowTo id="oncall">
         <p>
-          Brian polls OpsGenie for alerts that are yours (owner or recipient), puts each one in the Inbox (P1–P3 not yet acknowledged need you; P4–P5 and
-          acknowledged ones go to Activity), and closes the row when the alert closes. The investigation agent then reads the runbook, logs and metrics and
-          writes a report.
+          Brian polls your on-call system (Rootly, Jira Service Management or OpsGenie) for alerts that are yours, puts each one in the Inbox (P1–P3 not yet
+          acknowledged need you; P4–P5 and acknowledged ones go to Activity), and closes the row when the alert closes. The investigation agent then reads the
+          runbook, logs and metrics and writes a report.
         </p>
         <p>
           Everything is read-only unless you raise <code>opsgenie.ack</code>, <code>opsgenie.note</code> or <code>opsgenie.close</code> in Settings › Autonomy
@@ -40,7 +40,7 @@ export function OnCallPanel() {
 
       <div className="card stack" data-testid="oncall-opsgenie">
         <div className="row">
-          <strong>OpsGenie</strong>
+          <strong>{SYSTEM_NAME[s.connection]}</strong>
           <span className="spacer" />
           {og && (
             <span className={`chip${og.health === 'ok' ? '' : ' warn'}`} title={og.lastPollError ?? undefined}>
@@ -55,41 +55,81 @@ export function OnCallPanel() {
         </span>
         <label className="row small">
           <input type="checkbox" checked={s.enabled} onChange={(e) => void save({ enabled: e.target.checked })} />
-          Watch my OpsGenie alerts
+          Watch my {SYSTEM_NAME[s.connection]} alerts
         </label>
         <div className="stack small" data-testid="oncall-connection">
-          <label className="row">
-            Region
-            <select value={s.region} onChange={(e) => void save({ region: e.target.value as 'us' | 'eu' })}>
-              <option value="us">US (api.opsgenie.com)</option>
-              <option value="eu">EU (api.eu.opsgenie.com)</option>
+          <div className="row wrap">
+            <span>Connect with</span>
+            <select aria-label="Connection" value={s.connection} onChange={(e) => void save({ connection: e.target.value as OnCallSettings['connection'] })}>
+              <option value="rootly">Rootly (my API key)</option>
+              <option value="atlassian">My Atlassian account (Jira Service Management)</option>
+              <option value="opsgenie">An OpsGenie API key</option>
             </select>
-          </label>
-          <SecretRow
-            label="API key (read)"
-            hint="An API integration key with Read access. Used for every poll and read."
-            has={s.hasReadKey}
-            onSave={(v) => api.invoke('oncall:setSecret', { name: 'opsgenie_read', value: v }).then(setS).catch(showError)}
-          />
-          <SecretRow
-            label="API key (write, optional)"
-            hint="A key with Create and Update access, used only when you approve an Ack, Note or Close. Without it, writes use the read key."
-            has={s.hasWriteKey}
-            onSave={(v) => api.invoke('oncall:setSecret', { name: 'opsgenie_write', value: v }).then(setS).catch(showError)}
-          />
-          <label className="stack">
-            <span>
-              My OpsGenie username{' '}
-              <span className="muted">(usually your login email; OpsGenie keys are not tied to a person, so Brian can&apos;t look it up)</span>
-            </span>
-            <TextField value={s.username} placeholder="you@example.com" onSave={(username) => void save({ username })} />
-          </label>
+            <span className={`chip${s.connected ? '' : ' warn'}`}>{s.connected ? 'set up' : 'not set up'}</span>
+          </div>
+          {s.connection === 'rootly' ? (
+            <>
+              <span className="muted">
+                Brian uses your personal Rootly API key: it sees the alerts and on-call shifts you can see, and anything it acknowledges, notes or resolves is
+                yours. Urgencies become P1–P5 (Critical P1, High P2, Medium P3, Low P4).
+              </span>
+              <SecretRow
+                label="Rootly API key"
+                hint="Rootly › Account › Manage API Keys › Generate New API Key (a personal key acts as you)."
+                has={s.hasRootlyToken}
+                onSave={(v) => api.invoke('oncall:setSecret', { name: 'rootly_token', value: v }).then(setS).catch(showError)}
+              />
+            </>
+          ) : s.connection === 'atlassian' ? (
+            <>
+              <span className="muted">
+                Brian signs in as you to Jira Service Management Operations (where OpsGenie lives now): it sees the alerts and schedules you can see, and
+                anything it acknowledges or notes is yours. No integration is needed.
+              </span>
+              <AtlassianFields s={s} save={save} />
+              <SecretRow
+                label="API token"
+                hint="A classic token: id.atlassian.com › Security › Create and manage API tokens › Create API token (not “with scopes”)."
+                has={s.hasAtlassianToken}
+                onSave={(v) => api.invoke('oncall:setSecret', { name: 'atlassian_token', value: v }).then(setS).catch(showError)}
+              />
+            </>
+          ) : (
+            <>
+              <label className="row">
+                Region
+                <select value={s.region} onChange={(e) => void save({ region: e.target.value as 'us' | 'eu' })}>
+                  <option value="us">US (api.opsgenie.com)</option>
+                  <option value="eu">EU (api.eu.opsgenie.com)</option>
+                </select>
+              </label>
+              <SecretRow
+                label="API key (read)"
+                hint="An API integration key with Read access. Used for every poll and read."
+                has={s.hasReadKey}
+                onSave={(v) => api.invoke('oncall:setSecret', { name: 'opsgenie_read', value: v }).then(setS).catch(showError)}
+              />
+              <SecretRow
+                label="API key (write, optional)"
+                hint="A key with Create and Update access, used only when you approve an Ack, Note or Close. Without it, writes use the read key."
+                has={s.hasWriteKey}
+                onSave={(v) => api.invoke('oncall:setSecret', { name: 'opsgenie_write', value: v }).then(setS).catch(showError)}
+              />
+              <label className="stack">
+                <span>
+                  My OpsGenie username{' '}
+                  <span className="muted">(usually your login email; OpsGenie keys are not tied to a person, so Brian can&apos;t look it up)</span>
+                </span>
+                <TextField value={s.username} placeholder="you@example.com" onSave={(username) => void save({ username })} />
+              </label>
+            </>
+          )}
         </div>
         <div className="stack small" data-testid="oncall-mode">
           <div className="row wrap">
             <span>Am I on call?</span>
             <select aria-label="On-call mode" value={s.onCallMode} onChange={(e) => void save({ onCallMode: e.target.value as 'schedule' | 'manual' })}>
-              <option value="schedule">From my OpsGenie schedules</option>
+              <option value="schedule">{s.connection === 'rootly' ? 'From my Rootly on-call shifts' : `From my ${SYSTEM_NAME[s.connection]} schedules`}</option>
               <option value="manual">Manual switch</option>
             </select>
             <label className="row">
@@ -108,7 +148,11 @@ export function OnCallPanel() {
               <span>
                 Schedules to check{' '}
                 <span className="muted">
-                  (names, comma separated; empty = every schedule you’re in. Reading schedules needs a key with configuration access.)
+                  {s.connection === 'rootly'
+                    ? '(names, comma separated; empty = all your Rootly on-call shifts, any schedule or escalation level)'
+                    : s.connection === 'atlassian'
+                      ? '(names, comma separated; empty = every schedule whose rotation lists you. Name it if you are on call through a team.)'
+                      : '(names, comma separated; empty = every schedule you’re in. Reading schedules needs a key with configuration access.)'}
                 </span>
               </span>
               <TextField
@@ -133,7 +177,7 @@ export function OnCallPanel() {
               : ' flipping the switch on starts polling at once.'}
           </span>
         </div>
-        <AutoAckRow pollSeconds={s.pollSeconds} />
+        <AutoAckRow pollSeconds={s.pollSeconds} system={SYSTEM_NAME[s.connection]} />
         <div className="row wrap small">
           <label className="row" title="While you're off call Brian doesn't act on alerts, so it only keeps them current">
             Off call, check alerts every
@@ -161,7 +205,19 @@ export function OnCallPanel() {
           </label>
           <button onClick={() => api.invoke('oncall:pollNow').then(setStatus).catch(showError)}>Poll now</button>
         </div>
-        <QueryField label="Alerts that are mine" value={s.query} placeholder={DEFAULT_ALERT_QUERY} onSave={(query) => void save({ query })} team={false} />
+        {s.connection === 'rootly' && (
+          <span className="muted small">
+            Rootly has no search syntax, so Brian filters: <code>field:value</code> terms joined by AND, OR only between values of one field. Fields: notified
+            (who was paged; <code>&lt;me&gt;</code> is you), teams, services, environments, source, urgency (or P1–P5), labels, message, acknowledged.
+          </span>
+        )}
+        <QueryField
+          label="Alerts that are mine"
+          value={s.query}
+          placeholder={s.connection === 'rootly' ? DEFAULT_ROOTLY_QUERY : DEFAULT_ALERT_QUERY}
+          onSave={(query) => void save({ query })}
+          team={false}
+        />
         <QueryField
           label="My team's alerts (optional; shown under Team in On-call, never in the Inbox)"
           value={s.teamQuery}
@@ -520,17 +576,19 @@ function KindSwitch({ kind, label, children }: { kind: string; label: string; ch
   );
 }
 
-function AutoAckRow({ pollSeconds }: { pollSeconds: number }) {
+const SYSTEM_NAME = ONCALL_SYSTEM_NAME;
+
+function AutoAckRow({ pollSeconds, system }: { pollSeconds: number; system: string }) {
   return (
     <>
       <KindSwitch kind="opsgenie.auto_ack" label="Auto-acknowledge while on call">
-        Acknowledge my alerts automatically while I&apos;m on call, as soon as a poll sees them (before any investigation), as me. Nothing in OpsGenie says it
+        Acknowledge my alerts automatically while I&apos;m on call, as soon as a poll sees them (before any investigation), as me. Nothing in {system} says it
         was automatic. Escalation can follow within minutes, so while this is on Brian polls at least every 60 s
         {pollSeconds > 60 || pollSeconds === 0 ? ' (your interval is longer, so 60 s is used)' : ''}, retries a failed ack on every poll, and shows a banner
         (even in quiet hours) if an alert is still unacknowledged 3 minutes after it fired.
       </KindSwitch>
       <KindSwitch kind="opsgenie.note" label="Note the finding on the alert">
-        After each investigation, add one or two plain sentences to the alert in OpsGenie (what&apos;s wrong, the first step), as me. Off: the note waits as a
+        After each investigation, add one or two plain sentences to the alert in {system} (what&apos;s wrong, the first step), as me. Off: the note waits as a
         proposal you approve in On-call (or isn&apos;t written at Observe).
       </KindSwitch>
     </>

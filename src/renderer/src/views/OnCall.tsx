@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AUTONOMY_LABELS } from '@shared/autonomy';
 import {
   ALERT_PRIORITIES,
+  ONCALL_SYSTEM_NAME,
   alertRef,
   priorityRank,
   type AlertDetail,
@@ -101,7 +102,7 @@ export function OnCallView({ focusId }: { focusId?: string }) {
       {alerts && shown.length === 0 && (
         <div className="empty">
           <div style={{ fontSize: 15 }}>{scope === 'mine' ? 'No open alerts of yours.' : 'Nothing here.'}</div>
-          {status?.opsgenie.health === 'not_configured' && <div className="small">Set up OpsGenie in Settings › On-call.</div>}
+          {status?.opsgenie.health === 'not_configured' && <div className="small">Set up {ONCALL_SYSTEM_NAME[status.connection]} in Settings › On-call.</div>}
         </div>
       )}
       {shown.length > 0 && (
@@ -221,7 +222,7 @@ function OnCallPill({ status, onChanged }: { status: OnCallStatus | null; onChan
   const label = s.onCall ? `On call${s.until ? ` until ${formatTime(s.until)}` : ''}` : 'Not on call';
   const why =
     s.source === 'schedule'
-      ? `From OpsGenie: ${s.schedules.map((x) => `${x.name}${x.onCall ? ' (you)' : ''}`).join(', ') || 'no schedules'}`
+      ? `From ${ONCALL_SYSTEM_NAME[status?.connection ?? 'opsgenie']}: ${s.schedules.map((x) => `${x.name}${x.onCall ? ' (you)' : ''}`).join(', ') || 'no schedules'}`
       : s.source === 'fallback'
         ? (s.detail ?? 'Using the manual switch')
         : 'Manual switch';
@@ -275,7 +276,12 @@ function HealthStrip({ status, onStatus }: { status: OnCallStatus | null; onStat
   const og = status.opsgenie;
   return (
     <div className="card row wrap" data-testid="oncall-health" style={{ gap: 16 }}>
-      {chip('OpsGenie', og.health, og.lastPollError ?? og.detail, og.lastPollAt ? <span className="muted">polled {formatRelative(og.lastPollAt)}</span> : null)}
+      {chip(
+        ONCALL_SYSTEM_NAME[status.connection],
+        og.health,
+        og.lastPollError ?? og.detail,
+        og.lastPollAt ? <span className="muted">polled {formatRelative(og.lastPollAt)}</span> : null,
+      )}
       {status.aws.length === 0
         ? chip('AWS', 'not_configured', null)
         : status.aws.map((e) =>

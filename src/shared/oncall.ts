@@ -151,8 +151,18 @@ export interface AwsEnv {
   region: string;
 }
 
+/** How Brian reaches the alerts: your Atlassian account (Jira Service Management Operations), or an OpsGenie API key. */
+export type OnCallConnection = 'atlassian' | 'opsgenie' | 'rootly';
+
 export interface OnCallSettings {
   enabled: boolean;
+  connection: OnCallConnection;
+  /** The Atlassian site (e.g. acme.atlassian.net) for the atlassian connection. */
+  atlassianSite: string;
+  hasAtlassianToken: boolean;
+  hasRootlyToken: boolean;
+  /** The chosen connection has its credentials (site, email and token; or the read key). */
+  connected: boolean;
   /** How Brian knows I'm on call: my OpsGenie schedules, or the manual switch. */
   onCallMode: 'schedule' | 'manual';
   /** The manual "I'm on call" switch (also the fallback when schedules can't be read). */
@@ -199,6 +209,8 @@ export interface OnCallSettings {
 
 /** OpsGenie has no `responders` search field; `recipients` is the documented one. */
 export const DEFAULT_ALERT_QUERY = 'status:open AND (owner:<me> OR recipients:<me>)';
+/** Rootly has no search syntax: Brian filters, and "mine" is what notified me. */
+export const DEFAULT_ROOTLY_QUERY = 'status:open AND notified:<me>';
 
 export type SourceHealth = 'ok' | 'needs_login' | 'error' | 'not_configured';
 
@@ -213,7 +225,12 @@ export interface OnCallState {
   checkedAt: number | null;
 }
 
+/** What the alerts live in, by connection (for labels). */
+export const ONCALL_SYSTEM_NAME: Record<OnCallConnection, string> = { rootly: 'Rootly', atlassian: 'Jira Service Management', opsgenie: 'OpsGenie' };
+
 export interface OnCallStatus {
+  /** The connection in use (labels say Rootly, Jira Service Management or OpsGenie). */
+  connection: OnCallConnection;
   onCall: OnCallState;
   /** On-call nav badge: my open alerts that need me (unacked P1–P3, or needs human) plus waiting alert proposals. */
   attention: number;

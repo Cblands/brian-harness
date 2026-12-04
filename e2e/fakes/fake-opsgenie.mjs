@@ -3,6 +3,11 @@
 // with a small query language (field:value, AND, OR, NOT, parentheses), alert detail, notes,
 // logs, acknowledge / notes / close as asynchronous requests (202 + requestId) with request
 // status, /v2/account, and on-demand throttling. Shapes follow https://docs.opsgenie.com/docs/alert-api.
+// The same state is also served as Jira Service Management Operations
+// (/jsm/ops/api/<cloudId>/v1/…, basic auth with an Atlassian email + API token) with the site's
+// /_edge/tenant_info and /rest/api/3/myself and /user, and as Rootly (/v1/…, Bearer API key,
+// JSON:API: users/me, alerts with urgency/teams/notified users, alert events, acknowledge,
+// resolve, oncalls), so every connection can be tested.
 //   node e2e/fakes/fake-opsgenie.mjs [port]
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -82,7 +87,19 @@ export async function startFakeOpsGenie({ port = 0, keys = { 'og-read': 'read', 
     schedules: [],
     /** false = the key may not read configuration (schedules and users answer 403). */
     configAccess: true,
+    /** The Atlassian connection: cloud id and accounts (email → { token, accountId }). */
+    cloudId: 'fake-cloud-id',
+    atlassianUsers: { 'me@example.com': { token: 'atl-token', accountId: '5b10a2844c20165700ede21f' } },
   };
+  /** Rootly users by email: their API key and user id. */
+  state.rootlyUsers = { 'me@example.com': { token: 'rootly-token', id: '42' } };
+  /** Rootly escalation policies: id → the team names they belong to. Alerts with `policy` page one. */
+  state.rootlyPolicies = {};
+  /** Rootly caps page[size] below what Brian asks for (as real APIs may). */
+  state.rootlyMaxPage = 25;
+  /** Account ids for emails (known users first; others get a stable made-up one). */
+  const accountIdOf = (email) => state.atlassianUsers[String(email).toLowerCase()]?.accountId ?? (email ? `acc-${String(email).toLowerCase()}` : null);
+  const emailOf = (accountId) => Object.entries(state.atlassianUsers).find(([, u]) => u.accountId === accountId)?.[0] ?? null;
   let tiny = 100;
 
   const api = {
@@ -120,6 +137,9 @@ export async function startFakeOpsGenie({ port = 0, keys = { 'og-read': 'read', 
         responders: a.responders ?? [],
         recipients: a.recipients ?? [],
         teams: a.teams ?? [],
+        // Rootly only: the team attached by id only, and an escalation policy that paged it.
+        teamIdsOnly: a.teamIdsOnly ?? false,
+        policy: a.policy ?? null,
         integration: { id: 'int-1', name: 'Fake', type: 'API' },
         entity: a.entity ?? '',
         details: a.details ?? {},
@@ -155,7 +175,7 @@ export async function startFakeOpsGenie({ port = 0, keys = { 'og-read': 'read', 
   };
 
   const publicAlert = (a, full) => {
-    const { notes, logs, recipients, teams, description, details, actions, entity, ...rest } = a;
+    const { notes, logs, recipients, teams, teamIdsOnly: _t, policy: _p, description, details, actions, entity, ...rest } = a;
     const out = { ...rest, createdAt: iso(a.createdAt), updatedAt: iso(a.updatedAt), lastOccurredAt: iso(a.lastOccurredAt) };
     return full ? { ...out, description, details, actions, entity } : out;
   };
@@ -183,6 +203,9 @@ export async function startFakeOpsGenie({ port = 0, keys = { 'og-read': 'read', 
         res.writeHead(status, { 'content-type': 'application/json', 'x-ratelimit-state': 'OK', ...headers });
         res.end(JSON.stringify(obj));
       };
+      if (url.pathname === '/_edge/tenant_info' || url.pathname.startsWith('/rest/api/3/') || url.pathname.startsWith('/jsm/ops/api/'))
+        return jsm(req, url, body, send);
+      if (url.pathname.startsWith('/v1/')) return rootly(req, url, body, send);
       const key = /^GenieKey (.+)$/.exec(req.headers.authorization ?? '')?.[1];
       state.calls.push({ method: req.method, path: url.pathname, key });
       if (!key || !state.keys[key]) return send(401, { message: 'Could not authenticate', took: 0, requestId: randomUUID() });
@@ -296,6 +319,308 @@ export async function startFakeOpsGenie({ port = 0, keys = { 'og-read': 'read', 
       send(404, { message: 'Not found' });
     });
   });
+  /** Jira Service Management Operations over the same alerts and schedules. */
+  function jsm(req, url, body, send) {
+    if (url.pathname === '/_edge/tenant_info') return send(200, { cloudId: state.cloudId });
+    const basic = /^Basic (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+    const [email, token] = basic ? Buffer.from(basic, 'base64').toString().split(':') : [];
+    const user = email ? state.atlassianUsers[email.toLowerCase()] : null;
+    state.calls.push({ method: req.method, path: url.pathname, key: email ? `basic:${email}` : undefined });
+    if (!user || user.token !== token) return send(401, { code: 401, message: 'Client must be authenticated to access this resource.' });
+    const me = email.toLowerCase();
+    if (state.throttleNext > 0) {
+      state.throttleNext--;
+      return send(429, { code: 429, message: 'Rate limit exceeded' }, { 'retry-after': '1' });
+    }
+    if (url.pathname === '/rest/api/3/myself') return send(200, { accountId: user.accountId, emailAddress: me, displayName: me.split('@')[0], active: true });
+    if (url.pathname === '/rest/api/3/user') {
+      const id = url.searchParams.get('accountId');
+      const e = emailOf(id) ?? (id?.startsWith('acc-') ? id.slice(4) : null);
+      return e ? send(200, { accountId: id, emailAddress: e, displayName: e.split('@')[0] }) : send(404, { errorMessages: ['User does not exist'] });
+    }
+    const parts = url.pathname.split('/').filter(Boolean).slice(3); // jsm ops api → <cloudId>, v1, …
+    if (parts[0] !== state.cloudId || parts[1] !== 'v1') return send(404, { errors: [{ title: 'Not found', code: 'NotFound' }] });
+    const [, , kind, id, sub] = parts;
+    const notFound = (title) => send(404, { errors: [{ title, code: 'NotFound' }] });
+    const jsmAlert = (a) => ({
+      id: a.id,
+      tinyId: a.tinyId,
+      createdAt: iso(a.createdAt),
+      updatedAt: iso(a.updatedAt),
+      lastOccuredAt: iso(a.lastOccurredAt),
+      message: a.message,
+      description: a.description,
+      entity: a.entity,
+      source: a.source,
+      status: a.status === 'closed' ? 'closed' : a.acknowledged ? 'acked' : 'open',
+      alias: a.alias,
+      tags: a.tags,
+      extraProperties: a.details,
+      acknowledged: a.acknowledged,
+      count: a.count,
+      owner: a.owner ? accountIdOf(a.owner) : '',
+      priority: a.priority,
+      responders: a.responders.map((r) => ({ id: r.id ?? r.name, type: r.type })),
+      actions: [],
+      seen: a.isSeen,
+    });
+    if (kind === 'schedules') {
+      if (!id) {
+        const q = (url.searchParams.get('query') ?? '').toLowerCase();
+        const list = state.schedules.filter((x) => !q || x.name.toLowerCase() === q);
+        const expand = url.searchParams.getAll('expand').join(',').includes('rotation');
+        return send(200, {
+          values: list.map((x) => ({
+            id: x.id,
+            name: x.name,
+            enabled: true,
+            timezone: 'UTC',
+            ...(expand ? { rotations: [{ id: 'r1', name: 'Rotation', participants: x.members.map((m) => ({ type: 'user', id: accountIdOf(m) })) }] } : {}),
+          })),
+          links: {},
+        });
+      }
+      const sc = state.schedules.find((x) => x.id === decodeURIComponent(id));
+      if (!sc) return notFound('Schedule not found');
+      if (sub === 'on-calls')
+        return send(
+          200,
+          url.searchParams.get('flat') === 'true'
+            ? { onCallUsers: sc.onCall.map(accountIdOf) }
+            : { onCallParticipants: sc.onCall.map((u) => ({ id: accountIdOf(u), type: 'user' })) },
+        );
+      if (sub === 'timeline')
+        return send(200, {
+          startDate: iso(Date.now() - 86_400_000),
+          endDate: iso(Date.now() + 7 * 86_400_000),
+          finalTimeline: {
+            rotations: [
+              {
+                id: 'r1',
+                name: 'Rotation',
+                order: 1,
+                periods: sc.periods.map((p) => ({
+                  startDate: iso(p.start),
+                  endDate: iso(p.end),
+                  type: 'base',
+                  responder: { id: accountIdOf(p.user), type: 'user' },
+                  flattenedResponders: [{ id: accountIdOf(p.user), type: 'user' }],
+                })),
+              },
+            ],
+          },
+        });
+      return notFound('Not found');
+    }
+    if (kind !== 'alerts') return notFound('Not found');
+    if (req.method === 'GET' && !id) {
+      const q = url.searchParams.get('query') ?? '';
+      const size = Math.min(100, Number(url.searchParams.get('size') ?? 20));
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      let list = state.alerts.filter((a) => matches(q, a)).sort((x, y) => x.createdAt - y.createdAt);
+      if ((url.searchParams.get('order') ?? 'desc') === 'desc') list = list.reverse();
+      return send(200, {
+        values: list.slice(offset, offset + size).map(jsmAlert),
+        count: list.length,
+        links: offset + size < list.length ? { next: `?offset=${offset + size}` } : {},
+      });
+    }
+    if (req.method === 'GET' && id === 'requests' && sub) {
+      const r = state.requests[sub];
+      return r ? send(200, r) : notFound('Request not found');
+    }
+    const a = api.get(decodeURIComponent(id ?? ''));
+    if (!a) return notFound('Alert does not exist');
+    if (req.method === 'GET' && !sub) return send(200, jsmAlert(a));
+    if (req.method === 'GET' && sub === 'notes')
+      return send(200, {
+        values: a.notes.map((n, i) => ({ id: `n${i}`, createdAt: iso(n.createdAt), updatedAt: iso(n.createdAt), note: n.note, owner: accountIdOf(n.owner) })),
+        links: {},
+      });
+    if (req.method === 'GET' && sub === 'logs')
+      return send(200, {
+        values: a.logs.map((l) => ({ logTime: iso(l.createdAt), logType: l.type, log: l.log, owner: l.owner === 'System' ? 'System' : accountIdOf(l.owner) })),
+        links: {},
+      });
+    if (req.method === 'POST' && sub === 'notes') {
+      const b = body ? JSON.parse(body) : {};
+      if (!b.note) return send(422, { errors: [{ title: 'note is required', code: 'BadRequest' }] });
+      a.notes.push({ note: b.note, owner: me, createdAt: Date.now() });
+      api.touch(a.id);
+      const n = a.notes.at(-1);
+      return send(200, { id: `n${a.notes.length - 1}`, createdAt: iso(n.createdAt), updatedAt: iso(n.createdAt), note: n.note, owner: user.accountId });
+    }
+    if (req.method === 'POST' && (sub === 'acknowledge' || sub === 'close')) {
+      if (sub === 'acknowledge') {
+        api.ack(a.id, me);
+        a.owner = me;
+      } else api.closeAlert(a.id, me);
+      const requestId = randomUUID();
+      state.requests[requestId] = {
+        action: sub === 'close' ? 'Close' : 'Acknowledge',
+        processedAt: iso(Date.now()),
+        integrationId: '',
+        isSuccess: true,
+        status: `${sub} processed`,
+        alertId: a.id,
+        alias: a.alias ?? '',
+      };
+      return send(202, { result: 'Request will be processed', requestId, took: 0.01 });
+    }
+    return notFound('Not found');
+  }
+
+  /** Rootly over the same alerts and schedules. */
+  function rootly(req, url, body, send) {
+    const token = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1];
+    const entry = Object.entries(state.rootlyUsers).find(([, u]) => u.token === token);
+    state.calls.push({ method: req.method, path: url.pathname, key: entry ? `rootly:${entry[0]}` : undefined });
+    if (!entry) return send(401, { errors: [{ title: 'Unauthorized', detail: 'Invalid API key' }] });
+    if (state.throttleNext > 0) {
+      state.throttleNext--;
+      return send(429, { errors: [{ title: 'Too many requests' }] }, { 'x-ratelimit-reset': '1' });
+    }
+    const [me, meUser] = entry;
+    const idOf = (email) => state.rootlyUsers[String(email).toLowerCase()]?.id ?? `u-${String(email).toLowerCase()}`;
+    const person = (email) => ({ id: idOf(email), email, full_name: String(email).split('@')[0] });
+    const URGENCY = { P1: 'Critical', P2: 'High', P3: 'Medium', P4: 'Low', P5: 'Info' };
+    const include = (url.searchParams.get('include') ?? '').split(',');
+    const status = (a) => (a.status === 'closed' ? 'resolved' : a.acknowledged ? 'acknowledged' : 'triggered');
+    const teamId = (name) =>
+      `team-${String(name)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')}`;
+    const alertJson = (a, full) => ({
+      id: a.id,
+      type: 'alerts',
+      attributes: {
+        short_id: a.tinyId,
+        summary: a.message,
+        description: a.description,
+        source: a.source,
+        status: status(a),
+        deduplication_key: a.alias,
+        labels: (a.tags ?? []).map((t) => ({ key: t, value: '' })),
+        alert_urgency: { name: URGENCY[a.priority] ?? 'Medium' },
+        // `teamIdsOnly`: the team is attached by id only (no names); `policy`: paged through an escalation policy.
+        groups: a.teamIdsOnly ? [] : (a.teams ?? []).map((name) => ({ id: teamId(name), name })),
+        group_ids: (a.teams ?? []).map(teamId),
+        notification_target_type: a.policy ? 'EscalationPolicy' : null,
+        notification_target_id: a.policy ?? null,
+        services: [],
+        environments: [],
+        ...(full || include.includes('notified_users') ? { notified_users: [...new Set([a.owner, ...(a.recipients ?? [])].filter(Boolean))].map(person) } : {}),
+        ...(full || include.includes('responders') ? { responders: a.report?.acknowledgedBy ? [person(a.report.acknowledgedBy)] : [] } : {}),
+        url: `https://rootly.example/alerts/${a.tinyId}`,
+        started_at: iso(a.createdAt),
+        created_at: iso(a.createdAt),
+        updated_at: iso(a.updatedAt),
+        acknowledged_at: a.acknowledged ? iso(a.updatedAt) : null,
+        resolved_at: a.status === 'closed' ? iso(a.updatedAt) : null,
+      },
+    });
+    const parts = url.pathname.split('/').filter(Boolean); // v1, …
+    if (url.pathname === '/v1/users/me') return send(200, { data: { id: meUser.id, type: 'users', attributes: { email: me, full_name: me.split('@')[0] } } });
+    if (url.pathname === '/v1/oncalls') {
+      const uid = url.searchParams.get('filter[user_ids]');
+      const since = Date.parse(url.searchParams.get('since') ?? '') || Date.now();
+      const until = Date.parse(url.searchParams.get('until') ?? '') || since;
+      const data = state.schedules.flatMap((sc) =>
+        sc.periods
+          .filter((p) => idOf(p.user) === uid && p.start <= until && p.end >= since)
+          .map((p, i) => ({
+            id: `${sc.id}-${i}`,
+            type: 'oncalls',
+            attributes: {
+              schedule_id: sc.id,
+              schedule_name: sc.name,
+              user_id: Number(uid) || uid,
+              escalation_level: 1,
+              starts_at: iso(p.start),
+              ends_at: iso(p.end),
+            },
+          })),
+      );
+      return send(200, { data });
+    }
+    if (url.pathname === '/v1/teams') {
+      const want = (url.searchParams.get('filter[name]') ?? url.searchParams.get('filter[slug]') ?? '').toLowerCase();
+      const names = [...new Set([...state.alerts.flatMap((a) => a.teams ?? []), ...Object.values(state.rootlyPolicies).flat()])];
+      return send(200, {
+        data: names
+          .filter((n) => !want || n.toLowerCase() === want || teamId(n).slice(5) === want)
+          .map((n) => ({ id: teamId(n), type: 'groups', attributes: { name: n, slug: teamId(n).slice(5) } })),
+        meta: {},
+      });
+    }
+    if (parts[1] === 'escalation_policies' && parts[2]) {
+      const teams = state.rootlyPolicies[decodeURIComponent(parts[2])];
+      return teams
+        ? send(200, { data: { id: parts[2], type: 'escalation_policies', attributes: { name: parts[2], group_ids: teams.map(teamId) } } })
+        : send(404, { errors: [{ title: 'Not found' }] });
+    }
+    if (parts[1] !== 'alerts') return send(404, { errors: [{ title: 'Not found' }] });
+    if (req.method === 'GET' && parts.length === 2) {
+      const size = Math.min(state.rootlyMaxPage, Number(url.searchParams.get('page[size]') ?? 25));
+      const page = Number(url.searchParams.get('page[number]') ?? 1);
+      let list = [...state.alerts].sort((x, y) => y.createdAt - x.createdAt);
+      if (url.searchParams.get('filter[status][not_eq]') === 'resolved') list = list.filter((a) => a.status !== 'closed');
+      const total = Math.max(1, Math.ceil(list.length / size));
+      return send(200, {
+        data: list.slice((page - 1) * size, page * size).map((a) => alertJson(a, false)),
+        meta: { current_page: page, next_page: page < total ? page + 1 : null, total_pages: total, total_count: list.length },
+      });
+    }
+    const a = api.get(decodeURIComponent(parts[2] ?? ''));
+    if (!a) return send(404, { errors: [{ title: 'Not found', detail: 'Alert not found' }] });
+    if (req.method === 'GET' && parts.length === 3) return send(200, { data: alertJson(a, true) });
+    if (parts[3] === 'events') {
+      if (req.method === 'POST') {
+        const b = body ? JSON.parse(body) : {};
+        const at = b.data?.attributes ?? {};
+        if (at.kind !== 'note' || !at.details) return send(422, { errors: [{ title: 'kind must be note and details is required' }] });
+        a.notes.push({ note: at.details, owner: me, createdAt: Date.now() });
+        api.touch(a.id);
+        return send(201, {
+          data: {
+            id: `n${a.notes.length}`,
+            type: 'alert_events',
+            attributes: { kind: 'note', details: at.details, user_id: Number(meUser.id), created_at: iso(Date.now()) },
+          },
+        });
+      }
+      const events = [
+        ...a.notes.map((n, i) => ({
+          id: `n${i + 1}`,
+          type: 'alert_events',
+          attributes: { kind: 'note', details: n.note, user: { email: n.owner }, created_at: iso(n.createdAt) },
+        })),
+        ...a.logs.map((l, i) => ({
+          id: `l${i + 1}`,
+          type: 'alert_events',
+          attributes: {
+            kind: 'action',
+            action: l.type === 'system' ? 'notified' : 'opened',
+            details: l.log,
+            user: l.owner === 'System' ? null : { email: l.owner },
+            created_at: iso(l.createdAt),
+          },
+        })),
+      ];
+      return send(200, { data: events, meta: { total_count: events.length } });
+    }
+    if (req.method === 'POST' && parts[3] === 'acknowledge') {
+      api.ack(a.id, me);
+      return send(200, { data: alertJson(a, true) });
+    }
+    if (req.method === 'POST' && parts[3] === 'resolve') {
+      const msg = (body ? JSON.parse(body) : {}).data?.attributes?.resolution_message;
+      api.closeAlert(a.id, me);
+      if (msg) a.logs.push({ log: `Resolved: ${msg}`, type: 'user', owner: me, createdAt: Date.now() });
+      return send(200, { data: alertJson(a, true) });
+    }
+    return send(404, { errors: [{ title: 'Not found' }] });
+  }
 
   await new Promise((r) => server.listen(port, '127.0.0.1', r));
   return { base: `http://127.0.0.1:${server.address().port}`, state, ...api, close: () => server.close() };

@@ -77,6 +77,22 @@ export function TextField({ value, placeholder, onSave, mono }: { value: string;
   );
 }
 
+/** The Atlassian (Jira Service Management) connection's site and email fields. */
+export function AtlassianFields({ s, save }: { s: OnCallSettings; save(p: OnCallPatch): Promise<void> }) {
+  return (
+    <>
+      <label className="stack">
+        <span>Atlassian site</span>
+        <TextField value={s.atlassianSite} placeholder="your-company.atlassian.net" onSave={(atlassianSite) => void save({ atlassianSite })} />
+      </label>
+      <label className="stack">
+        <span>Your Atlassian email</span>
+        <TextField value={s.username} placeholder="you@example.com" onSave={(username) => void save({ username })} />
+      </label>
+    </>
+  );
+}
+
 /** New Relic account ids as one comma-separated text field. */
 export function NewRelicAccountIdsField({ s, save }: { s: OnCallSettings; save(p: OnCallPatch): Promise<void> }) {
   return (
