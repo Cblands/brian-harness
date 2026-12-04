@@ -20,6 +20,13 @@ export function processesHandlers(d: HandlerDeps) {
       const p = repos.processes.get(r.id);
       if (!p) throw new Error('Process not found');
       if (p.status === 'pending' || p.status === 'running') throw new Error('Still running');
+      if (p.kind === 'agent_run') {
+        const agentId = (p.args as { agentId?: unknown } | null)?.agentId;
+        if (typeof agentId !== 'string') throw new Error('This agent run cannot be retried from here');
+        const started = d.agentRunner.run(agentId, { kind: 'manual' });
+        if (!started) throw new Error('Not started');
+        return started.run.id;
+      }
       const a = retryArgs.safeParse(p.args);
       if (!a.success) throw new Error('This process cannot be retried from here; open it and try again');
       const { prId, accountId = null, providerId = null, modelId = null } = a.data;

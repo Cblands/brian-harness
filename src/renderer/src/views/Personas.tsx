@@ -41,7 +41,7 @@ export function PersonasView() {
   return (
     <div className="page">
       <h1>Personas</h1>
-      <p className="muted small">A persona is the system prompt for a conversation. It is sent on every turn to every backend.</p>
+      <p className="muted small">A persona is the system prompt for a conversation. It is sent on every turn to every backend, and agents use personas too.</p>
       <div className="row" style={{ alignItems: 'flex-start', gap: 16 }}>
         <div className="stack" style={{ width: 220 }}>
           {personas.map((p) => (

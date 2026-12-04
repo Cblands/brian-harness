@@ -1,3 +1,4 @@
+import { busEventFromPr, type EventBus } from '../agents/events';
 import type { Proposals } from '../autonomy/proposals';
 import type { ClaudeCliBackend } from '../backends/claude-cli';
 import type { Orchestrator } from '../chat/orchestrator';
@@ -15,9 +16,9 @@ import { resolveShellPath } from '../platform/shellEnv';
 import type { Core } from './context';
 
 /** The PR monitor behind the PRs tab. */
-function wirePrMonitor(d: { core: Core; gh: GhClient; notifier: NotificationCenter }) {
+function wirePrMonitor(d: { core: Core; gh: GhClient; bus: EventBus; notifier: NotificationCenter }) {
   const { repos, tracker, changed } = d.core;
-  const { gh, notifier } = d;
+  const { gh, bus, notifier } = d;
 
   const github = new GitHubPrMonitor({
     repos,
@@ -33,6 +34,10 @@ function wirePrMonitor(d: { core: Core; gh: GhClient; notifier: NotificationCent
     onChanged: () => changed('prs'),
     notifier,
     tracker,
+    onEvent: (e) => {
+      const be = busEventFromPr(e, repos);
+      if (be) bus.emit(be);
+    },
   });
 
   return { github };
@@ -120,7 +125,7 @@ function wirePrActions(d: { core: Core; gh: GhClient; github: GitHubPrMonitor })
 }
 
 /** GitHub: the PR monitor, reviews, conflict resolution and PR actions, in that order. */
-export function wireGitHub(d: { core: Core; gh: GhClient; notifier: NotificationCenter; orchestrator: Orchestrator; jobs: Jobs }) {
+export function wireGitHub(d: { core: Core; gh: GhClient; bus: EventBus; notifier: NotificationCenter; orchestrator: Orchestrator; jobs: Jobs }) {
   const { github } = wirePrMonitor(d);
   const { reviewer, commentReviewer } = wireReviews({ ...d, github });
   const conflictResolver = wireConflictResolver({ ...d, github });

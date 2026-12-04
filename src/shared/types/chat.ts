@@ -58,8 +58,8 @@ export interface Message {
   createdAt: number;
 }
 
-/** Who initiated a turn. */
-export type TurnOrigin = { kind: 'user' } | { kind: 'pr_review'; prId: string; reviewId: string };
+/** Who initiated a turn. Agents reuse the orchestrator with their own origin. */
+export type TurnOrigin = { kind: 'user' } | { kind: 'agent'; agentId: string; runId: string } | { kind: 'pr_review'; prId: string; reviewId: string };
 
 export type ErrorKind = 'rate_limit' | 'auth' | 'unavailable' | 'overloaded' | 'aborted' | 'other';
 

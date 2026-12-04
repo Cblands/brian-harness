@@ -15,6 +15,7 @@ const PUSH_CHANNEL_SET: Record<PushChannel, true> = {
   'app:navigate': true,
   'theme:changed': true,
   'autonomy:changed': true,
+  'agents:changed': true,
 };
 const PUSH_CHANNELS = Object.keys(PUSH_CHANNEL_SET) as PushChannel[];
 

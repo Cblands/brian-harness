@@ -1,10 +1,12 @@
 import { join } from 'node:path';
 import { app } from 'electron';
+import { EventBus } from './agents/events';
 import type { Proposals } from './autonomy/proposals';
 import { GhClient } from './github/client';
 import { MonitorScheduler } from './platform/monitors';
 import { ProcessRegistry } from './platform/procs';
 import { resolveShellPath } from './platform/shellEnv';
+import { seedBuiltinAgents, wireAgents } from './app/agents';
 import { scheduleProposalExpiry, wireProposals } from './app/autonomy';
 import { wireAccounts, wireOrchestrator } from './app/chat';
 import type { Ref } from './app/context';
@@ -49,10 +51,16 @@ app.whenReady().then(() => {
 
   // ---- GitHub, proposals ----
   const gh = new GhClient(resolveShellPath);
-  const prs = wireGitHub({ core, gh, notifier, orchestrator, jobs });
+  // Monitors publish what they see here; agents subscribe.
+  const bus = new EventBus();
+  const prs = wireGitHub({ core, gh, bus, notifier, orchestrator, jobs });
   const proposals = wireProposals({ core, jobs, notifier, inbox, proposalsRef });
   const githubWrites = wireGitHubWrites({ core, prs, proposals });
   const expiryTimer = scheduleProposalExpiry({ proposals });
+
+  // ---- Agents ----
+  seedBuiltinAgents({ core });
+  const agents = wireAgents({ core, bus, orchestrator, jobs, inbox, reviewer: prs.reviewer });
   const monitors = new MonitorScheduler();
   const { rescheduleGitHub } = wireGitHubPolling({ core, monitors, github: prs.github });
 
@@ -77,6 +85,7 @@ app.whenReady().then(() => {
     proposals,
     githubWrites,
     rescheduleGitHub,
+    agents,
   });
 
   windows.create();
@@ -84,7 +93,7 @@ app.whenReady().then(() => {
   usageSync.schedule();
   rescheduleGitHub();
 
-  installTestHooks({ core, tray, paths });
+  installTestHooks({ core, tray, bus, paths });
 
   // ---- Lifecycle ----
   app.on('activate', () => windows.openMain());
@@ -94,6 +103,7 @@ app.whenReady().then(() => {
     setQuitting: () => (quitting = true),
     usageSync,
     expiryTimer,
+    agentScheduler: agents.agentScheduler,
     monitors,
     jobs,
     orchestrator,

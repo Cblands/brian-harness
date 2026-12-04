@@ -12,6 +12,7 @@ const KIND_LABEL: Record<JobKind, string> = {
   comment_actions: 'Posting to GitHub',
   conflict_resolution: 'Conflict resolution',
   proposal: 'Approved action',
+  agent_run: 'Agent run',
 };
 
 const FINISHED_SHOWN = 50;

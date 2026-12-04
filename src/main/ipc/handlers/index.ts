@@ -1,4 +1,5 @@
 import { accountsHandlers } from './accounts';
+import { agentsHandlers } from './agents';
 import { appHandlers } from './app';
 import { autonomyHandlers } from './autonomy';
 import { chatHandlers } from './chat';
@@ -27,6 +28,7 @@ export function createHandlers(d: HandlerDeps): Handlers {
   const h = createHelpers(d);
   return {
     ...accountsHandlers(d, h),
+    ...agentsHandlers(d),
     ...appHandlers(d),
     ...autonomyHandlers(d),
     ...chatHandlers(d),

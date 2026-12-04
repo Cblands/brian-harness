@@ -12,6 +12,7 @@ export const SEARCH_QUERY = `query($q: String!, $after: String, $first: Int!) {
       additions deletions changedFiles headRefName baseRefName headRefOid
       repository { nameWithOwner viewerDefaultMergeMethod }
       author { __typename login }
+      labels(first: 20) { nodes { name } }
       commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     } }
   }
@@ -32,6 +33,7 @@ export const PR_DETAILS_QUERY = `query($ids: [ID!]!) {
     additions deletions changedFiles headRefName baseRefName headRefOid
     repository { nameWithOwner viewerDefaultMergeMethod }
     author { __typename login }
+    labels(first: 20) { nodes { name } }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   } }
 }`;

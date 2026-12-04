@@ -93,7 +93,7 @@ export class Orchestrator {
 
   /**
    * Persists the user message and an assistant placeholder, then runs the turn in the
-   * background. `done` resolves with the final assistant message.
+   * background. `done` resolves with the final assistant message (agents await it).
    */
   send(input: SendInput): { turnId: string; userMessage: Message; assistantMessage: Message; done: Promise<Message> } {
     const { repos } = this.deps;

@@ -1,7 +1,7 @@
 import { app } from 'electron';
 import type { NavTarget } from '@shared/types';
 import type { Proposals } from '../autonomy/proposals';
-import { Inbox, NotificationsSource, ProposalsSource } from '../inbox/inbox';
+import { AgentRunsSource, Inbox, NotificationsSource, ProposalsSource } from '../inbox/inbox';
 import { NotificationCenter } from '../inbox/notifications';
 import type { Core, Ref } from './context';
 
@@ -20,6 +20,7 @@ export function wireInbox(d: {
     [
       new NotificationsSource(repos),
       new ProposalsSource(repos, { targetOf: (p) => proposalsRef.current!.targetOf(p), reject: (id) => proposalsRef.current!.reject(id) }),
+      new AgentRunsSource(repos),
     ],
     (count) => {
       d.setTrayCount(count);

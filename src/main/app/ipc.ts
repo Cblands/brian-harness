@@ -9,6 +9,7 @@ import { registerIpc } from '../ipc/register';
 import type { Jobs } from '../jobs/jobs';
 import type { AccountsService } from '../providers/accounts';
 import type { UsageSync } from '../usage/usageSync';
+import type { AgentsWiring } from './agents';
 import type { Core } from './context';
 import type { GitHubWiring } from './github';
 import type { MainWindowController } from './window';
@@ -29,6 +30,7 @@ export interface IpcDeps {
   proposals: Proposals;
   githubWrites: GitHubWrites;
   rescheduleGitHub(): void;
+  agents: AgentsWiring;
 }
 
 /** Assembles the handler deps (adding the dialogs, the theme switch and a few adapters) and registers every channel. */
@@ -37,6 +39,7 @@ export function wireIpc(d: IpcDeps): void {
   const { openMain } = d.windows;
   const { inbox, accounts, usageSync, orchestrator, jobs, gh, proposals, githubWrites, rescheduleGitHub } = d;
   const { github, reviewer, commentReviewer, conflictResolver } = d.prs;
+  const { agentRunner, agentScheduler, agentsChanged } = d.agents;
 
   registerIpc(
     createHandlers({
@@ -61,6 +64,9 @@ export function wireIpc(d: IpcDeps): void {
       jobs,
       proposals,
       githubWrites,
+      agentRunner,
+      agentScheduler,
+      agentsChanged,
       inboxChanged: () => inbox.changed(),
       autonomyChanged: () => {
         push.send('autonomy:changed', undefined);

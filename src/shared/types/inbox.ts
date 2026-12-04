@@ -4,7 +4,7 @@ import type { NavTarget } from './nav';
 
 export type InboxAction = 'open' | 'review_comments' | 'approve';
 
-/** One row in the attention inbox, from one of its sources: notifications, proposals. */
+/** One row in the attention inbox, from one of its sources: notifications, proposals, agent runs. */
 export interface InboxItem {
   id: string;
   sourceKind: string;

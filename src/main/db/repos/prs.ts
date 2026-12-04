@@ -73,6 +73,17 @@ export function createPrsRepo(db: DB) {
       db.prepare('UPDATE prs SET closed_at = ? WHERE closed_at IS NULL AND last_seen_at < ?').run(seenAt, seenAt);
       return gone;
     },
+    setLabels(id: string, labels: string[]): void {
+      db.prepare('UPDATE prs SET labels_json = ? WHERE id = ?').run(JSON.stringify(labels), id);
+    },
+    labels(id: string): string[] {
+      const r = db.prepare('SELECT labels_json FROM prs WHERE id = ?').get(id) as { labels_json: string | null } | undefined;
+      try {
+        return r?.labels_json ? (JSON.parse(r.labels_json) as string[]) : [];
+      } catch {
+        return [];
+      }
+    },
     setNodeAndMergeable(id: string, nodeId: string | null, mergeable: string | null): void {
       db.prepare('UPDATE prs SET node_id = COALESCE(?, node_id), mergeable = ? WHERE id = ?').run(nodeId, mergeable, id);
     },

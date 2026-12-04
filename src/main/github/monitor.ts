@@ -93,7 +93,7 @@ const MANUAL_ACTIVE_MS = 7 * 86_400_000;
 export const STALE_PER_POLL = 60;
 
 /** A search hit rebuilt from its stored row (nothing changed on GitHub but what the stub carries). */
-export function fromStored(prev: PrRow, stub: GhPrStub): GhSearchPr {
+export function fromStored(prev: PrRow, stub: GhPrStub, labels: string[]): GhSearchPr {
   return {
     nodeId: stub.nodeId,
     isBot: stub.isBot,
@@ -116,6 +116,7 @@ export function fromStored(prev: PrRow, stub: GhPrStub): GhSearchPr {
     headRef: prev.headRef ?? '',
     baseRef: prev.baseRef ?? '',
     headSha: stub.headSha,
+    labels,
   };
 }
 
@@ -165,7 +166,7 @@ export type PrEventKind =
   | 'pr_ready_to_merge';
 
 /**
- * One change on a PR. Every event goes to `onEvent`; the
+ * One change on a PR. Every event goes to `onEvent` (agents subscribe there); the
  * inbox row it becomes depends on its tier, and bot events are routed to coalesced rows.
  */
 export interface PrEvent {
@@ -351,7 +352,7 @@ export class GitHubPrMonitor implements Monitor {
       onChanged(): void;
       notifier?: Notifier;
       tracker?: Pick<Tracker, 'track'>;
-      /** Every PR event, before tiering (bot comments included). */
+      /** Every PR event, before tiering (bot comments included): what agent triggers listen to. */
       onEvent?(e: PrEvent): void;
     },
   ) {}
@@ -470,7 +471,7 @@ export class GitHubPrMonitor implements Monitor {
       for (const nodeId of details.keys()) this.detailsAt.set(nodeId, fetchedAt);
       for (const [id, { stub, keys }] of stubs) {
         const prev = repos.prs.get(id);
-        const pr = details.get(stub.nodeId) ?? (prev ? fromStored(prev, stub) : null);
+        const pr = details.get(stub.nodeId) ?? (prev ? fromStored(prev, stub, repos.prs.labels(id)) : null);
         if (pr) seen.set(id, { pr, keys });
       }
     } catch (e) {
@@ -576,6 +577,7 @@ export class GitHubPrMonitor implements Monitor {
         now,
       );
       repos.prs.setNodeAndMergeable(r.id, pr.nodeId, pr.mergeable);
+      repos.prs.setLabels(r.id, pr.labels ?? []);
       if (act) repos.prs.setActivity(r.id, activityBaseline(act), now);
     }
 
@@ -647,7 +649,7 @@ export class GitHubPrMonitor implements Monitor {
   }
 
   /**
-   * Every event goes to onEvent; the inbox gets it at its tier. Bot
+   * Every event goes to onEvent (agent triggers); the inbox gets it at its tier. Bot
    * comments on my PRs coalesce into one open row per PR; bot reviews keep one row per
    * (PR, reviewer) updated in place and never re-raised.
    */

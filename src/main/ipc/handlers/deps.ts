@@ -1,6 +1,8 @@
 import type { z } from 'zod';
 import type { InvokeChannel, InvokeResponse, requestSchemas } from '@shared/ipc';
 import type { NavTarget, ThemePref } from '@shared/types';
+import type { AgentRunner } from '../../agents/runner';
+import type { AgentScheduler } from '../../agents/scheduler';
 import type { Proposals } from '../../autonomy/proposals';
 import type { BackendRegistry } from '../../backends/registry';
 import type { BackendContext } from '../../backends/types';
@@ -43,6 +45,9 @@ export interface HandlerDeps {
   jobs: Jobs;
   proposals: Proposals;
   githubWrites: GitHubWrites;
+  agentRunner: AgentRunner;
+  agentScheduler: AgentScheduler;
+  agentsChanged(): void;
   inboxChanged(): void;
   autonomyChanged(): void;
   rescheduleGitHub(): void;

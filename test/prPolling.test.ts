@@ -60,6 +60,7 @@ function pr(n: number, over: Partial<GhSearchPr> = {}): GhSearchPr {
     headRef: `b${n}`,
     baseRef: 'main',
     headSha: `sha${n}`,
+    labels: [],
     ...over,
   };
 }
@@ -213,6 +214,7 @@ describe('GitHub client: light search and batched details', () => {
                     headRefOid: 's',
                     repository: { nameWithOwner: 'a/b', viewerDefaultMergeMethod: 'SQUASH' },
                     author: { login: 'x' },
+                    labels: { nodes: [] },
                     commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] },
                   },
             ),

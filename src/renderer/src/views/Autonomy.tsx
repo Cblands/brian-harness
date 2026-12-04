@@ -40,8 +40,9 @@ export function AutonomyPanel() {
           <li>Act with approval: your confirm on Merge, or Approve on its Inbox row, merges it.</li>
           <li>Act and report: Merge merges at once, and an Inbox item says it happened.</li>
         </ul>
-        <h4>Audit</h4>
+        <h4>How this fits with agents</h4>
         <ul>
+          <li>Agents can never go past a kind&apos;s level.</li>
           <li>Every write is recorded in the audit log.</li>
         </ul>
       </HowTo>

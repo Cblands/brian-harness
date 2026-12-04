@@ -8,6 +8,7 @@ import { initChatSync } from './stores/chat';
 import { initDataSync, useData } from './stores/data';
 import { ChatView } from './views/Chat';
 import { PersonasView } from './views/Personas';
+import { AgentsView } from './views/Agents';
 import { SearchView } from './views/Search';
 import { SettingsView } from './views/Settings';
 import { MetricsView } from './views/Metrics';
@@ -22,6 +23,7 @@ import { UsageView } from './views/Usage';
 const NAV: { view: NavTarget['view']; label: string }[] = [
   { view: 'inbox', label: 'Inbox' },
   { view: 'chat', label: 'Chat' },
+  { view: 'agents', label: 'Agents' },
   { view: 'prs', label: 'PRs' },
   { view: 'processes', label: 'Processes' },
   { view: 'search', label: 'Search' },
@@ -131,6 +133,7 @@ function Shell() {
         {view.view === 'processes' && <ProcessesView focusId={view.focusId} />}
         {view.view === 'settings' && <SettingsView tab={view.tab} accountId={view.accountId} />}
         {view.view === 'personas' && <PersonasView />}
+        {view.view === 'agents' && <AgentsView focusId={view.agentId} />}
       </main>
       {statusbar}
       {toastEl}

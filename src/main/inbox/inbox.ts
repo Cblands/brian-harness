@@ -1,9 +1,10 @@
-import type { InboxItem } from '@shared/types';
+import type { InboxItem, NavTarget } from '@shared/types';
 import type { NotificationRow, Repos } from '../db/repos/index';
 import type { Proposals } from '../autonomy/proposals';
 
 /**
- * A producer of attention items: stored notifications and proposals awaiting a decision.
+ * A producer of attention items: stored notifications, proposals awaiting a decision, and the
+ * agent runs that need the user.
  */
 export interface InboxSource {
   readonly kind: string;
@@ -103,6 +104,49 @@ export class ProposalsSource implements InboxSource {
   }
   nextChangeAt(now: number) {
     return this.repos.proposals.nextChangeAt(now);
+  }
+}
+
+/**
+ * Agent runs that need the user: the model flagged needs_attention,
+ * or the run failed. Open goes to the run's message in the agent's conversation.
+ */
+export class AgentRunsSource implements InboxSource {
+  readonly kind = 'agent_run';
+  constructor(private readonly repos: Repos) {}
+
+  list(): InboxItem[] {
+    return this.repos.agentRuns.listAttention().map((r) => {
+      const agent = this.repos.agents.get(r.agentId);
+      const name = agent?.name ?? 'Deleted agent';
+      const failed = r.status === 'error';
+      const target: NavTarget | null = r.conversationId
+        ? { view: 'chat', conversationId: r.conversationId, ...(r.messageId ? { messageId: r.messageId } : {}) }
+        : null;
+      return {
+        id: `${this.kind}:${r.id}`,
+        sourceKind: failed ? 'agent_run_failed' : 'agent_run',
+        title: failed ? `${name} failed` : `${name}: ${r.summary ?? 'needs you'}`,
+        body: failed ? (r.errorText ?? '') : r.trigger.kind === 'event' ? r.trigger.event.title : r.trigger.kind === 'cron' ? 'Scheduled run' : 'Run by hand',
+        createdAt: r.finishedAt ?? r.startedAt,
+        updatedAt: null,
+        actions: target ? ['open'] : [],
+        target,
+        priority: 'normal',
+        tier: 'attention',
+        openResolves: true,
+        resolveLabel: 'Ack',
+      };
+    });
+  }
+  count() {
+    return this.repos.agentRuns.listAttention().length;
+  }
+  resolve(localId: string) {
+    this.repos.agentRuns.update(localId, { seenAt: Date.now() });
+  }
+  nextChangeAt() {
+    return null;
   }
 }
 

@@ -30,6 +30,8 @@ export interface GhSearchPr {
   headRef: string;
   baseRef: string;
   headSha: string;
+  /** Label names (agent event filters). */
+  labels?: string[];
 }
 
 export interface GhPrDetails {

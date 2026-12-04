@@ -20,6 +20,7 @@ export interface RawPr {
   headRefOid: string;
   repository: { nameWithOwner: string; viewerDefaultMergeMethod?: string | null };
   author: { __typename?: string; login: string } | null;
+  labels?: { nodes: { name: string }[] } | null;
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
 }
 
@@ -76,6 +77,7 @@ export function toSearchPr(n: RawPr): GhSearchPr {
     headRef: n.headRefName,
     baseRef: n.baseRefName,
     headSha: n.headRefOid,
+    labels: (n.labels?.nodes ?? []).map((l) => l.name),
   };
 }
 

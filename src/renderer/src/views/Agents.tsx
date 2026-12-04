@@ -1,0 +1,341 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AGENT_EVENTS, triggerSummary, type Agent, type AgentEventName, type AgentInput, type AgentRun, type AgentTrigger } from '@shared/agents';
+import { api, formatRelative, formatTime } from '../api';
+import { useIpcQuery } from '../hooks/useIpcQuery';
+import { modelKey, parseModelKey, selectableModels, useData } from '../stores/data';
+import { AccountPicker, ModelPicker } from './Chat';
+import { HowTo } from '../components/HowTo';
+
+const BLANK: AgentInput = {
+  name: '',
+  enabled: false,
+  trigger: { kind: 'manual' },
+  prompt: '',
+  personaId: null,
+  providerId: null,
+  accountId: null,
+  modelId: null,
+  action: 'turn',
+};
+
+const list = (s: string) =>
+  s
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+
+/** Agents: generalised cron + event runs of a prompt with a persona and account/model. */
+export function AgentsView({ focusId }: { focusId?: string }) {
+  const { showError, notify, navigate } = useData();
+  const { data: agents, reload: load } = useIpcQuery('agents:list', { on: 'agents:changed', onError: showError });
+  const [selected, setSelected] = useState<string | null>(focusId ?? null);
+
+  useEffect(() => {
+    if (focusId) setSelected(focusId);
+  }, [focusId]);
+
+  const current = agents?.find((a) => a.id === selected) ?? null;
+  const toggle = (a: Agent) =>
+    api
+      .invoke('agents:update', { id: a.id, patch: { enabled: !a.enabled } })
+      .then(load)
+      .catch(showError);
+  const runNow = (a: Agent) =>
+    api
+      .invoke('agents:runNow', { id: a.id })
+      .then(() => notify(`${a.name} started; see Processes`))
+      .catch(showError);
+
+  return (
+    <div className="page">
+      <div className="row">
+        <h1 style={{ margin: 0 }}>Agents</h1>
+        <span className="spacer" />
+        <button onClick={() => setSelected('new')}>+ New agent</button>
+      </div>
+      <HowTo id="agents" title="How agents work">
+        <p>
+          An agent is a prompt Brian runs for you: on a schedule, when something happens on a PR, or when you click <b>Run now</b>. Each run is one model turn
+          with the agent&apos;s persona, account and model, under the same account rules, budgets and failover as chat.
+        </p>
+        <h4>Triggers</h4>
+        <ul>
+          <li>
+            <b>Schedule</b>: a cron expression (minute hour day month weekday). <code>30 8 * * 1-5</code> = 08:30 on weekdays; <code>0 * * * *</code> = every
+            hour. Leave the time zone empty for your Mac&apos;s.
+          </li>
+          <li>
+            <b>Event</b>: a PR event from the PRs tab (review requested, CI failed, new comments…), optionally only for certain repos (<code>acme/*</code>),
+            authors or labels. Each event runs an agent at most once.
+          </li>
+          <li>
+            <b>Manual only</b>: runs when you click <b>Run now</b>.
+          </li>
+        </ul>
+      </HowTo>
+      <table data-testid="agents">
+        <thead>
+          <tr>
+            <th style={{ width: 70 }}>On</th>
+            <th>Agent</th>
+            <th>Trigger</th>
+            <th>Last run</th>
+            <th>Next run</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {(agents ?? []).map((a) => (
+            <tr key={a.id} data-agent={a.name} className={a.id === selected ? 'highlight' : ''}>
+              <td>
+                <input type="checkbox" aria-label={`Enable ${a.name}`} checked={a.enabled} onChange={() => void toggle(a)} />
+              </td>
+              <td>
+                <button className="link" onClick={() => setSelected(a.id)}>
+                  {a.name}
+                </button>
+                {a.action === 'pr_review' && (
+                  <span className="chip" style={{ marginLeft: 6 }}>
+                    runs PR review
+                  </span>
+                )}
+              </td>
+              <td className="small">{triggerSummary(a.trigger)}</td>
+              <td className="small">{a.lastRunAt ? formatRelative(a.lastRunAt) : '—'}</td>
+              <td className="small">{a.enabled && a.nextRunAt ? formatTime(a.nextRunAt) : '—'}</td>
+              <td>
+                <button onClick={() => void runNow(a)}>Run now</button>
+              </td>
+            </tr>
+          ))}
+          {agents?.length === 0 && (
+            <tr>
+              <td colSpan={6} className="muted">
+                No agents yet.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      {(current || selected === 'new') && (
+        <AgentEditor
+          key={current?.id ?? 'new'}
+          agent={current}
+          onSaved={(a) => {
+            setSelected(a.id);
+            load();
+          }}
+          onDeleted={() => {
+            setSelected(null);
+            load();
+          }}
+          onOpen={navigate}
+        />
+      )}
+    </div>
+  );
+}
+
+function AgentEditor({
+  agent,
+  onSaved,
+  onDeleted,
+  onOpen,
+}: {
+  agent: Agent | null;
+  onSaved(a: Agent): void;
+  onDeleted(): void;
+  onOpen: ReturnType<typeof useData.getState>['navigate'];
+}) {
+  const { personas, accounts, models: allModels, providers, showError, notify } = useData();
+  const models = useMemo(() => selectableModels(allModels, providers), [allModels, providers]);
+  const [f, setF] = useState<AgentInput>(agent ? { ...BLANK, ...agent } : BLANK);
+  const [runs, setRuns] = useState<AgentRun[]>([]);
+  const set = (patch: Partial<AgentInput>) => setF((x) => ({ ...x, ...patch }));
+  const setTrigger = (t: AgentTrigger) => set({ trigger: t });
+  const account = accounts.find((a) => a.id === f.accountId) ?? null;
+
+  const loadRuns = useCallback(() => {
+    if (agent)
+      api
+        .invoke('agents:get', { id: agent.id })
+        .then((r) => setRuns(r.runs))
+        .catch(showError);
+  }, [agent, showError]);
+  useEffect(() => {
+    loadRuns();
+    return api.on('agents:changed', loadRuns);
+  }, [loadRuns]);
+
+  const save = () => {
+    const body = f;
+    (agent ? api.invoke('agents:update', { id: agent.id, patch: body }) : api.invoke('agents:create', body))
+      .then((a) => {
+        notify('Saved');
+        onSaved(a);
+      })
+      .catch(showError);
+  };
+  const remove = () => {
+    if (!agent || !confirm(`Delete agent "${agent.name}"? Its conversation is kept.`)) return;
+    api.invoke('agents:delete', { id: agent.id }).then(onDeleted).catch(showError);
+  };
+  const t = f.trigger;
+
+  return (
+    <div className="row" style={{ alignItems: 'flex-start', gap: 16, marginTop: 16 }}>
+      <div className="card stack" style={{ flex: 3, minWidth: 0 }} data-testid="agent-editor">
+        <strong>{agent ? `Edit ${agent.name}` : 'New agent'}</strong>
+        <label className="stack small">
+          Name
+          <input value={f.name} onChange={(e) => set({ name: e.target.value })} />
+        </label>
+        <div className="row wrap small">
+          <label>
+            Trigger{' '}
+            <select
+              aria-label="Trigger"
+              value={t.kind}
+              onChange={(e) =>
+                setTrigger(
+                  e.target.value === 'cron'
+                    ? { kind: 'cron', expr: '0 9 * * 1-5', tz: null }
+                    : e.target.value === 'event'
+                      ? { kind: 'event', event: 'pr.review_requested', filter: {} }
+                      : { kind: 'manual' },
+                )
+              }
+            >
+              <option value="manual">Manual only</option>
+              <option value="cron">Schedule (cron)</option>
+              <option value="event">Event</option>
+            </select>
+          </label>
+          {t.kind === 'cron' && (
+            <>
+              <input aria-label="Cron expression" style={{ width: 150 }} value={t.expr} onChange={(e) => setTrigger({ ...t, expr: e.target.value })} />
+              <input
+                aria-label="Time zone"
+                placeholder="local time zone"
+                style={{ width: 160 }}
+                value={t.tz ?? ''}
+                onChange={(e) => setTrigger({ ...t, tz: e.target.value.trim() || null })}
+              />
+              <span className="muted">minute hour day month weekday (a 6th leading field is seconds)</span>
+            </>
+          )}
+          {t.kind === 'event' && (
+            <select aria-label="Event" value={t.event} onChange={(e) => setTrigger({ ...t, event: e.target.value as AgentEventName })}>
+              {AGENT_EVENTS.map((ev) => (
+                <option key={ev.event} value={ev.event}>
+                  {ev.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        {t.kind === 'event' && (
+          <div className="row wrap small">
+            <input
+              placeholder="repos, e.g. acme/* (any)"
+              value={(t.filter.repos ?? []).join(', ')}
+              onChange={(e) => setTrigger({ ...t, filter: { ...t.filter, repos: list(e.target.value) } })}
+            />
+            <input
+              placeholder="authors (any)"
+              value={(t.filter.authors ?? []).join(', ')}
+              onChange={(e) => setTrigger({ ...t, filter: { ...t.filter, authors: list(e.target.value) } })}
+            />
+            <input
+              placeholder="labels (any)"
+              value={(t.filter.labels ?? []).join(', ')}
+              onChange={(e) => setTrigger({ ...t, filter: { ...t.filter, labels: list(e.target.value) } })}
+            />
+          </div>
+        )}
+        <label className="row small">
+          What a run does{' '}
+          <select aria-label="Action" value={f.action} onChange={(e) => set({ action: e.target.value as AgentInput['action'] })}>
+            <option value="turn">Run the prompt (one model turn)</option>
+            <option value="pr_review">Start a PR review of the event&apos;s PR</option>
+          </select>
+        </label>
+        {f.action === 'turn' && (
+          <label className="stack small">
+            Prompt
+            <textarea
+              rows={8}
+              value={f.prompt}
+              onChange={(e) => set({ prompt: e.target.value })}
+              placeholder="What should this agent do? The trigger (event details or time) is added below your prompt."
+            />
+          </label>
+        )}
+        <div className="row wrap small">
+          <select aria-label="Persona" value={f.personaId ?? ''} onChange={(e) => set({ personaId: e.target.value || null })}>
+            <option value="">No persona</option>
+            {personas.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <AccountPicker accounts={accounts} providers={providers} modelId={f.modelId} value={f.accountId} onChange={(accountId) => set({ accountId })} />
+          <ModelPicker
+            models={models}
+            providers={providers}
+            account={account}
+            value={f.modelId && f.providerId ? modelKey(f.providerId, f.modelId) : ''}
+            onChange={(k) => {
+              const m = parseModelKey(k);
+              set({ providerId: m?.providerId ?? null, modelId: m?.modelId ?? null });
+            }}
+          />
+        </div>
+        <label className="row small">
+          <input type="checkbox" checked={f.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
+          Enabled
+        </label>
+        <div className="row">
+          <button className="primary" disabled={!f.name.trim()} onClick={save}>
+            {agent ? 'Save' : 'Create'}
+          </button>
+          {agent?.conversationId && <button onClick={() => onOpen({ view: 'chat', conversationId: agent.conversationId! })}>Open conversation</button>}
+          <span className="spacer" />
+          {agent && (
+            <button className="danger" onClick={remove}>
+              Delete
+            </button>
+          )}
+        </div>
+      </div>
+      {agent && (
+        <div className="card stack" style={{ flex: 2, minWidth: 0 }} data-testid="agent-runs">
+          <strong>Runs</strong>
+          {runs.length === 0 && <span className="muted small">No runs yet.</span>}
+          {runs.map((r) => (
+            <div key={r.id} className="small" data-run={r.status}>
+              <span className={`chip ${r.status === 'error' ? 'danger' : r.needsAttention ? 'warn' : ''}`}>{r.status}</span> {formatTime(r.startedAt)} ·{' '}
+              {r.trigger.kind === 'event' ? r.trigger.event.name : r.trigger.kind}
+              {r.needsAttention && ' · needs you'}
+              <div className="muted">{r.summary ?? r.errorText ?? ''}</div>
+              <span className="row">
+                {r.conversationId && (
+                  <button
+                    className="link"
+                    onClick={() => onOpen({ view: 'chat', conversationId: r.conversationId!, ...(r.messageId ? { messageId: r.messageId } : {}) })}
+                  >
+                    conversation
+                  </button>
+                )}
+                <button className="link" onClick={() => onOpen({ view: 'processes', focusId: r.id })}>
+                  process log
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

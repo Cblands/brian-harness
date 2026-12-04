@@ -11,6 +11,7 @@ export type NavTarget =
   /** A brain note. */
   | { view: 'note'; id: string }
   | { view: 'personas' }
+  | { view: 'agents'; agentId?: string }
   | { view: 'processes'; focusId?: string }
   | { view: 'search'; q?: string };
 
