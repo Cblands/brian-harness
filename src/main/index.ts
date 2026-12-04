@@ -13,7 +13,7 @@ import { ProcessRegistry } from './platform/procs';
 import { resolveShellPath } from './platform/shellEnv';
 import { seedBuiltinAgents, wireAgents } from './app/agents';
 import { scheduleProposalExpiry, wireProposals } from './app/autonomy';
-import { wireBrain } from './app/brain';
+import { wireBrain, wireBriefs, wireConsolidation, wireDigests } from './app/brain';
 import { wireAccounts, wireModelCatalog, wireOrchestrator } from './app/chat';
 import type { Ref } from './app/context';
 import { wireCore } from './app/core';
@@ -68,7 +68,7 @@ app.whenReady().then(() => {
   const brainRef: Ref<Brain> = { current: null };
   const orchestrator = wireOrchestrator({ core, brainRef, tools, mcpBridge, skills, notifier, usageSync });
   const jobs = wireJobs({ core });
-  const { brain, brainBackfillTimer } = wireBrain({ core, brainRef, jobs });
+  const { brain, brainBackground, cheap, episodes, exemplars, brainBackfillTimer } = wireBrain({ core, brainRef, jobs, orchestrator });
 
   // ---- GitHub, proposals, tools ----
   const gh = new GhClient(resolveShellPath);
@@ -76,11 +76,12 @@ app.whenReady().then(() => {
   const bus = new EventBus();
   // Review follow-up is created after the proposals it writes through; the reviewer reaches it by ref.
   const threadsRef: Ref<ReviewThreads> = { current: null };
-  const prs = wireGitHub({ core, gh, bus, notifier, orchestrator, jobs, pipelineRef, threadsRef });
+  const prs = wireGitHub({ core, gh, bus, notifier, exemplars, orchestrator, jobs, pipelineRef, threadsRef });
   const proposals = wireProposals({ core, jobs, notifier, inbox, proposalsRef, pipelineRef });
-  const { reviewThreads, threadCheckouts } = wireReviewThreads({ core, gh, proposals, jobs, orchestrator, inbox, threadsRef });
+  const { reviewThreads, threadCheckouts } = wireReviewThreads({ core, gh, proposals, jobs, orchestrator, exemplars, episodes, inbox, threadsRef });
   const githubWrites = wireGitHubWrites({ core, prs, proposals, reviewThreads, pipelineRef });
   wireBuiltinTools({ core, tools, proposals, gh, brain });
+  const { digests, digestTimer, digestFirst } = wireDigests({ core, cheap, jobs, brainBackground });
   const worktreeAgent = wireWorktreeAgent({ core, gh, orchestrator });
   // The repo tools are registered before discussions exist; they find a discussion's checkout by ref.
   const discussionsRef: Ref<Discussions> = { current: null };
@@ -89,10 +90,12 @@ app.whenReady().then(() => {
   const expiryTimer = scheduleProposalExpiry({ proposals });
 
   // ---- Agents, pipelines ----
-  seedBuiltinAgents({ core });
+  seedBuiltinAgents({ core, brainBackground });
+  const consolidator = wireConsolidation({ core, cheap });
   // On-call is wired after agents; the investigate-alerts agent reaches the investigator by ref.
   const investigatorRef: Ref<Investigator> = { current: null };
-  const agents = wireAgents({ core, bus, orchestrator, jobs, inbox, reviewer: prs.reviewer, investigatorRef });
+  const briefs = wireBriefs({ core, digests, inbox, notifier });
+  const agents = wireAgents({ core, bus, orchestrator, jobs, inbox, episodes, briefs, consolidator, reviewer: prs.reviewer, investigatorRef });
   const pipeline = wirePipelines({
     core,
     gh,
@@ -106,6 +109,7 @@ app.whenReady().then(() => {
     jobs,
     notifier,
     inbox,
+    episodes,
     pipelineRef,
   });
   const monitors = new MonitorScheduler();
@@ -123,6 +127,8 @@ app.whenReady().then(() => {
     inbox,
     orchestrator,
     jobs,
+    digests,
+    episodes,
     worktreeAgent,
     investigatorRef,
   });
@@ -163,6 +169,8 @@ app.whenReady().then(() => {
     skills,
     catalog,
     brain,
+    digests,
+    consolidator,
     gh,
     prs,
     proposals,
@@ -195,6 +203,8 @@ app.whenReady().then(() => {
     expiryTimer,
     discussionSweep,
     brainBackfillTimer,
+    digestTimer,
+    digestFirst,
     clearThreadsTimer,
     discussions,
     agentScheduler: agents.agentScheduler,

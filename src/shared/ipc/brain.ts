@@ -14,6 +14,12 @@ export const brainRequests = {
       contextK: z.number().int().min(1).max(8),
       contextMaxTokens: z.number().int().min(200).max(4000),
       contextMinSimilarity: z.number().min(0).max(1),
+      digests: z.object({ repo: z.boolean(), alert: z.boolean(), agent: z.boolean() }).partial(),
+      episodic: z.boolean(),
+      exemplars: z.boolean(),
+      consolidationCron: z.string().min(9).max(120),
+      consolidationEnabled: z.boolean(),
+      consolidationBudgetUsd: z.number().min(0.01).max(100),
     })
     .partial(),
   'brain:backfill': z.void(),

@@ -1,4 +1,6 @@
 import type { brainRequests } from '@shared/ipc/brain';
+import { validateTrigger } from '../../agents/scheduler';
+import { CONSOLIDATION_SEED } from '../../brain/agents';
 import { brainMetrics } from '../../brain/metrics';
 import type { AreaHandlers, HandlerDeps } from './deps';
 
@@ -24,6 +26,22 @@ export function brainHandlers(d: HandlerDeps) {
       if (r.contextK !== undefined) set('brain_context_k', String(r.contextK));
       if (r.contextMaxTokens !== undefined) set('brain_context_max_tokens', String(r.contextMaxTokens));
       if (r.contextMinSimilarity !== undefined) set('brain_context_min_similarity', String(r.contextMinSimilarity));
+      for (const [k, v] of Object.entries(r.digests ?? {})) if (v !== undefined) set(`brain_digest_${k}`, v ? '1' : '0');
+      if (r.episodic !== undefined) set('brain_episodic', r.episodic ? '1' : '0');
+      if (r.exemplars !== undefined) set('brain_exemplars', r.exemplars ? '1' : '0');
+      if (r.consolidationBudgetUsd !== undefined) set('brain_consolidation_budget_usd', String(r.consolidationBudgetUsd));
+      if (r.consolidationCron !== undefined || r.consolidationEnabled !== undefined) {
+        const agent = repos.agents.bySeedKey(CONSOLIDATION_SEED);
+        if (!agent) throw new Error('The Nightly consolidation agent was deleted');
+        const trigger =
+          r.consolidationCron !== undefined
+            ? { kind: 'cron' as const, expr: r.consolidationCron.trim(), tz: agent.trigger.kind === 'cron' ? agent.trigger.tz : null }
+            : agent.trigger;
+        validateTrigger(trigger);
+        repos.agents.update(agent.id, { trigger, ...(r.consolidationEnabled !== undefined ? { enabled: r.consolidationEnabled } : {}) });
+        d.agentScheduler.reschedule(agent.id);
+        d.agentsChanged();
+      }
       // Turning embeddings on (or picking an account) embeds what is already there.
       d.brain.indexer.backfill();
       return d.brain.indexer.settings();

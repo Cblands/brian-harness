@@ -7,6 +7,7 @@ import { JobCancelled, type Jobs } from '../jobs/jobs';
 import type { Tracker } from '../metrics/metrics';
 import { logTurnResult, logTurnStart } from '../github/jobLog';
 import { splitFencedJson } from '../lib/fencedJson';
+import type { Briefs } from '../brain/briefs';
 
 export interface AgentRunnerDeps {
   repos: Repos;
@@ -23,10 +24,16 @@ export interface AgentRunnerDeps {
     alertId: string,
     choice: { accountId: string | null; providerId: string | null; modelId: string | null; agent: { id: string; trusted: boolean } },
   ): { done: Promise<Investigation | null>; skipped?: string };
+  /** The nightly consolidation (agent action 'consolidate'). */
+  consolidate?(o: { runId: string; signal: AbortSignal; log(text: string): void }): Promise<{ summary: string; needsAttention: boolean }>;
+  /** Brief agents (actions 'brief' and 'eod'): the prompt with today's data, and delivery. */
+  briefs?: Pick<Briefs, 'prompt' | 'deliver' | 'title'>;
   /** Text for an "About the user" section of the agent prompt. The app leaves it unset: the core profile travels in the system prompt. */
   brainProfile?(): string | null;
   /** Agents, runs or the inbox changed. */
   onChanged(): void;
+  /** A run ended (the brain notes what was learned). */
+  onFinished?(run: AgentRun, agent: Agent, reply: string | null): void;
 }
 
 export interface AgentTail {
@@ -187,6 +194,7 @@ export class AgentRunner {
       // job waits for one could deadlock the queue.
       queued: agent.action !== 'pr_review' && agent.action !== 'investigate',
     });
+    let reply: string | null = null;
     const finish = (patch: Partial<AgentRun>, accountId: string | null, modelId: string | null, providerId: string | null) => {
       run = repos.agentRuns.update(runId, { ...patch, finishedAt: Date.now() });
       job.end({ error: run.status === 'error' ? run.errorText : null });
@@ -198,6 +206,7 @@ export class AgentRunner {
         meta: { runId, providerId, trigger: trigger.kind, status: run.status, needsAttention: run.needsAttention, action: agent.action },
       });
       this.deps.onChanged();
+      if (run.status === 'done' || run.status === 'error') this.deps.onFinished?.(run, agent, reply);
       return run;
     };
     try {
@@ -253,6 +262,68 @@ export class AgentRunner {
         );
       }
 
+      if (agent.action === 'consolidate') {
+        if (!this.deps.consolidate) throw new Error('Consolidation is not available');
+        job.progress('Consolidating episodic notes');
+        const r = await this.deps.consolidate({ runId, signal: job.signal, log: (t) => job.log(t) });
+        job.check();
+        return finish({ status: 'done', summary: r.summary, needsAttention: r.needsAttention }, null, null, agent.providerId);
+      }
+
+      if (agent.action === 'brief' || agent.action === 'eod') {
+        const briefs = this.deps.briefs;
+        if (!briefs) throw new Error('Briefs are not available');
+        // Each brief is its own (archived) conversation: yesterday's isn't replayed into today's.
+        const conv = repos.conversations.create({
+          title: briefs.title(agent.action),
+          personaId: agent.personaId,
+          accountId: agent.accountId,
+          providerId: agent.providerId,
+          modelId: agent.modelId,
+        });
+        repos.conversations.update(conv.id, { archived: true, autoContext: false });
+        repos.agentRuns.update(runId, { conversationId: conv.id });
+        const text = briefs.prompt(agent.action, agent);
+        logTurnStart(job, repos, agent.accountId, agent.modelId, text.length);
+        job.progress(agent.action === 'brief' ? 'Writing the morning brief' : 'Writing the end-of-day report');
+        const turn = this.deps.orchestrator.send({
+          conversationId: conv.id,
+          text,
+          accountId: agent.accountId,
+          providerId: agent.providerId,
+          modelId: agent.modelId,
+          origin: { kind: 'agent', agentId: agent.id, runId },
+          tools: agent.tools,
+          toolCtx: { source: 'agent', agentId: agent.id, runId, trusted: agent.trusted },
+        });
+        job.onCancel(() => this.deps.orchestrator.abort(turn.turnId));
+        repos.agentRuns.update(runId, { messageId: turn.assistantMessage.id });
+        const message = await turn.done;
+        reply = message.content.blocks
+          .filter((b) => b.type === 'text')
+          .map((b) => (b as { text: string }).text)
+          .join('');
+        logTurnResult(job, repos, message, reply.length);
+        const providerId = message.meta.providerId ?? agent.providerId;
+        if (message.status === 'aborted' || job.signal.aborted)
+          return finish({ status: 'stopped', errorText: 'Stopped by you', messageId: message.id }, message.accountId, message.modelId, providerId);
+        if (message.status !== 'complete' || !reply.trim())
+          return finish(
+            { status: 'error', errorText: message.errorText ?? 'The turn failed', messageId: message.id },
+            message.accountId,
+            message.modelId,
+            providerId,
+          );
+        const noteId = briefs.deliver(agent.action, agent.id, reply);
+        job.log(`Note ${noteId} written; one Inbox item raised`);
+        return finish(
+          { status: 'done', messageId: message.id, needsAttention: false, summary: `${briefs.title(agent.action)} written` },
+          message.accountId,
+          message.modelId,
+          providerId,
+        );
+      }
+
       const text = buildAgentPrompt(agent, trigger, this.deps.brainProfile?.() ?? null);
       logTurnStart(job, repos, agent.accountId, agent.modelId, text.length);
       job.progress('Running the agent turn');
@@ -273,7 +344,7 @@ export class AgentRunner {
       job.onCancel(() => this.deps.orchestrator.abort(turn.turnId));
       repos.agentRuns.update(runId, { messageId: turn.assistantMessage.id });
       const message = await turn.done;
-      const reply = message.content.blocks
+      reply = message.content.blocks
         .filter((b) => b.type === 'text')
         .map((b) => (b as { text: string }).text)
         .join('');

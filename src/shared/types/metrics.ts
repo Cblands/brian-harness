@@ -6,7 +6,17 @@ export const APP_EVENT_KINDS = {
   chat: ['chat_turn', 'account_failover', 'model_switch', 'conversation_created', 'persona_used', 'search_run', 'budget_alert'],
   agents: ['agent_run', 'proposal_created', 'proposal_approved', 'proposal_rejected', 'mcp_tool_call', 'skill_used', 'skill_created', 'models_refreshed'],
   pipelines: ['pipeline_run', 'pipeline_stage', 'finding_confirmed', 'finding_dismissed', 'fix_cycle', 'pipeline_converged', 'pipeline_gave_up'],
-  brain: ['brain_note_created', 'brain_retrieval', 'context_trimmed', 'brain_embedded'],
+  brain: [
+    'brain_note_created',
+    'brain_retrieval',
+    'context_trimmed',
+    'brain_embedded',
+    'digest_refreshed',
+    'episodic_written',
+    'exemplar_captured',
+    'consolidation_run',
+    'profile_suggestion_applied',
+  ],
   comms: [
     'slack_thread_flagged',
     'slack_draft_created',

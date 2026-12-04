@@ -44,8 +44,8 @@ export type AgentTrigger =
  * What a run does: one model turn (default), start the existing PR review job for the event's
  * PR, or investigate the event's alert.
  */
-export type AgentAction = 'turn' | 'pr_review' | 'investigate';
-export const AGENT_ACTIONS: readonly AgentAction[] = ['turn', 'pr_review', 'investigate'];
+export type AgentAction = 'turn' | 'pr_review' | 'investigate' | 'consolidate' | 'brief' | 'eod';
+export const AGENT_ACTIONS: readonly AgentAction[] = ['turn', 'pr_review', 'investigate', 'consolidate', 'brief', 'eod'];
 
 export interface Agent {
   id: string;

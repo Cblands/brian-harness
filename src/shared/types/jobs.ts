@@ -13,7 +13,8 @@ export type JobKind =
   | 'investigation'
   | 'alert_fix'
   | 'review_followup'
-  | 'brain_backfill';
+  | 'brain_backfill'
+  | 'brain_digest';
 export type ProcessStatus = 'pending' | 'running' | 'completed' | 'failed' | 'stopped';
 
 /** A background process as stored (Processes tab); active ones are also JobInfo. */

@@ -31,6 +31,8 @@ export interface PipelineEngineDeps {
   afterPush?(prId: string): Promise<void>;
   /** How often ci_watch asks GitHub about checks. */
   ciPollMs?: number;
+  /** A run ended (done, stopped or failed): the brain notes what was learned. */
+  onFinished?(run: PipelineRun): void;
 }
 
 /** What a stage hands back to the state machine (`settle` applies it). */

@@ -61,10 +61,14 @@ export function registerBuiltins(reg: ToolRegistry, d: BuiltinDeps): void {
     tool({
       name: 'brain_search',
       description:
-        "Search the user's brain: notes, people, services, decisions, PR reviews, investigations and other saved documents. Full text plus meaning (when embeddings are on). Returns id, kind, title, snippet, score and source; read one with brain_get.",
+        "Search the user's brain: notes, people, services, decisions, digests, PR reviews, investigations and other saved documents. Full text plus meaning (when embeddings are on). Returns id, kind, title, snippet, score and source; read one with brain_get.",
       inputSchema: z.object({
         query: z.string().min(1).max(500),
-        kinds: z.array(z.string().min(1).max(40)).max(12).optional().describe('Only these note kinds (e.g. investigation, review, service, person, decision)'),
+        kinds: z
+          .array(z.string().min(1).max(40))
+          .max(12)
+          .optional()
+          .describe('Only these note kinds (e.g. investigation, review, service, person, decision, digest)'),
         limit: z.number().int().min(1).max(30).optional(),
       }),
       readOnly: true,

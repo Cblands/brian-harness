@@ -22,6 +22,8 @@ export function wireShutdown(d: {
   expiryTimer: Interval;
   discussionSweep: Interval;
   brainBackfillTimer: Timeout;
+  digestTimer: Interval;
+  digestFirst: Timeout;
   clearThreadsTimer(): void;
   discussions: Discussions;
   agentScheduler: AgentScheduler;
@@ -33,8 +35,22 @@ export function wireShutdown(d: {
   orchestrator: Orchestrator;
 }): void {
   const { db, procs } = d.core;
-  const { usageSync, expiryTimer, discussionSweep, brainBackfillTimer, discussions, agentScheduler, pipeline, mcpBridge, mcp, monitors, jobs, orchestrator } =
-    d;
+  const {
+    usageSync,
+    expiryTimer,
+    discussionSweep,
+    brainBackfillTimer,
+    digestTimer,
+    digestFirst,
+    discussions,
+    agentScheduler,
+    pipeline,
+    mcpBridge,
+    mcp,
+    monitors,
+    jobs,
+    orchestrator,
+  } = d;
 
   app.on('before-quit', (e) => {
     d.setQuitting();
@@ -42,6 +58,8 @@ export function wireShutdown(d: {
     clearInterval(expiryTimer);
     clearInterval(discussionSweep);
     clearTimeout(brainBackfillTimer);
+    clearInterval(digestTimer);
+    clearTimeout(digestFirst);
     d.clearThreadsTimer();
     void discussions.sweep(true);
     agentScheduler.stop();

@@ -6,7 +6,7 @@ const DAY = 86_400_000;
 
 /**
  * Metrics › Brain, derived at query time: notes by kind, retrievals and the tokens they
- * added, prompt-cache hits, and what caching and trimming saved.
+ * added, prompt-cache hits, what caching and trimming saved, and what the background work did.
  */
 export function brainMetrics(db: DB, range: { from: number | null; to: number }): BrainMetrics {
   const to = range.to;
@@ -32,6 +32,8 @@ export function brainMetrics(db: DB, range: { from: number | null; to: number })
     .get(from, to) as { input: number; cr: number; cw: number; usd: number };
   const allInput = u.input + u.cr + u.cw;
   const trims = metas('context_trimmed');
+  const cons = metas('consolidation_run');
+  const eps = metas('episodic_written');
   return {
     from,
     to,
@@ -46,5 +48,10 @@ export function brainMetrics(db: DB, range: { from: number | null; to: number })
     usdSavedByCaching: Math.max(0, u.usd),
     trimmedTurns: trims.length,
     tokensSavedByTrimming: sum(trims, 'tokens'),
+    consolidation: { runs: cons.length, merged: sum(cons, 'merged'), deleted: sum(cons, 'deleted'), suggestions: sum(cons, 'suggestions') },
+    digestsRefreshed: events('digest_refreshed').length,
+    episodic: { written: eps.filter((e) => !e.skipped).length, nothingNew: eps.filter((e) => e.skipped).length },
+    exemplars: events('exemplar_captured').length,
+    profileSuggestionsApplied: events('profile_suggestion_applied').length,
   };
 }

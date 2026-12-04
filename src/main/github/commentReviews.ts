@@ -1,3 +1,4 @@
+import type { Exemplars } from '../brain/exemplars';
 import { z } from 'zod';
 import { fetchDiffSection } from './diff';
 import type { CommentAction, CommentActionKind, PrCommentReview, PrRow, ReviewThread } from '@shared/types';
@@ -135,6 +136,8 @@ export class CommentReviewer {
       onChanged(): void;
       /** Re-checks unresolved counts after actions ran. */
       refreshPr?(prId: string): Promise<void>;
+      /** Voice exemplars: replies I edited before posting are kept. */
+      exemplars?: Pick<Exemplars, 'capture'>;
     },
   ) {}
 
@@ -295,6 +298,7 @@ export class CommentReviewer {
         if (job.signal.aborted) break;
         const a = actions.find((x) => x.threadId === sel.threadId);
         if (!a || a.status === 'done' || sel.kind === 'none') continue;
+        const drafted = a.reply;
         a.kind = sel.kind;
         a.reply = sel.reply.trim();
         const postReply = (a.kind === 'reply' || a.kind === 'reply_and_resolve' || a.kind === 'change_code') && a.reply.length > 0;
@@ -309,6 +313,17 @@ export class CommentReviewer {
         try {
           let url: string | null = null;
           if (postReply) url = await gh.replyToThread(a.threadId, a.reply);
+          if (postReply && drafted) {
+            const pr = repos.prs.get(review.prId);
+            if (pr)
+              this.deps.exemplars?.capture({
+                repo: pr.repo,
+                kind: 'reply',
+                title: `${pr.repo}#${pr.number}`,
+                sourceRef: url ?? pr.url,
+                edits: [{ where: a.label, draft: drafted, posted: a.reply }],
+              });
+          }
           if (resolve) await gh.resolveThread(a.threadId);
           a.status = 'done';
           a.result = url ?? (resolve ? 'Resolved' : 'Posted');

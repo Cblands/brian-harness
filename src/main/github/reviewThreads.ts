@@ -1,3 +1,5 @@
+import type { Exemplars } from '../brain/exemplars';
+import type { Tracker } from '../metrics/metrics';
 import { z } from 'zod';
 import { ulid } from 'ulid';
 import { THREAD_VERDICTS, type PrThreadsView, type ReviewFollowUpSettings, type ThreadVerdict, type TrackedThread } from '@shared/reviewThreads';
@@ -155,6 +157,11 @@ export interface ReviewThreadsDeps {
   onChanged(): void;
   inboxChanged?(): void;
   now?(): number;
+  /** Voice exemplars: drafted replies see how I edit, and my edits are kept. */
+  exemplars?: Pick<Exemplars, 'capture' | 'forPrompt'>;
+  tracker?: Pick<Tracker, 'track'>;
+  /** A check finished with these verdicts (the brain notes what was learned). */
+  onChecked?(pr: PrRow, results: { thread: string; path: string | null; verdict: string; note: string | null; reply: string | null }[]): void;
 }
 
 /**
@@ -380,7 +387,21 @@ export class ReviewThreads {
     try {
       await job.ready;
       const labelled = look.map((x, i) => ({ label: `T${i + 1}`, ...x }));
-      const prompt = buildThreadCheckPrompt({ pr, head, since, me, threads: labelled });
+      const voice = await this.deps.exemplars?.forPrompt(pr.repo, pr.title).catch(() => null);
+      const prompt = `${buildThreadCheckPrompt({ pr, head, since, me, threads: labelled })}${voice ? `\n\n${voice.block}` : ''}`;
+      if (voice) {
+        job.log(`Voice exemplars: ${voice.sources.map((x) => x.title).join('; ')}`);
+        this.deps.tracker?.track('brain_retrieval', {
+          refKind: 'review_followup',
+          refId: prId,
+          meta: {
+            origin: 'review_followup',
+            k: voice.sources.length,
+            tokens: voice.sources.reduce((n, x) => n + x.tokens, 0),
+            sources: voice.sources.map((x) => x.id),
+          },
+        });
+      }
       job.log(`Checking ${labelled.map((x) => `${x.label} ${x.t.path ?? ''}${x.t.line ? `:${x.t.line}` : ''}`).join(', ')}`);
       const text = await this.deps.check({ pr, review, prompt, head, base: since ?? review?.headSha ?? null, job });
       job.check();
@@ -394,6 +415,10 @@ export class ReviewThreads {
       done();
       job.log(results.map((r) => `${r.thread}: ${r.verdict}${r.note ? ` (${r.note})` : ''}`).join('\n'));
       job.end();
+      this.deps.onChecked?.(
+        pr,
+        results.map((r) => ({ ...r, path: labelled.find((x) => x.label === r.thread)?.t.path ?? null })),
+      );
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       repos.reviewWatches.update(prId, {
@@ -505,6 +530,17 @@ export class ReviewThreads {
       const body = it.body.trim();
       if (!t?.threadId || !body) continue;
       const url = await gh.replyToThread(t.threadId, body);
+      if (t.draft) {
+        const pr = repos.prs.get(t.prId);
+        if (pr)
+          this.deps.exemplars?.capture({
+            repo: pr.repo,
+            kind: 'reply',
+            title: `${pr.repo}#${pr.number}`,
+            sourceRef: url ?? pr.url,
+            edits: [{ where: `${t.path ?? 'general'}${t.line ? `:${t.line}` : ''}`, draft: t.draft, posted: body }],
+          });
+      }
       const comments = [...t.comments, { author: me, body, createdAt: this.now(), url }];
       repos.reviewThreads.update(
         it.id,

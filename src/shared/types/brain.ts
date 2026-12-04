@@ -1,4 +1,4 @@
-export type BrainTab = 'search' | 'notes' | 'profile' | 'context' | 'suggestions';
+export type BrainTab = 'search' | 'notes' | 'profile' | 'digests' | 'context' | 'suggestions';
 
 /** One note retrieved into a turn's prompt. */
 export interface ContextSource {
@@ -15,7 +15,7 @@ export interface ContextSource {
  */
 export const BRAIN_PUT_KINDS = ['note', 'person', 'service', 'decision', 'investigation'] as const;
 /** Kinds a person writes or edits in the Brain view. */
-export const BRAIN_EDIT_KINDS = ['note', 'person', 'service', 'decision'] as const;
+export const BRAIN_EDIT_KINDS = ['note', 'person', 'service', 'decision', 'exemplar', 'episodic'] as const;
 
 /** A hybrid brain search hit: FTS5 BM25 and vector cosine, fused by reciprocal rank. */
 export interface BrainHit {
@@ -43,6 +43,8 @@ export interface BrainNote {
   title: string;
   body: string;
   sourceRef: string | null;
+  /** repo:<slug>, alert:<runbook id> or agent:<id> (episodic notes and exemplars). */
+  scope?: string | null;
   createdAt: number;
   updatedAt: number;
 }

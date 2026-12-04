@@ -1,6 +1,9 @@
 import { REAL_VERDICTS, type OnCallSettings } from '@shared/oncall';
 import type { EventBus } from '../agents/events';
 import type { Proposals } from '../autonomy/proposals';
+import type { Digests } from '../brain/digests';
+import type { Episodes } from '../brain/episodes';
+import { episodeOfInvestigation } from '../brain/episodeSources';
 import type { Orchestrator } from '../chat/orchestrator';
 import type { WorktreeAgent } from '../code/worktreeAgent';
 import type { GhClient } from '../github/client';
@@ -222,6 +225,8 @@ function wireInvestigator(d: {
   core: Core;
   orchestrator: Orchestrator;
   jobs: Jobs;
+  digests: Digests;
+  episodes: Episodes;
   tools: ToolRegistry;
   notifier: NotificationCenter;
   runbooks: Runbooks;
@@ -235,12 +240,27 @@ function wireInvestigator(d: {
   fixerRef: Ref<Fixer>;
 }): Investigator {
   const { repos, tracker } = d.core;
-  const { orchestrator, jobs, tools, notifier, runbooks, logSources, onCallMonitor, onCallWrites, oncallChanged, investigatorRef, fixerRef } = d;
+  const {
+    orchestrator,
+    jobs,
+    digests,
+    episodes,
+    tools,
+    notifier,
+    runbooks,
+    logSources,
+    onCallMonitor,
+    onCallWrites,
+    oncallChanged,
+    investigatorRef,
+    fixerRef,
+  } = d;
 
   const investigator = (investigatorRef.current = new Investigator({
     repos,
     orchestrator,
     jobs,
+    digest: (scope) => digests.contentOf(scope),
     tools,
     runbooks,
     sources: () => logSources,
@@ -250,6 +270,8 @@ function wireInvestigator(d: {
     banner: (n) => notifier.bannerNow(n),
     // A real problem found by an automatic investigation: plan a fix (read-only) if repos are set up.
     onInvestigated: (inv, alert, trigger) => {
+      const ep = episodeOfInvestigation(repos, inv, alert);
+      if (ep) episodes.capture(ep);
       const s = onCallMonitor.settings();
       if (trigger === 'manual' || !s.fixes.auto || !inv.verdict || !REAL_VERDICTS.includes(inv.verdict)) return;
       const inc = repos.incidents.resolve(alert.incidentId);
@@ -397,6 +419,8 @@ export function wireOnCall(d: {
   inbox: Inbox;
   orchestrator: Orchestrator;
   jobs: Jobs;
+  digests: Digests;
+  episodes: Episodes;
   worktreeAgent: WorktreeAgent;
   investigatorRef: Ref<Investigator>;
 }) {

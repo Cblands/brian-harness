@@ -188,7 +188,7 @@ function formatDuration(ms: number): string {
   return `${(ms / 3_600_000).toFixed(1)}h`;
 }
 
-/** Brain: notes, retrievals, caching and trimming savings. */
+/** Brain: notes, retrievals, caching and trimming savings, background work. */
 function BrainPanel({ from, to }: { from: number | null; to: number }) {
   const [b, setB] = useState<BrainMetrics | null>(null);
   useEffect(() => {
@@ -211,6 +211,13 @@ function BrainPanel({ from, to }: { from: number | null; to: number }) {
     ['Prompt cache hit (all input)', b.cacheHitPct === null ? '—' : `${Math.round(b.cacheHitPct * 100)}%`],
     ['Saved by caching (estimate)', `≈ ${n(b.tokensSavedByCaching)} input tokens${b.usdSavedByCaching ? ` · $${b.usdSavedByCaching.toFixed(2)}` : ''}`],
     ['Saved by trimming (left out of turns)', `${n(b.tokensSavedByTrimming)} tokens over ${n(b.trimmedTurns)} turns`],
+    [
+      'Consolidation: runs · merged · deleted · suggestions',
+      `${b.consolidation.runs} · ${b.consolidation.merged} · ${b.consolidation.deleted} · ${b.consolidation.suggestions}`,
+    ],
+    ['Digests refreshed', n(b.digestsRefreshed)],
+    ['Episodic notes written · nothing new', `${b.episodic.written} · ${b.episodic.nothingNew}`],
+    ['Voice exemplars kept · profile lines applied', `${b.exemplars} · ${b.profileSuggestionsApplied}`],
   ];
   return (
     <>

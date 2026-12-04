@@ -4,11 +4,13 @@ import type { Jobs } from '../jobs/jobs';
 import type { Tracker } from '../metrics/metrics';
 import { EMBED_BATCH, EMBEDDING_MODEL, type Embedder } from './embedder';
 import { chunkText, redactSecrets } from './text';
+import { CONSOLIDATION_SEED } from './agents';
 import type { VecStatus, VectorIndex } from './vectors';
 
 /** Settings › Brain, read from the settings table. */
-export function readBrainSettings(repos: Pick<Repos, 'settings' | 'accounts'>, vectorsAvailable: boolean): BrainSettings {
+export function readBrainSettings(repos: Pick<Repos, 'settings' | 'accounts'> & Partial<Pick<Repos, 'agents'>>, vectorsAvailable: boolean): BrainSettings {
   const get = (k: string) => repos.settings.get(k);
+  const cons = repos.agents?.bySeedKey(CONSOLIDATION_SEED) ?? null;
   const raw = get('brain_embeddings_enabled');
   const embeddings = raw === '1' ? true : raw === '0' ? false : null;
   const accountId = get('embedding_account_id') || null;
@@ -27,6 +29,12 @@ export function readBrainSettings(repos: Pick<Repos, 'settings' | 'accounts'>, v
     contextK: Math.round(num('brain_context_k', DEFAULT_BRAIN_SETTINGS.contextK, 1, BRAIN_LIMITS.maxK)),
     contextMaxTokens: Math.round(num('brain_context_max_tokens', DEFAULT_BRAIN_SETTINGS.contextMaxTokens, 200, BRAIN_LIMITS.maxTokens)),
     contextMinSimilarity: num('brain_context_min_similarity', DEFAULT_BRAIN_SETTINGS.contextMinSimilarity, 0, 1),
+    digests: { repo: get('brain_digest_repo') !== '0', alert: get('brain_digest_alert') !== '0', agent: get('brain_digest_agent') !== '0' },
+    episodic: get('brain_episodic') !== '0',
+    exemplars: get('brain_exemplars') !== '0',
+    consolidationCron: cons?.trigger.kind === 'cron' ? cons.trigger.expr : null,
+    consolidationEnabled: !!cons?.enabled,
+    consolidationBudgetUsd: num('brain_consolidation_budget_usd', 0.25, 0.01, 100),
   };
 }
 

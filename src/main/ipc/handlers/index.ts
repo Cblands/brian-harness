@@ -6,7 +6,9 @@ import { brainHandlers } from './brain';
 import { chatHandlers } from './chat';
 import { commentReviewsHandlers } from './commentReviews';
 import { conflictsHandlers } from './conflicts';
+import { consolidationHandlers } from './consolidation';
 import type { HandlerDeps, Handlers } from './deps';
+import { digestsHandlers } from './digests';
 import { discussionsHandlers } from './discussions';
 import { githubHandlers } from './github';
 import { createHelpers } from './helpers';
@@ -46,6 +48,8 @@ export function createHandlers(d: HandlerDeps): Handlers {
     ...chatHandlers(d),
     ...commentReviewsHandlers(d, h),
     ...conflictsHandlers(d, h),
+    ...consolidationHandlers(d),
+    ...digestsHandlers(d),
     ...discussionsHandlers(d),
     ...githubHandlers(d),
     ...inboxHandlers(d),

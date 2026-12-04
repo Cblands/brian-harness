@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { BrainSuggestion, ContextLogEntry } from '@shared/brain';
+import type { BrainSuggestion, ContextLogEntry, DigestInfo } from '@shared/brain';
 import { BRAIN_EDIT_KINDS, type BrainHit, type BrainTab } from '@shared/types';
 import { api, formatRelative, formatTime } from '../api';
 import { useIpcQuery } from '../hooks/useIpcQuery';
 import { HowTo } from '../components/HowTo';
+import { Markdown } from '../components/Markdown';
 import { useData } from '../stores/data';
 import { ProfilePanel } from './Profile';
 
@@ -11,6 +12,7 @@ const TABS: { id: BrainTab; label: string }[] = [
   { id: 'search', label: 'Search' },
   { id: 'notes', label: 'Notes' },
   { id: 'suggestions', label: 'Suggestions' },
+  { id: 'digests', label: 'Digests' },
   { id: 'profile', label: 'Profile' },
   { id: 'context', label: 'Context used' },
 ];
@@ -51,6 +53,7 @@ export function BrainView({ tab = 'search', noteId, q }: { tab?: BrainTab; noteI
       {tab === 'search' && <SearchTab initial={q} />}
       {tab === 'notes' && <NotesTab counts={status?.countsByKind ?? {}} focusId={noteId} />}
       {tab === 'suggestions' && <SuggestionsTab />}
+      {tab === 'digests' && <DigestsTab />}
       {tab === 'profile' && <ProfilePanel />}
       {tab === 'context' && <ContextTab />}
     </div>
@@ -74,8 +77,8 @@ function SearchTab({ initial }: { initial?: string }) {
     <div className="stack">
       <HowTo id="brain">
         <p>
-          The brain is what Brian knows: your notes, people and services, decisions, and everything it wrote (PR reviews, investigations, fix reports). Search
-          matches words and, when embeddings are on (Settings › Brain), meaning too.
+          The brain is what Brian knows: your notes, people and services, decisions, and everything it wrote (PR reviews, investigations, fix reports, digests).
+          Search matches words and, when embeddings are on (Settings › Brain), meaning too.
         </p>
         <p>
           With <strong>Brain on</strong> in the chat composer (and <em>Auto-context</em> on agents), the most relevant notes are added to each message; the turn
@@ -256,6 +259,67 @@ function NotesTab({ counts, focusId }: { counts: Record<string, number>; focusId
   );
 }
 
+function ProfileSuggestions() {
+  const { showError, notify } = useData();
+  const { data: list, setData: setList } = useIpcQuery('brain:profileSuggestions', { on: 'brain:changed', onError: showError });
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  return (
+    <section className="stack" data-testid="profile-suggestions">
+      <div className="row">
+        <h2 style={{ margin: 0 }}>For your profile</h2>
+        <span className="spacer" />
+        <button
+          className="link"
+          onClick={() =>
+            void api
+              .invoke('brain:consolidateNow')
+              .then(() => notify('Consolidation started (Processes)'))
+              .catch(showError)
+          }
+        >
+          Run consolidation now
+        </button>
+      </div>
+      <p className="muted small">
+        Facts the nightly consolidation saw in at least three of Brian&apos;s episodic notes. Applying one adds it as a line to that profile section (edit it
+        first if you like); nothing changes your profile by itself.
+      </p>
+      {list?.map((s) => (
+        <div key={s.id} className="card stack" data-testid="profile-suggestion" style={{ gap: 6 }}>
+          <div className="row small">
+            <span className="chip">{s.section}</span>
+            <span className="muted">
+              from {s.evidence.length} notes · {formatRelative(s.createdAt)}
+            </span>
+          </div>
+          <input aria-label="Suggested line" value={edits[s.id] ?? s.text} onChange={(e) => setEdits({ ...edits, [s.id]: e.target.value })} />
+          <div className="row">
+            <span className="spacer" />
+            <button className="link" onClick={() => void api.invoke('brain:dismissProfileSuggestion', { id: s.id }).then(setList).catch(showError)}>
+              Dismiss
+            </button>
+            <button
+              className="primary"
+              onClick={() =>
+                void api
+                  .invoke('brain:applyProfileSuggestion', { id: s.id, text: edits[s.id] ?? s.text })
+                  .then((l) => {
+                    setList(l);
+                    notify(`Added to your profile under ${s.section}`);
+                  })
+                  .catch(showError)
+              }
+            >
+              Add to profile
+            </button>
+          </div>
+        </div>
+      ))}
+      {list && !list.length && <div className="empty small">No profile suggestions waiting.</div>}
+    </section>
+  );
+}
+
 function SuggestionsTab() {
   const { showError, notify } = useData();
   const [list, setList] = useState<BrainSuggestion[] | null>(null);
@@ -263,6 +327,8 @@ function SuggestionsTab() {
   useEffect(load, [load]);
   return (
     <div className="stack">
+      <ProfileSuggestions />
+      <h2 style={{ margin: '12px 0 0' }}>New notes</h2>
       <p className="muted small">
         People and services Brian already knows about (GitHub teammates and stars, Settings › Repos, runbooks, alert sources) that have no note yet. Nothing is
         added unless you click.
@@ -292,6 +358,47 @@ function SuggestionsTab() {
         </div>
       ))}
       {list && !list.length && <div className="empty">No suggestions right now.</div>}
+    </div>
+  );
+}
+
+const DIGEST_KIND: Record<DigestInfo['kind'], string> = { repo: 'Repository', alert: 'Alert runbook', agent: 'Agent' };
+
+function DigestsTab() {
+  const { showError, navigate } = useData();
+  const { data: list, reload: load } = useIpcQuery('brain:digests', { on: 'brain:changed', onError: showError });
+  return (
+    <div className="stack">
+      <p className="muted small">
+        Short summaries (≤ 300 tokens) the cheap model (Settings › General) keeps for each repository, alert runbook and agent with recent activity: refreshed
+        when the sources change, at most hourly. The morning and end-of-day briefs read them; search and auto-context find them like notes. Turn kinds off in
+        Settings › Brain.
+      </p>
+      {list?.map((d) => (
+        <div key={d.scope} className="card stack" data-testid="digest" style={{ gap: 6 }}>
+          <div className="row small">
+            <span className="chip">{DIGEST_KIND[d.kind]}</span>
+            <strong>{d.label}</strong>
+            {d.stale && <span className="chip warn">sources changed</span>}
+            <span className="spacer" />
+            <span className="muted">{d.updatedAt ? `updated ${formatRelative(d.updatedAt)} · ${d.tokens} tokens` : 'no digest yet'}</span>
+            {d.noteId && (
+              <button className="link" onClick={() => navigate({ view: 'note', id: d.noteId! })}>
+                Note
+              </button>
+            )}
+            <button disabled={d.running} onClick={() => void api.invoke('brain:refreshDigest', { scope: d.scope }).then(load).catch(showError)}>
+              {d.running ? 'Refreshing…' : 'Refresh now'}
+            </button>
+          </div>
+          {d.content && (
+            <div className="md small">
+              <Markdown text={d.content} />
+            </div>
+          )}
+        </div>
+      ))}
+      {list && !list.length && <div className="empty">No activity to digest yet.</div>}
     </div>
   );
 }

@@ -8,6 +8,8 @@ import type { Proposals } from '../../autonomy/proposals';
 import type { BackendRegistry } from '../../backends/registry';
 import type { BackendContext } from '../../backends/types';
 import type { Brain } from '../../brain';
+import type { Consolidator } from '../../brain/consolidation';
+import type { Digests } from '../../brain/digests';
 import type { Orchestrator } from '../../chat/orchestrator';
 import type { DB } from '../../db/db';
 import type { Repos } from '../../db/repos/index';
@@ -37,8 +39,10 @@ import type { ToolRegistry } from '../../tools/registry';
 import type { AdminKeys, UsageSync } from '../../usage/usageSync';
 
 export interface HandlerDeps {
-  /** Retrieval. */
+  /** Retrieval and digests. */
   brain: Brain;
+  digests: Digests;
+  consolidator: Consolidator;
   repos: Repos;
   registry: BackendRegistry;
   secrets: KeychainSecrets;

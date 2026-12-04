@@ -11,13 +11,14 @@ function toBrainNote(r: Row): BrainNote {
     title: String(r.title),
     body: String(r.body),
     sourceRef: str(r.source_ref),
+    scope: str(r.scope),
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
   };
 }
 
 export function createBrainNotesRepo(db: DB) {
-  /** Called after a note is created, edited or deleted (embed-on-write). */
+  /** Called after a note is created, edited or deleted (embed-on-write, digests). */
   const noteListeners: ((id: string, change: 'created' | 'updated' | 'deleted') => void)[] = [];
   const noteChanged = (id: string, change: 'created' | 'updated' | 'deleted') => {
     for (const f of noteListeners) {
@@ -67,16 +68,17 @@ export function createBrainNotesRepo(db: DB) {
         return [];
       }
     },
-    create(n: { kind: string; title: string; body: string; sourceRef: string | null }): BrainNote {
+    create(n: { kind: string; title: string; body: string; sourceRef: string | null; scope?: string | null }): BrainNote {
       const id = ulid();
       const now = Date.now();
       db.transaction(() => {
-        db.prepare('INSERT INTO brain_notes (id, kind, title, body, source_ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+        db.prepare('INSERT INTO brain_notes (id, kind, title, body, source_ref, scope, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
           id,
           n.kind,
           n.title,
           n.body,
           n.sourceRef,
+          n.scope ?? null,
           now,
           now,
         );
@@ -119,6 +121,23 @@ export function createBrainNotesRepo(db: DB) {
       return (db.prepare('SELECT id FROM brain_notes WHERE kind = ? ORDER BY updated_at DESC, id DESC LIMIT ?').all(kind, limit) as Row[]).map((r) =>
         this.get(String(r.id))!,
       );
+    },
+    /** One kind's notes in a scope, newest first. */
+    listByScope(kind: string, scope: string, limit = 50): BrainNote[] {
+      return (
+        db.prepare('SELECT * FROM brain_notes WHERE kind = ? AND scope = ? ORDER BY updated_at DESC, id DESC LIMIT ?').all(kind, scope, limit) as Row[]
+      ).map(toBrainNote);
+    },
+    /** Scopes that have at least `min` notes of a kind. */
+    scopesWith(kind: string, min: number): { scope: string; n: number }[] {
+      return (
+        db
+          .prepare('SELECT scope, COUNT(*) AS n FROM brain_notes WHERE kind = ? AND scope IS NOT NULL GROUP BY scope HAVING n >= ? ORDER BY n DESC')
+          .all(kind, min) as Row[]
+      ).map((r) => ({
+        scope: String(r.scope),
+        n: Number(r.n),
+      }));
     },
     /** Newest first, optionally one kind; bodies cut to `bodyChars` for lists. */
     list(opts: { kind?: string | null; limit: number; offset?: number; bodyChars?: number }): BrainNote[] {

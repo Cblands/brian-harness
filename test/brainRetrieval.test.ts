@@ -260,3 +260,66 @@ describe('auto-context', () => {
     expect(r.sources.map((s) => s.id)).toEqual([n.id]);
   });
 });
+
+describe('auto-context finds digests, in chat and for agents', () => {
+  it('a chat about a repo lists its digest under Context used; an agent with context auto gets the same', async () => {
+    const { AgentRunner } = await import('../src/main/agents/runner');
+    const { Digests } = await import('../src/main/brain/digests');
+    const { repos, tracker, brain, db, jobs } = setup({ embeddings: false });
+    db.prepare(
+      `INSERT INTO prs (id, repo, number, title, url, author_login, is_mine, created_at, updated_at, last_seen_at) VALUES ('acme/web#1', 'acme/web', 1, 'Login flake', 'u', 'sam', 1, ?, ?, ?)`,
+    ).run(Date.now(), Date.now(), Date.now());
+    const digests = new Digests({
+      db,
+      repos,
+      jobs,
+      cheap: {
+        available: () => true,
+        complete: async () => ({ text: '- acme/web: the login flake in checkout tests keeps coming back', accountId: 'a', modelId: 'm', costUsd: 0 }),
+      },
+    });
+    const d = await digests.refresh('repo:acme/web');
+    const orch = testOrchestrator({
+      repos,
+      registry: testRegistry([captureBackend()], { knownModels: () => [] }),
+      tracker,
+      secrets: { get: () => 'k', has: () => true },
+      retrieve: (q, signal) => brain.search.retrieve(q, { signal }),
+    });
+    const acct = repos.accounts.create({ provider: 'anthropic', kind: 'api', label: 'API', config: {} });
+    const c = repos.conversations.create({});
+    const m = await orch.send({
+      conversationId: c.id,
+      text: 'What is going on with the acme/web login flake?',
+      accountId: acct.id,
+      modelId: 'claude-haiku-4-5',
+      autoContext: true,
+    }).done;
+    expect(m.meta.contextUsed?.map((x) => x.id)).toContain(d.noteId);
+    expect(m.meta.contextUsed?.find((x) => x.id === d.noteId)?.kind).toBe('digest');
+
+    const runner = new AgentRunner({ repos, orchestrator: orch, jobs, tracker, onChanged: () => {} });
+    const agent = repos.agents.create({
+      name: 'Flake watch',
+      enabled: false,
+      trigger: { kind: 'manual' },
+      prompt: 'Check on the acme/web login flake.',
+      personaId: null,
+      providerId: 'anthropic',
+      accountId: acct.id,
+      modelId: 'claude-haiku-4-5',
+      tools: [],
+      skills: [],
+      trusted: false,
+      action: 'turn',
+    });
+    expect(agent.context).toBe('auto');
+    const run = await runner.run(agent.id, { kind: 'manual' })!.done;
+    expect(repos.messages.get(run.messageId!)!.meta.contextUsed?.map((x) => x.id)).toContain(d.noteId);
+    const off = repos.agents.update(agent.id, { context: 'off' });
+    const run2 = await runner.run(off.id, { kind: 'manual' })!.done;
+    expect(repos.messages.get(run2.messageId!)!.meta.contextUsed).toBeUndefined();
+    const n = (db.prepare("SELECT COUNT(*) AS n FROM app_events WHERE kind = 'brain_retrieval'").get() as { n: number }).n;
+    expect(n).toBe(2);
+  });
+});

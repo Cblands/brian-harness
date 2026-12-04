@@ -107,6 +107,11 @@ export interface SendInput {
   autoContext?: boolean;
   /** What to retrieve for, when not the whole text (agents: their prompt and trigger title). */
   contextQuery?: string;
+  /**
+   * Notes the caller already picked (voice exemplars for a review draft): appended like
+   * auto-context and listed under "Context used"; the caller tracks the retrieval.
+   */
+  extraContext?: { block: string; sources: ContextSource[] };
 }
 
 interface ActiveTurn {
@@ -246,14 +251,19 @@ export class Orchestrator {
       if (missing.length) meta.notices = [...(meta.notices ?? []), `Unavailable tools skipped: ${missing.join(', ')}`];
     }
     const toolCtx: ToolCtx = { source: 'chat', ...input.toolCtx, conversationId: conv.id, signal };
-    // Notes for this turn only (auto-context) travel next to the prompt, never in
+    // Notes for this turn only (voice exemplars, auto-context) travel next to the prompt, never in
     // it, so the stored message and the cached prefix stay what was typed.
     const contextParts: string[] = [];
+    if (input.extraContext) {
+      contextParts.push(input.extraContext.block);
+      meta.contextUsed = [...input.extraContext.sources];
+      repos.messages.update(placeholder.id, { meta });
+    }
     if (input.autoContext && this.deps.retrieve) {
       const found = await this.deps.retrieve(input.contextQuery ?? input.text, signal).catch(() => null);
       if (found) {
         contextParts.push(found.block);
-        meta.contextUsed = found.sources;
+        meta.contextUsed = [...(meta.contextUsed ?? []), ...found.sources];
         repos.messages.update(placeholder.id, { meta });
         this.deps.tracker?.track('brain_retrieval', {
           refKind: 'message',

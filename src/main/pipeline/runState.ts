@@ -92,6 +92,7 @@ export function finish(deps: PipelineEngineDeps, run: PipelineRun, status: 'done
   deps.tracker?.track('pipeline_run', { refKind: 'pr', refId: run.prId, meta: { runId: run.id, event: status, cycles: run.cycle, costUsd: r.costUsd } });
   if (status === 'done' && converged) deps.tracker?.track('pipeline_converged', { refKind: 'pr', refId: run.prId, meta: { runId: run.id, cycles: run.cycle } });
   deps.onChanged();
+  deps.onFinished?.(r);
   return r;
 }
 

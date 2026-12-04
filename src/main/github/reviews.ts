@@ -6,6 +6,7 @@ import type { Tracker } from '../metrics/metrics';
 import type { JobHandle, Jobs } from '../jobs/jobs';
 import { checkoutPrHead, removeWorktree } from './workspace';
 import { effortArg, logTurnResult, logTurnStart } from './jobLog';
+import type { Exemplars } from '../brain/exemplars';
 import type { GhClient, GhPrDetails, GhReviewPayload } from './client';
 import { readGitHubSettings } from './monitor';
 import type { ExecCtx } from '../autonomy/proposals';
@@ -50,8 +51,29 @@ export class PrReviewer {
       agent?: ReviewAgentDeps;
       /** Review follow-up: posted comments become tracked threads; repeats are posted as replies. */
       threads?: Pick<ReviewThreads, 'track' | 'performReplies'>;
+      /** Voice exemplars: edits I made to drafts are kept, and new drafts see them. */
+      exemplars?: Pick<Exemplars, 'capture' | 'forPrompt'>;
     },
   ) {}
+
+  /** Up to three voice exemplars for this PR's draft, logged and tracked as a retrieval. */
+  private async voice(pr: PrRow, review: PrReviewInfo, job: JobHandle, conversationId: string | null) {
+    const v = await this.deps.exemplars?.forPrompt(pr.repo, pr.title).catch(() => null);
+    if (!v) return null;
+    job.log(`Voice exemplars: ${v.sources.map((x) => x.title).join('; ')}`);
+    this.deps.tracker.track('brain_retrieval', {
+      refKind: 'pr_review',
+      refId: review.id,
+      meta: {
+        origin: 'pr_review',
+        conversationId,
+        k: v.sources.length,
+        tokens: v.sources.reduce((n, x) => n + x.tokens, 0),
+        sources: v.sources.map((x) => x.id),
+      },
+    });
+    return v;
+  }
 
   /** Starts a review and returns its row immediately; the result arrives via onChanged. */
   start(prId: string, choice: ReviewChoice): { review: PrReviewInfo; done: Promise<PrReviewInfo> } {
@@ -144,6 +166,7 @@ export class PrReviewer {
     repos.conversations.update(conv.id, { archived: true }); // hidden from Chat; reachable from the review
     repos.prReviews.update(review.id, { conversationId: conv.id, truncated, mode: 'diff' });
 
+    const voice = await this.voice(pr, review, job, conv.id);
     const turn = orchestrator.send({
       conversationId: conv.id,
       text: prompt,
@@ -151,6 +174,7 @@ export class PrReviewer {
       providerId: choice.providerId,
       modelId: choice.modelId,
       origin: { kind: 'pr_review', prId: pr.id, reviewId: review.id },
+      ...(voice ? { extraContext: voice } : {}),
       effort: effortArg(settings.reviewEffort),
       ...(fetch ? { tools: ['pr_diff'], toolCtx: { source: 'agent' as const, trusted: false } } : {}),
     });
@@ -195,7 +219,11 @@ export class PrReviewer {
       if (details.headRefOid && details.headRefOid !== checkout.head)
         job.log(`GitHub reports head ${details.headRefOid.slice(0, 12)}; reviewing the fetched ${checkout.head.slice(0, 12)}`, 'warn');
       const from = checkout.mergeBase ?? `origin/${pr.baseRef ?? 'main'}`;
-      const { prompt, truncated, notReviewed } = buildReviewPrompt(pr, details, diff, settings.maxDiffChars, {
+      const {
+        prompt: base,
+        truncated,
+        notReviewed,
+      } = buildReviewPrompt(pr, details, diff, settings.maxDiffChars, {
         agent: { baseRef: pr.baseRef ?? 'main', mergeBase: checkout.mergeBase },
         fetch: { how: `\`git diff ${from} HEAD -- <path>\``, inlineMax: settings.inlineDiffChars },
         openThreads: repos.reviewThreads.open(pr.id),
@@ -207,6 +235,8 @@ export class PrReviewer {
           `Diff over the ${settings.maxDiffChars.toLocaleString('en-US')}-character cap; the agent reads these from the checkout: ${notReviewed.join(', ')}`,
         );
       repos.prReviews.update(review.id, { truncated: false, mode: 'agent' });
+      const voice = await this.voice(pr, review, job, null);
+      const prompt = [base, voice?.block].filter(Boolean).join('\n\n');
       const persona = personaId ? repos.personas.get(personaId) : null;
       for (const s of skipped) job.log(`Skipped ${repos.accounts.get(s.accountId)?.label ?? s.accountId}: ${s.reason}`, 'warn');
 
@@ -347,6 +377,22 @@ export class PrReviewer {
       const { url } = await gh.createReview(pr.repo, pr.number, payload);
       repos.audit.record({ ...audit, result: 'ok', detail: url });
       repos.prReviews.update(reviewId, { postedAt: Date.now(), postedUrl: url ?? pr.url, postedEvent: sel.event });
+      const drafted = repos.prReviews.get(reviewId)?.draft;
+      if (drafted && this.deps.exemplars) {
+        this.deps.exemplars.capture({
+          repo: pr.repo,
+          kind: 'review',
+          title: `${pr.repo}#${pr.number}`,
+          sourceRef: url ?? pr.url,
+          edits: [
+            { where: 'overall comment', draft: drafted.body, posted: sel.body },
+            ...sel.comments.flatMap((c) => {
+              const d = drafted.comments.find((x) => x.id === c.id);
+              return d && !c.replyTo ? [{ where: `${d.path}${d.line ? `:${d.line}` : ''}`, draft: d.body, posted: c.body }] : [];
+            }),
+          ],
+        });
+      }
       // Follow-up: the new comments become tracked threads; repeats of open threads are replies there.
       const review = repos.prReviews.get(reviewId)!;
       if (this.deps.threads && review.draft) {

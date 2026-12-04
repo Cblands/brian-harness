@@ -5,7 +5,7 @@ import { api } from '../api';
 import { useIpcQuery } from '../hooks/useIpcQuery';
 import { useData } from '../stores/data';
 
-/** Settings › Brain: embeddings and auto-context. */
+/** Settings › Brain: embeddings, auto-context, digests, learning from its own work and the nightly consolidation. */
 export function BrainSettingsPanel() {
   const { showError, accounts, navigate } = useData();
   const { data: s, reload: reloadSettings, setData: setS } = useIpcQuery('brain:settings', { on: 'brain:changed', onError: showError });
@@ -129,6 +129,73 @@ export function BrainSettingsPanel() {
             style={{ width: 70 }}
           />
         </label>
+      </section>
+      <section className="card stack">
+        <h2 style={{ margin: 0 }}>Digests</h2>
+        <p className="muted small">
+          Short summaries the cheap model (Settings › General) keeps up to date, at most hourly, when their sources change (Brain › Digests).
+        </p>
+        <div className="row wrap small">
+          {(['repo', 'alert', 'agent'] as const).map((k) => (
+            <label key={k} className="row">
+              <input type="checkbox" aria-label={`Digests: ${k}`} checked={s.digests[k]} onChange={(e) => save({ digests: { [k]: e.target.checked } })} />
+              {k === 'repo' ? 'Repositories' : k === 'alert' ? 'Alert runbooks' : 'Agents'}
+            </label>
+          ))}
+        </div>
+      </section>
+      <section className="card stack">
+        <h2 style={{ margin: 0 }}>Learning from its own work</h2>
+        <label className="row small">
+          <input type="checkbox" aria-label="Episodic notes" checked={s.episodic} onChange={(e) => save({ episodic: e.target.checked })} />
+          After pipeline runs, investigations, review follow-ups and agent runs, note what was learned (one cheap call each)
+        </label>
+        <label className="row small">
+          <input type="checkbox" aria-label="Voice exemplars" checked={s.exemplars} onChange={(e) => save({ exemplars: e.target.checked })} />
+          Keep drafts I edit before posting (reviews and replies) as examples of my voice for later drafts
+        </label>
+      </section>
+      <section className="card stack">
+        <h2 style={{ margin: 0 }}>Nightly consolidation</h2>
+        {s.consolidationCron === null ? (
+          <p className="muted small">The Nightly consolidation agent was deleted.</p>
+        ) : (
+          <>
+            <label className="row small">
+              <input
+                type="checkbox"
+                aria-label="Nightly consolidation"
+                checked={s.consolidationEnabled}
+                onChange={(e) => save({ consolidationEnabled: e.target.checked })}
+              />
+              Merge duplicate episodic notes, drop superseded ones and suggest profile lines
+            </label>
+            <label className="row small">
+              Schedule (cron, local time){' '}
+              <input
+                aria-label="Consolidation schedule"
+                defaultValue={s.consolidationCron}
+                key={s.consolidationCron}
+                onBlur={(e) => e.target.value.trim() !== s.consolidationCron && save({ consolidationCron: e.target.value })}
+                style={{ width: 140, fontFamily: 'var(--mono)' }}
+              />
+              <span className="muted">default 30 3 * * * (03:30)</span>
+            </label>
+            <label className="row small">
+              Budget per run $
+              <input
+                type="number"
+                aria-label="Consolidation budget"
+                min={0.01}
+                step={0.05}
+                defaultValue={s.consolidationBudgetUsd}
+                key={`b${s.consolidationBudgetUsd}`}
+                onBlur={(e) => Number(e.target.value) !== s.consolidationBudgetUsd && save({ consolidationBudgetUsd: Number(e.target.value) })}
+                style={{ width: 80 }}
+              />
+            </label>
+          </>
+        )}
       </section>
     </div>
   );

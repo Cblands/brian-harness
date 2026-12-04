@@ -2,6 +2,8 @@ import type { EventBus } from '../agents/events';
 import type { Proposals } from '../autonomy/proposals';
 import type { ClaudeCliBackend } from '../backends/claude-cli';
 import type { CodexCliBackend } from '../backends/codex-cli';
+import type { Episodes } from '../brain/episodes';
+import { episodeOfPipelineRun } from '../brain/episodeSources';
 import type { Orchestrator } from '../chat/orchestrator';
 import { WorktreeAgent } from '../code/worktreeAgent';
 import type { Discussions } from '../discussions/discussions';
@@ -83,14 +85,19 @@ export function wirePipelines(d: {
   jobs: Jobs;
   notifier: NotificationCenter;
   inbox: Inbox;
+  episodes: Episodes;
   /** Filled here: the inbox, proposals, the PR monitor and the repo tools were made first. */
   pipelineRef: Ref<PipelineEngine>;
 }): PipelineEngine {
   const { repos, tracker, userDataDir, push, changed } = d.core;
-  const { gh, bus, orchestrator, worktreeAgent, commentReviewer, prActions, github, proposals, jobs, notifier, inbox, pipelineRef } = d;
+  const { gh, bus, orchestrator, worktreeAgent, commentReviewer, prActions, github, proposals, jobs, notifier, inbox, episodes, pipelineRef } = d;
 
   const pipeline = (pipelineRef.current = new PipelineEngine({
     repos,
+    onFinished: (run) => {
+      const ep = episodeOfPipelineRun(repos, run);
+      if (ep) episodes.capture(ep);
+    },
     gh,
     orchestrator,
     worktree: worktreeAgent,

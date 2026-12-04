@@ -7,6 +7,8 @@ import { brainRequests, type BrainPushes, type BrainResponses } from './brain';
 import { chatRequests, type ChatPushes, type ChatResponses } from './chat';
 import { commentReviewsRequests, type CommentReviewsResponses } from './commentReviews';
 import { conflictsRequests, type ConflictsResponses } from './conflicts';
+import { consolidationRequests, type ConsolidationResponses } from './consolidation';
+import { digestsRequests, type DigestsResponses } from './digests';
 import { discussionsRequests, type DiscussionsPushes, type DiscussionsResponses } from './discussions';
 import { githubRequests, type GithubResponses } from './github';
 import { inboxRequests, type InboxPushes, type InboxResponses } from './inbox';
@@ -41,6 +43,8 @@ export const requestSchemas = {
   ...chatRequests,
   ...commentReviewsRequests,
   ...conflictsRequests,
+  ...consolidationRequests,
+  ...digestsRequests,
   ...discussionsRequests,
   ...githubRequests,
   ...inboxRequests,
@@ -76,6 +80,8 @@ export interface InvokeResponses
     ChatResponses,
     CommentReviewsResponses,
     ConflictsResponses,
+    ConsolidationResponses,
+    DigestsResponses,
     DiscussionsResponses,
     GithubResponses,
     InboxResponses,
@@ -121,6 +127,8 @@ type _ContractChecks = Distinct<
       Area<typeof chatRequests, ChatResponses>,
       Area<typeof commentReviewsRequests, CommentReviewsResponses>,
       Area<typeof conflictsRequests, ConflictsResponses>,
+      Area<typeof consolidationRequests, ConsolidationResponses>,
+      Area<typeof digestsRequests, DigestsResponses>,
       Area<typeof discussionsRequests, DiscussionsResponses>,
       Area<typeof githubRequests, GithubResponses>,
       Area<typeof inboxRequests, InboxResponses>,

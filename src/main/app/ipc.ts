@@ -1,6 +1,8 @@
 import { dialog, nativeTheme, shell } from 'electron';
 import type { Proposals } from '../autonomy/proposals';
 import type { Brain } from '../brain';
+import type { Consolidator } from '../brain/consolidation';
+import type { Digests } from '../brain/digests';
 import type { Orchestrator } from '../chat/orchestrator';
 import type { Discussions } from '../discussions/discussions';
 import type { GitHubWrites } from '../github/actions';
@@ -39,6 +41,8 @@ export interface IpcDeps {
   skills: SkillsService;
   catalog: ModelCatalog;
   brain: Brain;
+  digests: Digests;
+  consolidator: Consolidator;
   gh: GhClient;
   prs: GitHubWiring;
   proposals: Proposals;
@@ -66,6 +70,8 @@ export function wireIpc(d: IpcDeps): void {
     skills,
     catalog,
     brain,
+    digests,
+    consolidator,
     gh,
     proposals,
     reviewThreads,
@@ -81,6 +87,8 @@ export function wireIpc(d: IpcDeps): void {
   registerIpc(
     createHandlers({
       brain,
+      digests,
+      consolidator,
       repos,
       registry,
       secrets,

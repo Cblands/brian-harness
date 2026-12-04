@@ -8,6 +8,7 @@ import { testOrchestrator } from './helpers/orchestrator';
 import { makeWrites } from './helpers/writes';
 import { Proposals } from '../src/main/autonomy/proposals';
 import { z } from 'zod';
+import { Exemplars } from '../src/main/brain/exemplars';
 
 const DIFF = [
   'diff --git a/src/pay.ts b/src/pay.ts',
@@ -147,8 +148,22 @@ const reviewing = () =>
     yield { type: 'done', servedModel: 'claude-sonnet-5' };
   });
 
-function setup() {
+function setup(opts: { exemplars?: boolean } = {}) {
   const { db, repos, tracker } = testDb();
+  const cheapPrompts: string[] = [];
+  const exemplars = opts.exemplars
+    ? new Exemplars({
+        repos,
+        tracker,
+        cheap: {
+          available: () => true,
+          complete: async ({ prompt }) => {
+            cheapPrompts.push(prompt);
+            return { text: 'Shorter; asks instead of asserting.', accountId: 'a', modelId: 'm', costUsd: 0 };
+          },
+        },
+      })
+    : undefined;
   const calls: { args: string[]; input?: string }[] = [];
   let fail: string | null = null;
   const gh = new GhClient(
@@ -174,6 +189,7 @@ function setup() {
     tracker,
     jobs: new Jobs(repos, () => {}),
     onChanged: () => {},
+    exemplars,
   });
   const acct = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max', config: { configDir: null } });
   const pr = prRow({
@@ -192,8 +208,47 @@ function setup() {
     nodeId: 'PR_n',
   });
   repos.prs.upsert(pr, Date.now());
-  return { db, repos, calls, reviewer, acct, setFail: (m: string | null) => (fail = m) };
+  return { db, repos, calls, reviewer, acct, backend, cheapPrompts, setFail: (m: string | null) => (fail = m) };
 }
+
+describe('voice exemplars', () => {
+  it('an edited draft becomes an exemplar; the next review draft on the repo gets it and lists it under Context used', async () => {
+    const { db, repos, reviewer, acct, backend, cheapPrompts } = setup({ exemplars: true });
+    const r = await reviewer.start('o/r#5', { accountId: acct.id, providerId: 'anthropic', modelId: 'claude-sonnet-5' }).done;
+    const drafted = r.draft!.comments.find((c) => c.id === 'C1')!;
+    const { writes } = makeWrites(repos, { reviewer });
+    repos.autonomy.set('github.pr_review_post', 'act_with_approval');
+    await writes.postReview(r.id, { event: 'COMMENT', body: r.draft!.body, comments: [{ id: 'C1', body: 'Intended?' }] });
+    const [ex] = repos.brainNotes.listByScope('exemplar', 'repo:o/r');
+    expect(ex).toMatchObject({ kind: 'exemplar', title: 'Voice: review on o/r#5' });
+    expect(ex!.body).toContain(`**Draft**\n\n${drafted.body}`);
+    expect(ex!.body).toContain('**Posted**\n\nIntended?');
+    // The unchanged overall comment isn't an edit.
+    expect(ex!.body).not.toContain('### overall comment');
+    await new Promise((res) => setTimeout(res, 20));
+    expect(cheapPrompts).toHaveLength(1);
+    expect(repos.brainNotes.get(ex!.id)!.body).toContain('## What changed\nShorter; asks instead of asserting.');
+
+    const r2 = await reviewer.start('o/r#5', { accountId: acct.id, providerId: 'anthropic', modelId: 'claude-sonnet-5' }).done;
+    expect(r2.status).toBe('done');
+    expect(backend.last!.context).toContain('## How I edit your drafts (examples)');
+    expect(backend.last!.context).toContain('Intended?');
+    const msg = repos.messages.list(r2.conversationId!).find((m) => m.role === 'assistant')!;
+    expect(msg.meta.contextUsed).toEqual([expect.objectContaining({ id: ex!.id, kind: 'exemplar' })]);
+    const ev = db.prepare("SELECT ref_kind, meta_json FROM app_events WHERE kind = 'brain_retrieval'").all() as { ref_kind: string; meta_json: string }[];
+    expect(ev).toEqual([{ ref_kind: 'pr_review', meta_json: expect.stringContaining(ex!.id) }]);
+  });
+
+  it('posting a draft unchanged keeps no exemplar', async () => {
+    const { repos, reviewer, acct } = setup({ exemplars: true });
+    const r = await reviewer.start('o/r#5', { accountId: acct.id, providerId: 'anthropic', modelId: 'claude-sonnet-5' }).done;
+    const c1 = r.draft!.comments.find((c) => c.id === 'C1')!;
+    const { writes } = makeWrites(repos, { reviewer });
+    repos.autonomy.set('github.pr_review_post', 'act_with_approval');
+    await writes.postReview(r.id, { event: 'COMMENT', body: r.draft!.body, comments: [{ id: 'C1', body: `${c1.body}  ` }] });
+    expect(repos.brainNotes.listByKind('exemplar')).toHaveLength(0);
+  });
+});
 
 describe('PrReviewer posting', () => {
   it('stores the draft with the review and posts the edited selection once, in write mode, with audit', async () => {

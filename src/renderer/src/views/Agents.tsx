@@ -128,6 +128,16 @@ export function AgentsView({ focusId }: { focusId?: string }) {
                     investigates alerts
                   </span>
                 )}
+                {a.action === 'consolidate' && (
+                  <span className="chip" style={{ marginLeft: 6 }}>
+                    brain: consolidation
+                  </span>
+                )}
+                {(a.action === 'brief' || a.action === 'eod') && (
+                  <span className="chip" style={{ marginLeft: 6 }}>
+                    brain: {a.action === 'brief' ? 'morning brief' : 'end-of-day report'}
+                  </span>
+                )}
                 {a.trusted && (
                   <span className="chip" style={{ marginLeft: 6 }}>
                     trusted
@@ -310,8 +320,23 @@ function AgentEditor({
             <option value="turn">Run the prompt (one model turn)</option>
             <option value="pr_review">Start a PR review of the event&apos;s PR</option>
             <option value="investigate">Investigate the event&apos;s alert (On-call Investigator, runbooks, log tools)</option>
+            {f.action === 'consolidate' && <option value="consolidate">Consolidate the brain&apos;s episodic notes (built in)</option>}
+            {f.action === 'brief' && <option value="brief">Write the morning brief (built in)</option>}
+            {f.action === 'eod' && <option value="eod">Write the end-of-day report (built in)</option>}
           </select>
         </label>
+        {(f.action === 'brief' || f.action === 'eod') && (
+          <label className="stack small">
+            Extra instructions (optional; the brief already covers what needs you, proposals, PRs, pipelines, alerts, budgets and digests
+            {f.action === 'eod' ? ', plus what Brian did today' : ''})
+            <textarea
+              rows={4}
+              value={f.prompt}
+              onChange={(e) => set({ prompt: e.target.value })}
+              placeholder="e.g. Mention anything about the payments service first."
+            />
+          </label>
+        )}
         {f.action === 'turn' && (
           <label className="stack small">
             Prompt

@@ -2,6 +2,7 @@ export type ThemePref = 'system' | 'light' | 'dark';
 
 export interface GeneralSettings {
   theme: ThemePref;
+  /** Cheap tier for the brain's background work (digests, consolidation), as provider + model. */
   cheapProviderId: string | null;
   cheapModelId: string | null;
   cheapModelAccountId: string | null;

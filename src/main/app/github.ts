@@ -1,6 +1,7 @@
 import { busEventFromPr, type EventBus } from '../agents/events';
 import type { Proposals } from '../autonomy/proposals';
 import type { ClaudeCliBackend } from '../backends/claude-cli';
+import type { Exemplars } from '../brain/exemplars';
 import type { Orchestrator } from '../chat/orchestrator';
 import { GitHubWrites, registerGitHubExecutors } from '../github/actions';
 import type { GhClient } from '../github/client';
@@ -53,6 +54,7 @@ function wireReviews(d: {
   core: Core;
   gh: GhClient;
   github: GitHubPrMonitor;
+  exemplars: Exemplars;
   orchestrator: Orchestrator;
   notifier: NotificationCenter;
   jobs: Jobs;
@@ -60,9 +62,10 @@ function wireReviews(d: {
   threadsRef: Ref<ReviewThreads>;
 }) {
   const { repos, tracker, registry, userDataDir, changed } = d.core;
-  const { gh, github, orchestrator, notifier, jobs, threadsRef } = d;
+  const { gh, github, exemplars, orchestrator, notifier, jobs, threadsRef } = d;
 
   const reviewer = new PrReviewer({
+    exemplars,
     repos,
     gh,
     orchestrator,
@@ -83,6 +86,7 @@ function wireReviews(d: {
   });
   repos.commentReviews.recoverInterrupted();
   const commentReviewer = new CommentReviewer({
+    exemplars,
     repos,
     gh,
     orchestrator,
@@ -151,6 +155,7 @@ export function wireGitHub(d: {
   gh: GhClient;
   bus: EventBus;
   notifier: NotificationCenter;
+  exemplars: Exemplars;
   orchestrator: Orchestrator;
   jobs: Jobs;
   pipelineRef: Ref<PipelineEngine>;

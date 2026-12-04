@@ -1,4 +1,7 @@
 import type { Proposals } from '../autonomy/proposals';
+import type { Episodes } from '../brain/episodes';
+import { episodeOfThreadCheck } from '../brain/episodeSources';
+import type { Exemplars } from '../brain/exemplars';
 import type { Orchestrator } from '../chat/orchestrator';
 import { messageBodyText } from '../db/repos/index';
 import type { GhClient } from '../github/client';
@@ -19,19 +22,24 @@ export function wireReviewThreads(d: {
   proposals: Proposals;
   jobs: Jobs;
   orchestrator: Orchestrator;
+  exemplars: Exemplars;
+  episodes: Episodes;
   inbox: Inbox;
   /** The reviewer was made first and reaches the follow-up through this. */
   threadsRef: Ref<ReviewThreads>;
 }) {
-  const { repos, userDataDir, changed } = d.core;
-  const { gh, proposals, jobs, orchestrator, inbox, threadsRef } = d;
+  const { repos, tracker, userDataDir, changed } = d.core;
+  const { gh, proposals, jobs, orchestrator, exemplars, episodes, inbox, threadsRef } = d;
 
   /** Checkouts of follow-up checks, for the repo tools (runId threads:<job id>). */
   const threadCheckouts = new Map<string, StageCheckout>();
   const reviewThreads = (threadsRef.current = new ReviewThreads({
+    exemplars,
+    tracker,
     repos,
     gh,
     proposals,
+    onChecked: (pr, results) => episodes.capture(episodeOfThreadCheck(pr, results)),
     jobs,
     settings: () => readGitHubSettings(repos).followUp,
     // The check: the review's account and model with the reviewer persona, reading a checkout of

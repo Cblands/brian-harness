@@ -103,6 +103,8 @@ export interface PromptInput {
   others?: { id: string; title: string; priority: string; alertCount: number; firstAt: number; status: string; verdict: string | null; cause: string | null }[];
   settings: Pick<OnCallSettings, 'aws' | 'newRelic' | 'investigate'>;
   now: number;
+  /** The runbook's digest: what recent alerts of this kind turned out to be. */
+  digest?: string | null;
 }
 
 /** The user turn of an investigation (the persona and profile are the system prompt). */
@@ -180,6 +182,7 @@ export function buildInvestigationPrompt(p: PromptInput): string {
         .join('\n')}`,
     );
   } else parts.push('## Previously\nNo earlier investigation of this alert (brain_search can look for related notes).');
+  if (p.digest) parts.push(`## Recently with this runbook (Brian's digest; leads, not facts)\n${p.digest}`);
   const s = p.settings;
   parts.push(
     [
@@ -238,6 +241,8 @@ export interface InvestigatorDeps {
   banner?(n: { title: string; body: string; target: NavTarget; bypassQuiet: boolean }): void;
   onChanged(): void;
   now?(): number;
+  /** A digest's text by scope, e.g. alert:<runbook id>. */
+  digest?(scope: string): string | null;
 }
 
 export interface InvestigateOptions {
@@ -417,6 +422,7 @@ export class Investigator {
       sources: this.deps.sources().map((x) => x.describe()),
       settings: s,
       now: this.now(),
+      digest: runbook ? (this.deps.digest?.(`alert:${runbook.id}`) ?? null) : null,
     });
     return { text, tools, previous, others, incident };
   }

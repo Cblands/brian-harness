@@ -98,6 +98,7 @@ export function GeneralPanel() {
       </div>
       <div className="card stack">
         <strong>Cheap model tier</strong>
+        <span className="muted small">Used for the brain's background work: digests, notes on what was learned and the nightly consolidation.</span>
         <div className="row wrap">
           <select
             value={cheapKey}

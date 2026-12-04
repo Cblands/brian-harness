@@ -6,7 +6,7 @@ export type NavTarget =
   | { view: 'settings'; tab?: SettingsTab; accountId?: string; modelsAddedSince?: number }
   | { view: 'usage'; accountId?: string }
   | { view: 'metrics' }
-  /** The brain: search, notes, profile, context log. */
+  /** The brain: search, notes, profile, digests, context log. */
   | { view: 'brain'; tab?: BrainTab; noteId?: string; q?: string }
   | { view: 'prs'; prId?: string }
   | { view: 'prReview'; reviewId: string }

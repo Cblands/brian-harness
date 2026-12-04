@@ -15,6 +15,16 @@ export interface BrainSettings {
   contextMaxTokens: number;
   /** Below this cosine similarity a vector hit isn't relevant enough for auto-context. */
   contextMinSimilarity: number;
+  /** Digest scopes on/off. */
+  digests: { repo: boolean; alert: boolean; agent: boolean };
+  /** "What was learned" notes after runs. */
+  episodic: boolean;
+  /** Voice exemplars from edited drafts. */
+  exemplars: boolean;
+  /** Nightly consolidation: its agent's cron (null when the agent was deleted) and budget per run. */
+  consolidationCron: string | null;
+  consolidationEnabled: boolean;
+  consolidationBudgetUsd: number;
 }
 
 export const BRAIN_LIMITS = { maxK: 8, maxTokens: 4000 } as const;
@@ -60,6 +70,35 @@ export interface ContextLogEntry {
   sources: { id: string; kind: string; title: string }[];
 }
 
+export type DigestKind = 'repo' | 'alert' | 'agent';
+
+/** A digest, or a scope with data but no digest yet (updatedAt null). */
+export interface DigestInfo {
+  scope: string;
+  kind: DigestKind;
+  label: string;
+  content: string;
+  tokens: number;
+  /** Newest source timestamp it covers. */
+  sourceVersion: number;
+  updatedAt: number | null;
+  noteId: string | null;
+  /** Its sources changed since. */
+  stale: boolean;
+  running: boolean;
+}
+
+/** A fact the nightly consolidation saw at least three times, proposed for the profile. */
+export interface ProfileSuggestion {
+  id: string;
+  section: string;
+  text: string;
+  /** The episodic note ids it rests on. */
+  evidence: string[];
+  status: 'pending' | 'applied' | 'dismissed';
+  createdAt: number;
+}
+
 /** Metrics › Brain. */
 export interface BrainMetrics {
   from: number;
@@ -77,4 +116,9 @@ export interface BrainMetrics {
   usdSavedByCaching: number;
   trimmedTurns: number;
   tokensSavedByTrimming: number;
+  consolidation: { runs: number; merged: number; deleted: number; suggestions: number };
+  digestsRefreshed: number;
+  episodic: { written: number; nothingNew: number };
+  exemplars: number;
+  profileSuggestionsApplied: number;
 }

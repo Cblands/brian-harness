@@ -201,9 +201,10 @@ export class AgentRunsSource implements InboxSource {
       const agent = this.repos.agents.get(r.agentId);
       const name = agent?.name ?? 'Deleted agent';
       const failed = r.status === 'error';
-      const target: NavTarget | null = r.conversationId
-        ? { view: 'chat', conversationId: r.conversationId, ...(r.messageId ? { messageId: r.messageId } : {}) }
-        : null;
+      // The nightly consolidation's flagged runs are about profile suggestions waiting in the Brain view.
+      const brainTarget: NavTarget | null = agent?.action === 'consolidate' && !failed ? { view: 'brain', tab: 'suggestions' } : null;
+      const target: NavTarget | null =
+        brainTarget ?? (r.conversationId ? { view: 'chat', conversationId: r.conversationId, ...(r.messageId ? { messageId: r.messageId } : {}) } : null);
       return {
         id: `${this.kind}:${r.id}`,
         sourceKind: failed ? 'agent_run_failed' : 'agent_run',
