@@ -1,0 +1,245 @@
+import type { z } from 'zod';
+import { AUTONOMY_LABELS } from '@shared/autonomy';
+import type { ActionProposal, JobKind, NavTarget } from '@shared/types';
+import { OBSERVE_MESSAGE, type AutonomyDecision } from './autonomy';
+import type { Notifier } from '../chat/orchestrator';
+import type { Repos } from '../db/repos/index';
+import type { JobHandle, Jobs } from '../jobs/jobs';
+import type { Tracker } from '../metrics/metrics';
+
+/** Default lifetime of an undecided proposal. */
+export const PROPOSAL_TTL_MS = 7 * 86_400_000;
+
+/** Handed to an executor: which proposal it runs (for audit rows), who asked, and its job. */
+export interface ExecCtx {
+  proposalId: string;
+  actor: 'user' | 'agent';
+  job: JobHandle;
+}
+
+/** Runs one task kind's action. Registered once; `run` is only ever called by Proposals. */
+export interface Executor<A = unknown> {
+  taskKind: string;
+  integration: string;
+  schema: z.ZodType<A>;
+  /** Processes row for the execution (default: kind 'proposal', id `proposal:<id>`). */
+  jobKind?: JobKind;
+  jobId?(action: A): string;
+  prId?(action: A): string | null;
+  target?(action: A): NavTarget | null;
+  /** Whether Stop can interrupt it (multi-step writes only). */
+  cancellable?: boolean;
+  /** Executes; returns a small JSON-able result stored on the proposal. Throw to fail. */
+  run(action: A, ctx: ExecCtx): Promise<unknown>;
+  /** One line for the report item after an unattended execution. */
+  describe?(action: A, result: unknown): string;
+}
+
+export interface ProposeInput {
+  taskKind: string;
+  action: unknown;
+  title: string;
+  preview: string;
+  source: { kind: string; id: string | null };
+  /** Set when an agent asks: it may never exceed the kind's level; trusted skips the approval click. */
+  agent?: { id: string; trusted: boolean } | null;
+  /** The user explicitly confirmed this very action (a button and its confirm dialog). */
+  confirmed?: boolean;
+  expiresInMs?: number;
+}
+
+export interface ProposeResult {
+  proposal: ActionProposal;
+  /** True when the action ran as part of this call. */
+  executed: boolean;
+  result: unknown;
+  decision: AutonomyDecision;
+}
+
+export interface ProposalsDeps {
+  repos: Pick<Repos, 'proposals' | 'autonomy'>;
+  jobs: Pick<Jobs, 'start'>;
+  tracker?: Pick<Tracker, 'track'>;
+  notifier?: Notifier;
+  /** Inbox recount (proposal rows appeared, changed or went away). */
+  onChanged(): void;
+  now?(): number;
+}
+
+/**
+ * The write queue. Every write is proposed here; the autonomy dial
+ * decides whether it is refused (observe), left for approval (propose / act_with_approval
+ * without a confirm), or executed now (a confirm, a trusted agent, or act_and_report).
+ * Execution runs as a jobs.ts job outside the concurrency limit, and executors write
+ * audit rows carrying the proposal id.
+ */
+export class Proposals {
+  private readonly executors = new Map<string, Executor<never>>();
+  private readonly now: () => number;
+
+  constructor(private readonly deps: ProposalsDeps) {
+    this.now = deps.now ?? Date.now;
+  }
+
+  register<A>(e: Executor<A>): void {
+    this.executors.set(e.taskKind, e as unknown as Executor<never>);
+  }
+
+  /** Where a proposal's row links to (its review page, PR row, …). */
+  targetOf(p: ActionProposal): NavTarget | null {
+    const e = this.executors.get(p.taskKind) as Executor<unknown> | undefined;
+    try {
+      return e?.target?.(p.action) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  has(taskKind: string): boolean {
+    return this.executors.has(taskKind);
+  }
+
+  private executor(kind: string): Executor<unknown> {
+    const e = this.executors.get(kind);
+    if (!e) throw new Error(`Brian can't perform ${kind} yet`);
+    return e as unknown as Executor<unknown>;
+  }
+
+  async propose(input: ProposeInput): Promise<ProposeResult> {
+    const { repos, tracker } = this.deps;
+    const exec = this.executor(input.taskKind);
+    const action = exec.schema.parse(input.action);
+    const decision = repos.autonomy.decide(input.taskKind, { confirmed: input.confirmed, agent: input.agent });
+    if (decision === 'blocked') throw new Error(OBSERVE_MESSAGE(input.taskKind));
+    // A newer proposal for the same thing replaces an undecided older one.
+    for (const old of repos.proposals.list({ status: 'proposed', sourceKind: input.source.kind, sourceId: input.source.id ?? undefined })) {
+      if (old.taskKind === input.taskKind && input.source.id)
+        repos.proposals.transition(old.id, ['proposed'], 'rejected', { errorText: 'Superseded by a newer proposal', decidedAt: this.now() });
+    }
+    const proposal = repos.proposals.create({
+      taskKind: input.taskKind,
+      integration: exec.integration,
+      title: input.title,
+      action,
+      previewMd: input.preview,
+      sourceKind: input.source.kind,
+      sourceId: input.source.id,
+      agentId: input.agent?.id ?? null,
+      actor: input.agent ? 'agent' : 'user',
+      expiresAt: this.now() + (input.expiresInMs ?? PROPOSAL_TTL_MS),
+    });
+    tracker?.track('proposal_created', {
+      refKind: 'proposal',
+      refId: proposal.id,
+      meta: { taskKind: input.taskKind, source: input.source.kind, decision, actor: proposal.actor },
+    });
+    if (decision !== 'execute') {
+      this.deps.onChanged();
+      return { proposal, executed: false, result: null, decision };
+    }
+    repos.proposals.transition(proposal.id, ['proposed'], 'approved', { decidedAt: this.now() });
+    tracker?.track('proposal_approved', {
+      refKind: 'proposal',
+      refId: proposal.id,
+      meta: { taskKind: input.taskKind, by: input.confirmed ? 'user' : 'autonomy' },
+    });
+    // A report item follows whenever nobody clicked for this exact action.
+    const report = repos.autonomy.level(input.taskKind) === 'act_and_report' || !input.confirmed;
+    const result = await this.execute(repos.proposals.get(proposal.id)!, exec, report);
+    return { proposal: repos.proposals.get(proposal.id)!, executed: true, result, decision };
+  }
+
+  /**
+   * The user approved a waiting proposal. At Propose the kind can't run; `raise` lifts it to
+   * Act with approval first (an explicit choice, like the old "turn posting on?" prompt).
+   */
+  async approve(id: string, opts: { raise?: boolean } = {}): Promise<ProposeResult> {
+    const { repos, tracker } = this.deps;
+    this.expire();
+    const p = repos.proposals.get(id);
+    if (!p) throw new Error('Unknown proposal');
+    if (p.status !== 'proposed') throw new Error(`This proposal is already ${p.status}`);
+    const exec = this.executor(p.taskKind);
+    const level = repos.autonomy.level(p.taskKind);
+    if (level === 'observe' || level === 'propose') {
+      if (!opts.raise)
+        throw new Error(
+          `${p.taskKind} is set to ${AUTONOMY_LABELS[level].label}, so this proposal can't run. Raise it to Act with approval in Settings › Autonomy.`,
+        );
+      repos.autonomy.set(p.taskKind, 'act_with_approval');
+    }
+    if (!repos.proposals.transition(id, ['proposed'], 'approved', { decidedAt: this.now() })) throw new Error('This proposal was decided meanwhile');
+    tracker?.track('proposal_approved', { refKind: 'proposal', refId: id, meta: { taskKind: p.taskKind, by: 'user' } });
+    const result = await this.execute(repos.proposals.get(id)!, exec, false);
+    return { proposal: repos.proposals.get(id)!, executed: true, result, decision: 'execute' };
+  }
+
+  reject(id: string): ActionProposal {
+    const { repos, tracker } = this.deps;
+    const p = repos.proposals.get(id);
+    if (!p) throw new Error('Unknown proposal');
+    if (!repos.proposals.transition(id, ['proposed'], 'rejected', { decidedAt: this.now() })) throw new Error(`This proposal is already ${p.status}`);
+    tracker?.track('proposal_rejected', { refKind: 'proposal', refId: id, meta: { taskKind: p.taskKind } });
+    this.deps.onChanged();
+    return repos.proposals.get(id)!;
+  }
+
+  /** Marks undecided proposals past their expiry as expired. */
+  expire(): number {
+    const n = this.deps.repos.proposals.expireDue(this.now());
+    if (n) this.deps.onChanged();
+    return n;
+  }
+
+  private async execute(p: ActionProposal, exec: Executor<unknown>, report: boolean): Promise<unknown> {
+    const { repos } = this.deps;
+    const action = p.action;
+    repos.proposals.transition(p.id, ['approved'], 'executing');
+    const job = this.deps.jobs.start({
+      id: exec.jobId?.(action) ?? `proposal:${p.id}`,
+      kind: exec.jobKind ?? 'proposal',
+      prId: exec.prId?.(action) ?? null,
+      title: p.title,
+      detail: p.taskKind,
+      target: exec.target?.(action) ?? null,
+      queued: false, // writes are quick; they never wait behind model jobs
+      cancellable: exec.cancellable ?? false,
+    });
+    job.log(`Proposal ${p.id} (${p.taskKind}) ${p.actor === 'agent' ? 'from an agent' : 'from you'}`);
+    try {
+      const result = await exec.run(action, { proposalId: p.id, actor: p.actor, job });
+      repos.proposals.transition(p.id, ['executing'], 'executed', { result: result ?? null, executedAt: this.now() });
+      job.end();
+      if (report) {
+        this.deps.notifier?.notify({
+          sourceKind: 'proposal_report',
+          sourceId: p.id,
+          dedupeKey: `proposal_report:${p.id}`,
+          title: `Done: ${p.title}`,
+          body: exec.describe?.(action, result) ?? `${p.taskKind} ran without asking (${p.actor === 'agent' ? 'agent' : 'Act and report'})`,
+          target: exec.target?.(action) ?? { view: 'processes', focusId: job.id },
+          tier: p.actor === 'agent' ? 'attention' : 'activity',
+        });
+      }
+      return result;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      repos.proposals.transition(p.id, ['executing'], 'failed', { errorText: msg, executedAt: this.now() });
+      job.end({ error: msg });
+      if (p.actor === 'agent') {
+        this.deps.notifier?.notify({
+          sourceKind: 'proposal_failed',
+          sourceId: p.id,
+          dedupeKey: `proposal_failed:${p.id}`,
+          title: `Failed: ${p.title}`,
+          body: msg.slice(0, 300),
+          target: { view: 'processes', focusId: job.id },
+          tier: 'attention',
+        });
+      }
+      throw e;
+    } finally {
+      this.deps.onChanged();
+    }
+  }
+}

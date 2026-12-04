@@ -14,14 +14,17 @@ import m011 from './migrations/011_processes.sql?raw';
 import m012 from './migrations/012_pr_local_change.sql?raw';
 import m013 from './migrations/013_review_agent.sql?raw';
 import m014 from './migrations/014_inbox_tiers.sql?raw';
+import m015 from './migrations/015_autonomy.sql?raw';
+import m016 from './migrations/016_proposals.sql?raw';
 import prCommentResolver from '../personas/pr-comment-resolver.md?raw';
 import codeReviewEngineer from '../personas/code-review-engineer.md?raw';
 import { DEFAULT_PERSONAS, DEFAULT_SETTINGS, SEED_MODELS } from './seed';
+import { Autonomy } from '../autonomy/autonomy';
 
 export type DB = Database.Database;
 
 /** Ordered migrations; index + 1 is the PRAGMA user_version after applying. Append only. */
-export const MIGRATIONS: string[] = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010, m011, m012, m013, m014];
+export const MIGRATIONS: string[] = [m001, m002, m003, m004, m005, m006, m007, m008, m009, m010, m011, m012, m013, m014, m015, m016];
 
 /** Built-in personas: inserted once by key; user edits are kept; they can't be deleted. */
 export const BUILTIN_PERSONAS = [
@@ -80,6 +83,7 @@ function seed(db: DB): void {
   db.transaction(() => {
     for (const m of SEED_MODELS) upsertModel.run(m);
     for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insertSetting.run(k, v);
+    new Autonomy(db).seed(now);
     const personaCount = (db.prepare('SELECT COUNT(*) AS n FROM personas WHERE builtin_key IS NULL').get() as { n: number }).n;
     if (personaCount === 0) {
       const ins = db.prepare('INSERT INTO personas (id, name, system_prompt, created_at, updated_at) VALUES (?, ?, ?, ?, ?)');

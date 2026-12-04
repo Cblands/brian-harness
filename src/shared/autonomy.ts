@@ -1,0 +1,48 @@
+/**
+ * The autonomy dial: how far Brian may go on its own for each kind of
+ * write. Levels are ordered; enforcement lives in src/main/autonomy.ts.
+ */
+export const AUTONOMY_LEVELS = ['observe', 'propose', 'act_with_approval', 'act_and_report'] as const;
+export type AutonomyLevel = (typeof AUTONOMY_LEVELS)[number];
+
+export const AUTONOMY_LABELS: Record<AutonomyLevel, { label: string; explain: string }> = {
+  observe: { label: 'Observe', explain: 'Read only. Brian never creates this action; its buttons are hidden.' },
+  propose: { label: 'Propose', explain: 'Brian drafts the action as a proposal in the Inbox; it cannot run from the app.' },
+  act_with_approval: { label: 'Act with approval', explain: 'Runs after you approve it (your confirm on a button counts as approval).' },
+  act_and_report: { label: 'Act and report', explain: 'Runs immediately without asking; an Inbox item reports what was done.' },
+};
+
+export function autonomyRank(level: AutonomyLevel): number {
+  return AUTONOMY_LEVELS.indexOf(level);
+}
+
+export function isAutonomyLevel(v: unknown): v is AutonomyLevel {
+  return typeof v === 'string' && (AUTONOMY_LEVELS as readonly string[]).includes(v);
+}
+
+/**
+ * Every write-capable task kind. Kinds for integrations Brian does not have yet (Slack, Gmail,
+ * Jira) are seeded at observe so the Autonomy page is complete; `placeholder` marks them.
+ */
+export const TASK_KINDS = [
+  { kind: 'github.pr_review_post', integration: 'github', label: 'Post a review on a teammate’s PR', def: 'observe' },
+  { kind: 'github.comment_actions', integration: 'github', label: 'Reply to and resolve review threads on my PR', def: 'observe' },
+  { kind: 'github.merge', integration: 'github', label: 'Merge my PR', def: 'observe' },
+  { kind: 'github.close', integration: 'github', label: 'Close my PR', def: 'observe' },
+  { kind: 'github.push', integration: 'github', label: 'Push a local commit (conflict resolution) to my PR branch', def: 'observe' },
+  { kind: 'slack.post', integration: 'slack', label: 'Post a Slack reply', def: 'observe', placeholder: true },
+  { kind: 'gmail.label', integration: 'gmail', label: 'Label an email', def: 'observe', placeholder: true },
+  { kind: 'gmail.send', integration: 'gmail', label: 'Send an email', def: 'observe', placeholder: true },
+  { kind: 'jira.comment', integration: 'jira', label: 'Comment on a Jira ticket', def: 'observe', placeholder: true },
+  { kind: 'jira.transition', integration: 'jira', label: 'Transition a Jira ticket', def: 'observe', placeholder: true },
+] as const satisfies readonly { kind: string; integration: string; label: string; def: AutonomyLevel; placeholder?: boolean }[];
+
+export interface TaskTypeInfo {
+  kind: string;
+  integration: string;
+  label: string;
+  autonomy: AutonomyLevel;
+  /** No executor yet. */
+  placeholder: boolean;
+  updatedAt: number;
+}

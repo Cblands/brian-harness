@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { BrainNote, GitHubStatus, PrListItem, PrReviewers, PrReviewInfo, PrRow } from '../types';
+import type { AutonomyLevel } from '../autonomy';
+import type { ActionProposal, BrainNote, GitHubStatus, PrListItem, PrReviewers, PrReviewInfo, PrRow } from '../types';
 import { id, modelId, providerId } from './common';
 
 export const prsRequests = {
@@ -33,13 +34,15 @@ export interface PrsResponses {
     pr: PrRow | null;
     note: BrainNote | null;
     history: PrReviewInfo[];
+    autonomy: AutonomyLevel;
+    proposal: ActionProposal | null;
   };
-  'prs:postReview': { url: string | null };
+  'prs:postReview': { review: PrReviewInfo; proposal: ActionProposal; executed: boolean };
   'prs:reviewDefaults': { accountId: string | null; providerId: string | null; modelId: string | null };
   'prs:seen': number;
   'prs:reviewers': PrReviewers;
-  'prs:merge': void;
-  'prs:close': void;
+  'prs:merge': { proposal: ActionProposal; executed: boolean };
+  'prs:close': { proposal: ActionProposal; executed: boolean };
 }
 
 export interface PrsPushes {

@@ -1,23 +1,35 @@
 import type { PrListItem } from '@shared/types';
 import { api } from '../../api';
-import { useData } from '../../stores/data';
+import { levelOf, useData } from '../../stores/data';
+import { confirmWrite } from '../Autonomy';
 
 export function openOnGitHub(p: PrListItem): void {
   void api.invoke('prs:seen', { prId: p.id });
   window.open(p.url, '_blank');
 }
 
-/** Merge or close, after a confirm. */
+/**
+ * Merge or close, per the kind's autonomy: a confirm at Act with approval (the confirm is the
+ * approval), none at Act and report, and at Propose a proposal in the Inbox.
+ */
 export async function writeAction(p: PrListItem, what: 'merge' | 'close'): Promise<void> {
   const { notify } = useData.getState();
+  const kind = what === 'merge' ? 'github.merge' : 'github.close';
+  const level = levelOf(await api.invoke('autonomy:list'), kind);
   const method = (p.mergeMethod ?? 'MERGE').toLowerCase();
   const q =
     what === 'merge'
       ? `Merge ${p.repo}#${p.number} into ${p.baseRef} (${method === 'merge' ? 'merge commit' : method})?`
       : `Close ${p.repo}#${p.number} without merging?`;
-  if (!confirm(q)) return;
-  await api.invoke(what === 'merge' ? 'prs:merge' : 'prs:close', { prId: p.id });
-  notify(what === 'merge' ? `Merged ${p.repo}#${p.number}` : `Closed ${p.repo}#${p.number}`);
+  if (!confirmWrite(level, q)) return;
+  const r = await api.invoke(what === 'merge' ? 'prs:merge' : 'prs:close', { prId: p.id });
+  notify(
+    !r.executed
+      ? `Proposal added to the Inbox (${kind} is set to Propose)`
+      : what === 'merge'
+        ? `Merged ${p.repo}#${p.number}`
+        : `Closed ${p.repo}#${p.number}`,
+  );
 }
 
 /** Starts a conflict resolution with the default Claude account after a confirm (the conflicts badge). */

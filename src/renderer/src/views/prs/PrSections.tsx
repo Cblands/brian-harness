@@ -1,5 +1,6 @@
 import type { GitHubStatus, PrListItem } from '@shared/types';
 import { PrTable } from './PrTable';
+import type { WriteLevels } from './shared';
 
 /** The Mine, Starred and Team tables, and the notes under them (PRs hidden by age, nothing matched). */
 export function PrSections({
@@ -10,6 +11,7 @@ export function PrSections({
   team,
   focusId,
   star,
+  write,
   hiddenByAge,
   onShowAll,
 }: {
@@ -20,21 +22,22 @@ export function PrSections({
   team: PrListItem[];
   focusId?: string;
   star: { isStarred(login: string | null): boolean; toggle(login: string): void };
+  write: WriteLevels;
   hiddenByAge: number;
   onShowAll(): void;
 }) {
   return (
     <>
       <h2>Mine ({mine.length})</h2>
-      <PrTable rows={mine} mine focusId={focusId} star={star} checking={!!status?.polling} />
+      <PrTable rows={mine} mine focusId={focusId} star={star} write={write} checking={!!status?.polling} />
       <h2>★ Starred ({starredRows.length})</h2>
       {starredRows.length ? (
-        <PrTable rows={starredRows} mine={false} focusId={focusId} star={star} checking={!!status?.polling} />
+        <PrTable rows={starredRows} mine={false} focusId={focusId} star={star} write={write} checking={!!status?.polling} />
       ) : (
         <div className="muted small">Star people (☆ next to an author) to keep their PRs up here.</div>
       )}
       <h2>Team ({team.length})</h2>
-      <PrTable rows={team} mine={false} focusId={focusId} star={star} checking={!!status?.polling} />
+      <PrTable rows={team} mine={false} focusId={focusId} star={star} write={write} checking={!!status?.polling} />
       {hiddenByAge > 0 && (
         <p className="muted small">
           {hiddenByAge} open PR{hiddenByAge === 1 ? '' : 's'} with no activity in that window are hidden.{' '}

@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { BrainNote, PrCommentReview, PrRow } from '../types';
+import type { AutonomyLevel } from '../autonomy';
+import type { ActionProposal, BrainNote, PrCommentReview, PrRow } from '../types';
 import { id, modelId, providerId } from './common';
 
 export const commentReviewsRequests = {
@@ -22,6 +23,6 @@ export const commentReviewsRequests = {
 
 export interface CommentReviewsResponses {
   'prs:commentReview': PrCommentReview;
-  'prs:getCommentReview': { review: PrCommentReview; pr: PrRow | null; note: BrainNote | null };
-  'prs:performCommentActions': { ok: number; failed: number };
+  'prs:getCommentReview': { review: PrCommentReview; pr: PrRow | null; note: BrainNote | null; autonomy: AutonomyLevel; proposal: ActionProposal | null };
+  'prs:performCommentActions': { review: PrCommentReview; proposal: ActionProposal; executed: boolean };
 }

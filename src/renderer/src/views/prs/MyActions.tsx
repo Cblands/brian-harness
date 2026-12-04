@@ -1,16 +1,18 @@
 import { type ReactNode, useState } from 'react';
 import type { PrListItem } from '@shared/types';
+import type { AutonomyLevel } from '@shared/autonomy';
 import { mergeBadge } from '@shared/mergeBadge';
 import { api } from '../../api';
 import { useData } from '../../stores/data';
+import { writeLabel } from '../Autonomy';
 import { openOnGitHub, writeAction } from './actions';
 import { FailedLine, JobStop, LinkLine, RunningLine } from './actionLines';
 import { ActionsMenu } from './ActionsMenu';
 import { ChoicePopover } from './ChoicePopover';
-import { isClaudeSubscription, type Choice, type MenuItem } from './shared';
+import { isClaudeSubscription, type Choice, type MenuItem, type WriteLevels } from './shared';
 
 /** My PRs: comment review and conflict resolution status lines, and an Actions menu. */
-export function MyActions({ p }: { p: PrListItem }) {
+export function MyActions({ p, write }: { p: PrListItem; write: WriteLevels }) {
   const { navigate, jobs, accounts, showError, notify } = useData();
   const [picker, setPicker] = useState<'comments' | 'conflicts' | null>(null);
   const merge = mergeBadge(p);
@@ -51,6 +53,8 @@ export function MyActions({ p }: { p: PrListItem }) {
   const startConflictsWith = (ch: Choice) =>
     api.invoke('prs:resolveConflicts', { prId: p.id, accountId: ch.accountId, modelId: ch.modelId }).then(() => notify('Resolving conflicts; see Processes'));
   const method = (p.mergeMethod ?? 'MERGE').toLowerCase();
+  const writeHint = (l: AutonomyLevel) =>
+    l === 'propose' ? 'set to Propose: adds a proposal to the Inbox' : l === 'act_and_report' ? 'runs without asking (Act and report)' : undefined;
   const noComments = unresolved === 0 ? (p.unresolvedThreads === null ? 'unresolved threads not checked yet' : 'no unresolved threads') : false;
   const conflictBlock = !conflicts ? 'no merge conflicts' : kRunning ? 'already running' : !hasClaude ? 'needs a Claude subscription account' : false;
   const items: MenuItem[] = [
@@ -86,13 +90,31 @@ export function MyActions({ p }: { p: PrListItem }) {
           { key: 'conflicts-with', label: 'Resolve conflicts with…', disabled: conflictBlock, run: () => setPicker('conflicts') },
         ]),
     'sep',
-    {
-      key: 'merge',
-      label: `Merge (${method === 'merge' ? 'merge commit' : method})`,
-      disabled: merge?.canMerge ? false : `not mergeable: ${merge?.title ?? 'merge state unknown'}`,
-      run: () => void writeAction(p, 'merge').catch(showError),
-    },
-    { key: 'close', label: 'Close PR', danger: true, run: () => void writeAction(p, 'close').catch(showError) },
+    ...(write.merge !== 'observe'
+      ? [
+          {
+            key: 'merge',
+            label: writeLabel(write.merge, `Merge (${method === 'merge' ? 'merge commit' : method})`),
+            hint: writeHint(write.merge),
+            disabled: merge?.canMerge ? false : `not mergeable: ${merge?.title ?? 'merge state unknown'}`,
+            run: () => void writeAction(p, 'merge').catch(showError),
+          },
+        ]
+      : []),
+    ...(write.close !== 'observe'
+      ? [
+          {
+            key: 'close',
+            label: writeLabel(write.close, 'Close PR'),
+            hint: writeHint(write.close),
+            danger: true,
+            run: () => void writeAction(p, 'close').catch(showError),
+          },
+        ]
+      : []),
+    ...(write.merge === 'observe' || write.close === 'observe'
+      ? [{ key: 'observe', label: 'Merge / close hidden (Observe)', hint: 'Settings › Autonomy', run: () => navigate({ view: 'settings', tab: 'autonomy' }) }]
+      : []),
     'sep',
     { key: 'gh', label: 'Open on GitHub ↗', run: () => openOnGitHub(p) },
     ...(c || k

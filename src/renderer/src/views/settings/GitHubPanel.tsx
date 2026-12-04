@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { GitHubSettings, ReviewEffort } from '@shared/types';
 import { REVIEW_EFFORTS } from '@shared/types';
 import { INBOX_KINDS } from '@shared/inboxTiers';
+import { AUTONOMY_LABELS } from '@shared/autonomy';
 import { api, formatRelative } from '../../api';
 import { useIpcQuery } from '../../hooks/useIpcQuery';
 import { useSettings } from '../../hooks/useSettings';
@@ -70,6 +71,7 @@ export function GitHubPanel() {
         />
         <ListEditor label="Only these owners" placeholder="org or user (empty = anywhere)" values={g.owners} onChange={(owners) => void save({ owners })} />
       </div>
+      <GitHubWrites />
       <div className="card stack">
         <strong>Inbox notifications</strong>
         <span className="muted small">
@@ -161,6 +163,32 @@ export function GitHubPanel() {
           reviews. Other accounts and models always review the diff only. Effort applies to Claude Code in reviews, comment reviews and conflict resolution.
         </span>
       </div>
+    </div>
+  );
+}
+
+/** Summary of the GitHub task kinds' autonomy, linking to Settings › Autonomy. */
+function GitHubWrites() {
+  const { taskTypes, navigate } = useData();
+  const gh = taskTypes.filter((t) => t.integration === 'github');
+  return (
+    <div className="card stack" data-testid="github-writes">
+      <strong>Write actions</strong>
+      <span className="small">
+        {gh.map((t, i) => (
+          <span key={t.kind}>
+            {i > 0 && ' · '}
+            {t.kind.replace('github.', '').replace(/_/g, ' ')}: <strong>{AUTONOMY_LABELS[t.autonomy].label}</strong>
+          </span>
+        ))}
+      </span>
+      <span className="muted small">
+        Posting reviews, replying to and resolving threads, pushing conflict resolutions, merge and close each follow their autonomy level. Pushes are never
+        forced, and every write is recorded in the audit log.{' '}
+        <button className="link" onClick={() => navigate({ view: 'settings', tab: 'autonomy' })}>
+          Change in Settings › Autonomy
+        </button>
+      </span>
     </div>
   );
 }

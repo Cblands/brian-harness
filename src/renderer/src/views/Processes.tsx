@@ -11,6 +11,7 @@ const KIND_LABEL: Record<JobKind, string> = {
   comment_review: 'Comment review',
   comment_actions: 'Posting to GitHub',
   conflict_resolution: 'Conflict resolution',
+  proposal: 'Approved action',
 };
 
 const FINISHED_SHOWN = 50;

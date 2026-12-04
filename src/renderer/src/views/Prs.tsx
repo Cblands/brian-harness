@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, formatRelative } from '../api';
-import { useData } from '../stores/data';
+import { levelOf, useData } from '../stores/data';
 import { useStarred } from '../components/Star';
 import { useIpcQuery } from '../hooks/useIpcQuery';
 import { PollError } from './prs/PollError';
 import { PrFilters } from './prs/PrFilters';
 import { PrSections } from './prs/PrSections';
-import type { ActiveWithin } from './prs/shared';
+import type { ActiveWithin, WriteLevels } from './prs/shared';
 
 /** Open PRs (mine + team) from GitHub via gh, with local AI reviews for other people's PRs. */
 export function PrsView({ focusId }: { focusId?: string }) {
-  const { showError } = useData();
+  const { showError, taskTypes } = useData();
   const { data: items, reload: reloadItems } = useIpcQuery('prs:list', { on: 'prs:changed', onError: showError });
   const { data: status, reload: reloadStatus, setData: setStatus } = useIpcQuery('github:status', { on: 'prs:changed', onError: showError });
   const [repo, setRepo] = useState('');
@@ -61,6 +61,7 @@ export function PrsView({ focusId }: { focusId?: string }) {
   const starredRows = others.filter((p) => isStarred(p.authorLogin));
   const team = others.filter((p) => !isStarred(p.authorLogin));
   const star = { isStarred, toggle };
+  const write: WriteLevels = { merge: levelOf(taskTypes, 'github.merge'), close: levelOf(taskTypes, 'github.close') };
   const setupNeeded = status && status.lastPollAt !== null && (!status.ghAvailable || !status.loggedIn);
 
   return (
@@ -128,6 +129,7 @@ export function PrsView({ focusId }: { focusId?: string }) {
             team={team}
             focusId={focusId}
             star={star}
+            write={write}
             hiddenByAge={hiddenByAge}
             onShowAll={() => setActiveWithin('any')}
           />

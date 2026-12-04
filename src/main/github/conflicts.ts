@@ -9,6 +9,7 @@ import type { Tracker } from '../metrics/metrics';
 import type { JobHandle, Jobs } from '../jobs/jobs';
 import type { GhClient } from './client';
 import { readGitHubSettings } from './monitor';
+import type { ExecCtx } from '../autonomy/proposals';
 import { effortArg } from './jobLog';
 import { startPrJob } from './prJob';
 import { WorktreeAgent } from '../code/worktreeAgent';
@@ -236,12 +237,12 @@ export class ConflictResolver {
 
   /**
    * Pushes the local merge to the PR branch. Plain push: fails (safely) if the branch moved.
-   * Audit-logged.
+   * Only the github.push executor calls this; audit-logged with the proposal id.
    */
-  async push(id: string): Promise<{ branch: string }> {
+  async push(id: string, ctx: ExecCtx): Promise<{ branch: string }> {
     const { repos } = this.deps;
     const r = this.validatePush(id);
-    await this.agent.push(r.worktreePath!, r.headRef, { prId: r.prId, conflictId: r.id, files: r.files });
+    await this.agent.push(r.worktreePath!, r.headRef, ctx, { prId: r.prId, conflictId: r.id, files: r.files });
     await this.removeWorktree(r);
     repos.conflicts.update(id, { status: 'pushed', pushedAt: Date.now(), worktreePath: null });
     // The branch now contains the base: GitHub recomputes mergeability, so stop showing

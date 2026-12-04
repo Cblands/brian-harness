@@ -5,6 +5,9 @@ import { Jobs } from '../src/main/jobs/jobs';
 import { FakeBackend } from './helpers/backends';
 import { prRow, testDb } from './helpers/db';
 import { testOrchestrator } from './helpers/orchestrator';
+import { makeWrites } from './helpers/writes';
+import { Proposals } from '../src/main/autonomy/proposals';
+import { z } from 'zod';
 
 const DIFF = [
   'diff --git a/src/pay.ts b/src/pay.ts',
@@ -201,15 +204,22 @@ describe('PrReviewer posting', () => {
     expect(repos.brainNotes.get(r.noteId!)!.body).not.toContain('brian-review');
 
     const sel = { event: 'REQUEST_CHANGES' as const, body: 'One question.', comments: [{ id: 'C1', body: 'Was the new argument intended?' }] };
-    await expect(reviewer.post(r.id, { ...sel, body: '' })).rejects.toThrow(/needs an overall comment/);
+    const { writes } = makeWrites(repos, { reviewer });
+    await expect(writes.postReview(r.id, sel)).rejects.toThrow(/set to Observe/);
+    expect(repos.proposals.list()).toHaveLength(0); // observe: not even a proposal
+    repos.autonomy.set('github.pr_review_post', 'act_with_approval');
+    await expect(writes.postReview(r.id, { ...sel, body: '' })).rejects.toThrow(/needs an overall comment/);
 
     setFail('HTTP 422: Line could not be resolved');
-    await expect(reviewer.post(r.id, sel)).rejects.toThrow(/GitHub rejected the review: HTTP 422/);
+    await expect(writes.postReview(r.id, sel)).rejects.toThrow(/GitHub rejected the review: HTTP 422/);
     expect(repos.prReviews.get(r.id)!.postedAt).toBeNull();
+    expect(repos.proposals.list()[0]).toMatchObject({ status: 'failed', taskKind: 'github.pr_review_post' });
     setFail(null);
 
-    await reviewer.post(r.id, sel);
-    expect(repos.prReviews.get(r.id)).toMatchObject({ postedEvent: 'REQUEST_CHANGES', postedUrl: 'https://github.com/o/r/pull/5#pullrequestreview-1' });
+    const posted = await writes.postReview(r.id, sel);
+    expect(posted.executed).toBe(true);
+    expect(posted.proposal.status).toBe('executed');
+    expect(posted.review).toMatchObject({ postedEvent: 'REQUEST_CHANGES', postedUrl: 'https://github.com/o/r/pull/5#pullrequestreview-1' });
     const post = calls.filter((c) => c.args.includes('POST'));
     expect(post.at(-1)!.args).toEqual(['api', '-X', 'POST', 'repos/o/r/pulls/5/reviews', '--input', '-']);
     expect(JSON.parse(post.at(-1)!.input!)).toEqual({
@@ -218,11 +228,66 @@ describe('PrReviewer posting', () => {
       body: 'One question.',
       comments: [{ path: 'src/pay.ts', line: 12, side: 'RIGHT', body: 'Was the new argument intended?' }],
     });
-    await expect(reviewer.post(r.id, sel)).rejects.toThrow(/already posted/);
-    const audit = db.prepare("SELECT result FROM audit_log WHERE task_kind = 'github.pr_review_post' ORDER BY rowid").all() as {
+    await expect(writes.postReview(r.id, sel)).rejects.toThrow(/already posted/);
+    const audit = db.prepare("SELECT result, proposal_id FROM audit_log WHERE task_kind = 'github.pr_review_post' ORDER BY rowid").all() as {
       result: string;
+      proposal_id: string;
     }[];
     expect(audit.map((a) => a.result)).toEqual(['error', 'ok']);
+    expect(audit[1]!.proposal_id).toBe(posted.proposal.id);
     expect((db.prepare("SELECT COUNT(*) AS n FROM app_events WHERE kind = 'pr_review_posted'").get() as { n: number }).n).toBe(1);
+  });
+});
+
+describe('Posting through the autonomy dial', () => {
+  it('propose creates a waiting proposal; approving with raise posts; act_and_report posts with a report item', async () => {
+    const { repos, calls, reviewer, acct } = setup();
+    const r = await reviewer.start('o/r#5', { accountId: acct.id, providerId: 'anthropic', modelId: 'claude-sonnet-5' }).done;
+    const notes: { title: string; tier?: string }[] = [];
+    const { writes, proposals } = makeWrites(repos, { reviewer }, { notes });
+    const sel = { event: 'COMMENT' as const, body: 'Looks fine.', comments: [] };
+    repos.autonomy.set('github.pr_review_post', 'propose');
+    const proposed = await writes.postReview(r.id, sel);
+    expect(proposed.executed).toBe(false);
+    expect(proposed.proposal.status).toBe('proposed');
+    expect(proposed.proposal.previewMd).toContain('Looks fine.');
+    expect(calls.some((c) => c.args.includes('POST'))).toBe(false);
+    await expect(proposals.approve(proposed.proposal.id)).rejects.toThrow(/set to Propose/);
+    // A second click replaces the waiting proposal instead of stacking another.
+    const again = await writes.postReview(r.id, sel);
+    expect(repos.proposals.get(proposed.proposal.id)!.status).toBe('rejected');
+    const done = await proposals.approve(again.proposal.id, { raise: true });
+    expect(done.proposal.status).toBe('executed');
+    expect(repos.autonomy.level('github.pr_review_post')).toBe('act_with_approval');
+    expect(calls.filter((c) => c.args.includes('POST'))).toHaveLength(1);
+    expect(notes).toEqual([]); // the user approved: no report
+
+    const r2 = await reviewer.start('o/r#5', { accountId: acct.id, providerId: 'anthropic', modelId: 'claude-sonnet-5' }).done;
+    repos.autonomy.set('github.pr_review_post', 'act_and_report');
+    const now = await writes.postReview(r2.id, sel);
+    expect(now.executed).toBe(true);
+    expect(notes).toEqual([{ title: 'Done: Post review on o/r#5', tier: 'activity' }]);
+  });
+
+  it('expires undecided proposals after their TTL and rejects stay rejected', async () => {
+    const { repos, reviewer, acct } = setup();
+    const r = await reviewer.start('o/r#5', { accountId: acct.id, providerId: 'anthropic', modelId: 'claude-sonnet-5' }).done;
+    let t = Date.now();
+    const clocked = new Proposals({ repos, jobs: new Jobs(repos, () => {}), onChanged: () => {}, now: () => t });
+    clocked.register({ taskKind: 'github.pr_review_post', integration: 'github', schema: z.object({ reviewId: z.string() }), run: async () => null });
+    repos.autonomy.set('github.pr_review_post', 'propose');
+    const p = await clocked.propose({
+      taskKind: 'github.pr_review_post',
+      action: { reviewId: r.id },
+      title: 't',
+      preview: 'p',
+      source: { kind: 'pr_review', id: r.id },
+    });
+    expect(repos.proposals.listOpen(t)).toHaveLength(1);
+    t += 8 * 86_400_000;
+    expect(repos.proposals.listOpen(t)).toHaveLength(0);
+    expect(clocked.expire()).toBe(1);
+    expect(repos.proposals.get(p.proposal.id)!.status).toBe('expired');
+    await expect(clocked.approve(p.proposal.id, { raise: true })).rejects.toThrow(/already expired/);
   });
 });

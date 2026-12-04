@@ -1,9 +1,10 @@
+import type { AutonomyLevel } from '../autonomy';
 import type { InboxTier } from '../inboxTiers';
 import type { NavTarget } from './nav';
 
-export type InboxAction = 'open' | 'review_comments';
+export type InboxAction = 'open' | 'review_comments' | 'approve';
 
-/** One row in the attention inbox, from one of its sources: notifications. */
+/** One row in the attention inbox, from one of its sources: notifications, proposals. */
 export interface InboxItem {
   id: string;
   sourceKind: string;
@@ -26,4 +27,6 @@ export interface InboxItem {
   updatedAt: number | null;
   /** The PR the item is about (for the "Review comments" action). */
   prId?: string;
+  /** Proposal rows: what Approve would run, and whether the kind's level lets it run now. */
+  proposal?: { id: string; taskKind: string; level: AutonomyLevel; preview: string; expiresAt: number | null };
 }

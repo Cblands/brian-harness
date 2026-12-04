@@ -1,5 +1,6 @@
 import { accountsHandlers } from './accounts';
 import { appHandlers } from './app';
+import { autonomyHandlers } from './autonomy';
 import { chatHandlers } from './chat';
 import { commentReviewsHandlers } from './commentReviews';
 import { conflictsHandlers } from './conflicts';
@@ -27,16 +28,17 @@ export function createHandlers(d: HandlerDeps): Handlers {
   return {
     ...accountsHandlers(d, h),
     ...appHandlers(d),
+    ...autonomyHandlers(d),
     ...chatHandlers(d),
-    ...commentReviewsHandlers(d),
-    ...conflictsHandlers(d),
+    ...commentReviewsHandlers(d, h),
+    ...conflictsHandlers(d, h),
     ...githubHandlers(d),
     ...inboxHandlers(d),
     ...metricsHandlers(d),
     ...modelsHandlers(d),
     ...notesHandlers(d),
     ...processesHandlers(d),
-    ...prsHandlers(d),
+    ...prsHandlers(d, h),
     ...settingsHandlers(d),
     ...setupHandlers(d, h),
     ...usageHandlers(d),

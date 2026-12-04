@@ -14,4 +14,4 @@ export type NavTarget =
   | { view: 'processes'; focusId?: string }
   | { view: 'search'; q?: string };
 
-export type SettingsTab = 'accounts' | 'providers' | 'models' | 'github' | 'general';
+export type SettingsTab = 'accounts' | 'providers' | 'models' | 'github' | 'autonomy' | 'general';

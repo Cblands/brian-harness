@@ -1,9 +1,11 @@
 import type { PrListItem } from '@shared/types';
 import type { prsRequests } from '@shared/ipc/prs';
 import type { AreaHandlers, HandlerDeps } from './deps';
+import type { Helpers } from './helpers';
 
-export function prsHandlers(d: HandlerDeps) {
+export function prsHandlers(d: HandlerDeps, h: Helpers) {
   const { repos } = d;
+  const { openProposal } = h;
 
   return {
     'prs:list': () => {
@@ -53,16 +55,18 @@ export function prsHandlers(d: HandlerDeps) {
         pr,
         note: review.noteId ? repos.brainNotes.get(review.noteId) : null,
         history: repos.prReviews.forPr(review.prId),
+        autonomy: repos.autonomy.level('github.pr_review_post'),
+        proposal: openProposal('pr_review', review.id),
       };
     },
-    'prs:postReview': (r) => d.reviewer.post(r.reviewId, { event: r.event, body: r.body, comments: r.comments }),
+    'prs:postReview': (r) => d.githubWrites.postReview(r.reviewId, { event: r.event, body: r.body, comments: r.comments }),
     'prs:reviewDefaults': () => ({
       accountId: repos.settings.get('pr_review_account_id') || null,
       providerId: repos.settings.get('pr_review_provider_id') || null,
       modelId: repos.settings.get('pr_review_model_id') || null,
     }),
-    'prs:merge': (r) => d.prActions.merge(r.prId),
-    'prs:close': (r) => d.prActions.close(r.prId),
+    'prs:merge': (r) => d.githubWrites.mergeOrClose(r.prId, 'merge'),
+    'prs:close': (r) => d.githubWrites.mergeOrClose(r.prId, 'close'),
     'prs:reviewers': (r) => {
       const pr = repos.prs.get(r.prId);
       if (!pr?.nodeId) throw new Error('This PR is not fully loaded yet; refresh and try again');

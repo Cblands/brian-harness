@@ -29,3 +29,11 @@ export interface Core {
   procs: ProcessRegistry;
   changed: Changed;
 }
+
+/**
+ * A late-bound service: two services need each other, so the first one built reaches the second
+ * through this, and the stage that builds the second fills it in.
+ */
+export interface Ref<T> {
+  current: T | null;
+}

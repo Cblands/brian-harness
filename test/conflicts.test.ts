@@ -14,6 +14,7 @@ import { PrReviewer } from '../src/main/github/reviews';
 import { FakeBackend } from './helpers/backends';
 import { prRow, testDb } from './helpers/db';
 import { testOrchestrator } from './helpers/orchestrator';
+import { makeWrites } from './helpers/writes';
 import { Jobs, STOPPED } from '../src/main/jobs/jobs';
 
 const tmp = mkdtempSync(join(tmpdir(), 'brian-conflicts-'));
@@ -179,9 +180,11 @@ describe('ConflictResolver', () => {
     expect(usage).toEqual([0.03]);
     expect((db.prepare("SELECT COUNT(*) AS n FROM app_events WHERE kind = 'pr_conflicts_resolved'").get() as { n: number }).n).toBe(1);
 
+    const { writes } = makeWrites(repos, { conflictResolver: resolver });
+    await expect(writes.pushConflictResolution(r.id)).rejects.toThrow(/set to Observe/);
     expect(sh(origin, 'rev-parse', 'feature').trim()).toBe(originHead);
-    await resolver.push(r.id);
-    const pushed = repos.conflicts.get(r.id)!;
+    repos.autonomy.set('github.push', 'act_with_approval');
+    const { run: pushed } = await writes.pushConflictResolution(r.id);
     expect(pushed).toMatchObject({ status: 'pushed', worktreePath: null });
     // The conflicts badge clears at once (GitHub recomputes; the next poll brings the real state).
     expect(repos.prs.get('o/r#9')).toMatchObject({ mergeState: 'UNKNOWN', mergeable: 'UNKNOWN' });
@@ -205,7 +208,8 @@ describe('ConflictResolver', () => {
     sh(other, '-c', 'user.name=O', 'commit', '-qm', 'more');
     sh(other, 'push', '-q', 'origin', 'feature');
     const moved = sh(origin, 'rev-parse', 'feature').trim();
-    await expect(resolver.push(r.id)).rejects.toThrow(/changed on GitHub/);
+    repos.autonomy.set('github.push', 'act_with_approval');
+    await expect(makeWrites(repos, { conflictResolver: resolver }).writes.pushConflictResolution(r.id)).rejects.toThrow(/changed on GitHub/);
     expect(sh(origin, 'rev-parse', 'feature').trim()).toBe(moved);
     expect(repos.conflicts.get(r.id)!.status).toBe('ready');
     expect((db.prepare("SELECT result FROM audit_log WHERE task_kind = 'github.push'").get() as { result: string }).result).toBe('error');
@@ -259,31 +263,38 @@ describe('PrActions', () => {
     let changes = 0;
     // The background poll never resolves here: merge must not wait for it.
     const prActions = new PrActions({ repos, gh, tracker, afterWrite: () => (polls++, new Promise<void>(() => {})), onChanged: () => changes++ });
-    await expect(prActions.close('o/r#10')).rejects.toThrow(/your own PRs/);
-    await expect(prActions.merge('o/r#9')).rejects.toThrow(/Not mergeable right now \(conflicts\)/);
+    const { writes } = makeWrites(repos, { prActions });
+    const actions = { merge: (id: string) => writes.mergeOrClose(id, 'merge'), close: (id: string) => writes.mergeOrClose(id, 'close') };
+    await expect(actions.merge('o/r#9')).rejects.toThrow(/set to Observe/);
+    repos.autonomy.set('github.merge', 'act_with_approval');
+    repos.autonomy.set('github.close', 'act_with_approval');
+    await expect(actions.close('o/r#10')).rejects.toThrow(/your own PRs/);
+    await expect(actions.merge('o/r#9')).rejects.toThrow(/Not mergeable right now \(conflicts\)/);
     const pr = repos.prs.get('o/r#9')!;
     repos.prs.upsert({ ...pr, mergeable: 'MERGEABLE', mergeState: 'CLEAN' }, Date.now());
     // A double click while the first merge is in flight is refused.
-    const first = prActions.merge('o/r#9');
-    await expect(prActions.merge('o/r#9')).rejects.toThrow(/Already merging/);
+    const first = actions.merge('o/r#9');
+    await expect(actions.merge('o/r#9')).rejects.toThrow(/Already merging/);
     await first;
     // Out of the open list immediately, marked merged; no waiting for the next poll.
     expect(repos.prs.listOpen().map((p) => p.id)).not.toContain('o/r#9');
     expect(repos.prs.get('o/r#9')).toMatchObject({ closedAt: expect.any(Number) });
     expect(polls).toBe(1);
     expect(changes).toBe(1);
-    await expect(prActions.close('o/r#9')).rejects.toThrow(/already closed/);
+    await expect(actions.close('o/r#9')).rejects.toThrow(/already closed/);
     repos.prs.upsert({ ...repos.prs.get('o/r#10')!, isMine: true, url: 'https://github.com/o/r/pull/10' }, Date.now());
-    await prActions.close('o/r#10');
+    await actions.close('o/r#10');
     expect(repos.prs.listOpen().map((p) => p.id)).not.toContain('o/r#10');
     expect(gh.merged).toEqual(['https://github.com/o/r/pull/9 SQUASH']);
     expect(gh.closed).toEqual(['https://github.com/o/r/pull/10']);
     expect(polls).toBe(2);
-    const audit = db.prepare('SELECT task_kind, result FROM audit_log ORDER BY rowid').all();
+    const audit = db.prepare('SELECT task_kind, result, proposal_id IS NOT NULL AS p FROM audit_log ORDER BY rowid').all();
     expect(audit).toEqual([
-      { task_kind: 'github.merge', result: 'ok' },
-      { task_kind: 'github.close', result: 'ok' },
+      { task_kind: 'github.merge', result: 'ok', p: 1 },
+      { task_kind: 'github.close', result: 'ok', p: 1 },
     ]);
+    // Each ran as a Processes job (outside the concurrency limit), and its proposal is executed.
+    expect(repos.processes.list().filter((x) => x.kind === 'proposal' && x.status === 'completed')).toHaveLength(2);
   });
 });
 

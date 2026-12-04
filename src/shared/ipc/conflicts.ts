@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import type { BrainNote, ConflictResolution, PrRow } from '../types';
+import type { AutonomyLevel } from '../autonomy';
+import type { ActionProposal, BrainNote, ConflictResolution, PrRow } from '../types';
 import { id, modelId } from './common';
 
 export const conflictsRequests = {
@@ -16,8 +17,10 @@ export interface ConflictsResponses {
     run: ConflictResolution;
     pr: PrRow | null;
     note: BrainNote | null;
+    autonomy: AutonomyLevel;
     account: string | null;
+    proposal: ActionProposal | null;
   };
-  'prs:pushConflictResolution': { branch: string };
+  'prs:pushConflictResolution': { run: ConflictResolution; proposal: ActionProposal; executed: boolean };
   'prs:discardConflictResolution': ConflictResolution;
 }

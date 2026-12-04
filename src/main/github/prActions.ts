@@ -3,9 +3,11 @@ import { mergeBadge } from '@shared/mergeBadge';
 import type { Repos } from '../db/repos/index';
 import type { Tracker } from '../metrics/metrics';
 import type { GhClient } from './client';
+import type { ExecCtx } from '../autonomy/proposals';
 
 /**
- * Merge and close for the user's own PRs, audit-logged. Merge
+ * Merge and close for the user's own PRs, run by the github.merge / github.close executors
+ * (autonomy and approval are decided by Proposals), audit-logged with the proposal id. Merge
  * is offered only when GitHub reports the PR mergeable, uses the repo's default merge method
  * for the user, and GitHub still enforces its rules.
  */
@@ -37,24 +39,33 @@ export class PrActions {
     return pr;
   }
 
-  async merge(prId: string): Promise<void> {
+  async merge(prId: string, ctx: ExecCtx): Promise<void> {
     const pr = this.ownPr(prId, 'github.merge');
     const method = pr.mergeMethod ?? 'MERGE';
-    await this.write(pr, 'github.merge', 'merged', { method }, () => this.deps.gh.mergePr(pr.url, method));
+    ctx.job.log(`gh pr merge ${pr.url} (${method.toLowerCase()})`);
+    await this.write(pr, 'github.merge', 'merged', { method }, ctx, () => this.deps.gh.mergePr(pr.url, method));
     this.deps.tracker.track('pr_merged_by_me', { refKind: 'pr', refId: pr.id, meta: { method } });
   }
 
-  async close(prId: string): Promise<void> {
+  async close(prId: string, ctx: ExecCtx): Promise<void> {
     const pr = this.ownPr(prId, 'github.close');
-    await this.write(pr, 'github.close', 'closed', {}, () => this.deps.gh.closePr(pr.url));
+    ctx.job.log(`gh pr close ${pr.url}`);
+    await this.write(pr, 'github.close', 'closed', {}, ctx, () => this.deps.gh.closePr(pr.url));
     this.deps.tracker.track('pr_closed_by_me', { refKind: 'pr', refId: pr.id });
   }
 
-  private async write(pr: PrRow, taskKind: string, final: 'merged' | 'closed', extra: Record<string, unknown>, fn: () => Promise<void>): Promise<void> {
+  private async write(
+    pr: PrRow,
+    taskKind: string,
+    final: 'merged' | 'closed',
+    extra: Record<string, unknown>,
+    ctx: ExecCtx,
+    fn: () => Promise<void>,
+  ): Promise<void> {
     if (this.inFlight.has(pr.id)) throw new Error(`Already ${final === 'merged' ? 'merging' : 'closing'} ${pr.repo}#${pr.number}`);
     this.inFlight.add(pr.id);
     const action = { prId: pr.id, url: pr.url, ...extra };
-    const audit = { actor: 'user' as const, taskKind, integration: 'github', action };
+    const audit = { actor: ctx.actor, taskKind, integration: 'github', action, proposalId: ctx.proposalId };
     try {
       await fn();
     } catch (e) {

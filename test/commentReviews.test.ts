@@ -6,6 +6,7 @@ import { Jobs } from '../src/main/jobs/jobs';
 import { FakeBackend } from './helpers/backends';
 import { prRow, testDb } from './helpers/db';
 import { testOrchestrator } from './helpers/orchestrator';
+import { makeWrites } from './helpers/writes';
 
 const threads: ReviewThread[] = [
   {
@@ -157,9 +158,14 @@ describe('CommentReviewer', () => {
       { threadId: 'PRRT_a', kind: 'reply_and_resolve' as const, reply: 'Handled by the guard at line 99 (edited).' },
       { threadId: 'PRRT_b', kind: 'resolve' as const, reply: '' },
     ];
+    const { writes } = makeWrites(repos, { commentReviewer: reviewer });
+    await expect(writes.performCommentActions(r.id, approve)).rejects.toThrow(/set to Observe/);
+    expect(gh.posted).toEqual([]);
+
+    repos.autonomy.set('github.comment_actions', 'act_with_approval');
     gh.failReplyFor.add('PRRT_c');
-    await reviewer.perform(r.id, [...approve, { threadId: 'PRRT_c', kind: 'reply', reply: 'Because X.' }]);
-    const out = repos.commentReviews.get(r.id)!;
+    const { review: out, proposal } = await writes.performCommentActions(r.id, [...approve, { threadId: 'PRRT_c', kind: 'reply', reply: 'Because X.' }]);
+    expect(proposal.status).toBe('executed');
     expect(gh.posted).toEqual([{ threadId: 'PRRT_a', body: 'Handled by the guard at line 99 (edited).' }]);
     expect(gh.resolved).toEqual(['PRRT_a', 'PRRT_b']);
     expect(out.actions.map((a) => [a.label, a.status])).toEqual([
@@ -170,13 +176,12 @@ describe('CommentReviewer', () => {
     expect(out.actions[2]!.result).toBe('Resource not accessible');
     const audit = repos.audit.recent();
     expect(audit.map((a) => a.result).sort()).toEqual(['error', 'ok', 'ok']);
-    expect(audit.every((a) => a.integration === 'github' && a.actor === 'user')).toBe(true);
+    expect(audit.every((a) => a.integration === 'github' && a.actor === 'user' && a.proposalId === proposal.id)).toBe(true);
 
     // Clicking Perform again only retries what isn't done.
     gh.failReplyFor.clear();
-    await reviewer.perform(r.id, [...approve, { threadId: 'PRRT_c', kind: 'reply', reply: 'Because X.' }]);
-    const again = repos.commentReviews.get(r.id)!;
-    await expect(reviewer.perform(r.id, approve)).rejects.toThrow(/Nothing to perform/);
+    const { review: again } = await writes.performCommentActions(r.id, [...approve, { threadId: 'PRRT_c', kind: 'reply', reply: 'Because X.' }]);
+    await expect(writes.performCommentActions(r.id, approve)).rejects.toThrow(/Nothing to perform/);
     expect(gh.posted.map((p) => p.threadId)).toEqual(['PRRT_a', 'PRRT_c']);
     expect(gh.resolved).toEqual(['PRRT_a', 'PRRT_b']);
     expect(again.actions.every((a) => a.status === 'done')).toBe(true);
@@ -185,13 +190,14 @@ describe('CommentReviewer', () => {
 
   it('change_code posts its reply but never resolves; none/empty are skipped', async () => {
     const { repos, gh, reviewer, acct } = setup();
+    repos.autonomy.set('github.comment_actions', 'act_with_approval');
     const r = await reviewer.start('o/r#5', { accountId: acct.id, providerId: 'anthropic', modelId: null }).done;
-    await reviewer.perform(r.id, [
+    const { writes } = makeWrites(repos, { commentReviewer: reviewer });
+    const { review: out } = await writes.performCommentActions(r.id, [
       { threadId: 'PRRT_a', kind: 'change_code', reply: 'Good catch, fixing.' },
       { threadId: 'PRRT_b', kind: 'reply', reply: '' },
       { threadId: 'PRRT_c', kind: 'none', reply: 'ignored' },
     ]);
-    const out = repos.commentReviews.get(r.id)!;
     expect(gh.posted).toEqual([{ threadId: 'PRRT_a', body: 'Good catch, fixing.' }]);
     expect(gh.resolved).toEqual([]);
     expect(out.actions.map((a) => a.status)).toEqual(['done', 'skipped', 'proposed']);

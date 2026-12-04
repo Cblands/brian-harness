@@ -3,6 +3,8 @@ import type { InboxItem, NavTarget } from '@shared/types';
 import { api, formatTime } from '../api';
 import { useIpcQuery } from '../hooks/useIpcQuery';
 import { useData } from '../stores/data';
+import { approveProposal } from '../views/Autonomy';
+import { Markdown } from './Markdown';
 
 /** Shared by the Inbox view and the tray popover. */
 export function InboxList({ compact = false, limit, onOpen }: { compact?: boolean; limit?: number; onOpen(target: NavTarget): void }) {
@@ -38,18 +40,19 @@ export function InboxList({ compact = false, limit, onOpen }: { compact?: boolea
       </div>
     );
   }
-  // Mark all as read: the rows shown.
+  // Mark all as read: the rows shown, proposals excepted (they need a decision).
+  const readable = items.filter((it) => !it.proposal);
   const markAll = () =>
     act(
-      api.invoke('inbox:resolveMany', { ids: items.map((it) => it.id) }).then((n) => {
-        if (n) notify(`Marked ${n} as read`);
+      api.invoke('inbox:resolveMany', { ids: readable.map((it) => it.id) }).then((n) => {
+        if (n) notify(`Marked ${n} as read${items.length > readable.length ? '; proposals still wait for a decision' : ''}`);
       }),
     );
   return (
     <div>
       <div className="row" style={{ padding: '8px 12px' }}>
         <span className="spacer" />
-        <button disabled={!items.length} onClick={markAll} title="Acknowledge every row shown here">
+        <button disabled={!readable.length} onClick={markAll} title="Acknowledge every row shown here (proposals stay: they need Approve or Reject)">
           Mark all as read
         </button>
       </div>
@@ -89,9 +92,29 @@ function Row({ it, compact, onOpen, act }: { it: InboxItem; compact: boolean; on
         <div className="muted small">
           {it.sourceKind.replace(/_/g, ' ')} · {formatTime(it.updatedAt ?? it.createdAt)}
           {it.updatedAt ? ' (updated)' : ''}
+          {it.proposal?.expiresAt ? ` · expires ${formatTime(it.proposal.expiresAt)}` : ''}
         </div>
+        {it.proposal && !compact && (
+          <details className="small proposal-preview">
+            <summary>What it will do</summary>
+            <Markdown text={it.proposal.preview} />
+          </details>
+        )}
       </div>
       <div className="actions">
+        {it.proposal && it.actions.includes('approve') && (
+          <button
+            className="primary"
+            title={
+              it.proposal.level === 'act_with_approval' || it.proposal.level === 'act_and_report'
+                ? 'Run it now'
+                : `${it.proposal.taskKind} is set to ${it.proposal.level}; you will be asked to raise it`
+            }
+            onClick={() => act(approveProposal(it.proposal!.id, it.proposal!.taskKind, it.proposal!.level))}
+          >
+            Approve
+          </button>
+        )}
         {it.actions.includes('review_comments') && prId && (
           <button
             className="primary"

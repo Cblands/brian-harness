@@ -8,6 +8,7 @@ import { checkoutPrHead, removeWorktree } from './workspace';
 import { effortArg, logTurnResult, logTurnStart } from './jobLog';
 import type { GhClient, GhPrDetails, GhReviewPayload } from './client';
 import { readGitHubSettings } from './monitor';
+import type { ExecCtx } from '../autonomy/proposals';
 import { diffLineMap, type DiffLineMap } from './diff';
 import { startPrJob } from './prJob';
 import { reviewAgentTurn, type ReviewAgentDeps } from './reviewAgent';
@@ -281,24 +282,26 @@ export class PrReviewer {
   }
 
   /**
-   * Posts the (edited) draft as one GitHub review from the user's gh login;
-   * audit-logged; never repeated.
+   * Posts the (edited) draft as one GitHub review from the user's gh login. Only the
+   * github.pr_review_post executor calls this (autonomy and approval are decided there);
+   * audit-logged with the proposal id; never repeated.
    */
-  async post(reviewId: string, sel: ReviewPostSelection): Promise<{ url: string | null }> {
+  async post(reviewId: string, sel: ReviewPostSelection, ctx: ExecCtx): Promise<{ url: string | null }> {
     const { repos, gh } = this.deps;
     const { pr, payload } = this.validatePost(reviewId, sel);
     if (this.posting.has(reviewId)) throw new Error('Already posting this review');
     this.posting.add(reviewId);
     const action = { prId: pr.id, reviewId, event: sel.event, comments: payload.comments.length, commitId: payload.commit_id ?? null };
-    const audit = { actor: 'user' as const, taskKind: 'github.pr_review_post', integration: 'github', action };
+    const audit = { actor: ctx.actor, taskKind: 'github.pr_review_post', integration: 'github', action, proposalId: ctx.proposalId };
     try {
+      ctx.job.log(`Posting a ${sel.event.toLowerCase()} review with ${payload.comments.length} comment(s) on ${pr.repo}#${pr.number}`);
       const { url } = await gh.createReview(pr.repo, pr.number, payload);
       repos.audit.record({ ...audit, result: 'ok', detail: url });
       repos.prReviews.update(reviewId, { postedAt: Date.now(), postedUrl: url ?? pr.url, postedEvent: sel.event });
       this.deps.tracker.track('pr_review_posted', {
         refKind: 'pr',
         refId: pr.id,
-        meta: { reviewId, event: sel.event, comments: payload.comments.length },
+        meta: { reviewId, event: sel.event, comments: payload.comments.length, proposalId: ctx.proposalId },
       });
       this.deps.onChanged();
       return { url: url ?? null };

@@ -1,5 +1,7 @@
 import { dialog, nativeTheme, shell } from 'electron';
+import type { Proposals } from '../autonomy/proposals';
 import type { Orchestrator } from '../chat/orchestrator';
+import type { GitHubWrites } from '../github/actions';
 import type { GhClient } from '../github/client';
 import type { Inbox } from '../inbox/inbox';
 import { createHandlers } from '../ipc/handlers';
@@ -24,6 +26,8 @@ export interface IpcDeps {
   jobs: Jobs;
   gh: GhClient;
   prs: GitHubWiring;
+  proposals: Proposals;
+  githubWrites: GitHubWrites;
   rescheduleGitHub(): void;
 }
 
@@ -31,8 +35,8 @@ export interface IpcDeps {
 export function wireIpc(d: IpcDeps): void {
   const { db, repos, registry, secrets, ctx, tracker, adminKeys, push, changed } = d.core;
   const { openMain } = d.windows;
-  const { inbox, accounts, usageSync, orchestrator, jobs, gh, rescheduleGitHub } = d;
-  const { github, reviewer, commentReviewer, conflictResolver, prActions } = d.prs;
+  const { inbox, accounts, usageSync, orchestrator, jobs, gh, proposals, githubWrites, rescheduleGitHub } = d;
+  const { github, reviewer, commentReviewer, conflictResolver } = d.prs;
 
   registerIpc(
     createHandlers({
@@ -54,9 +58,14 @@ export function wireIpc(d: IpcDeps): void {
       reviewer,
       commentReviewer,
       conflictResolver,
-      prActions,
       jobs,
+      proposals,
+      githubWrites,
       inboxChanged: () => inbox.changed(),
+      autonomyChanged: () => {
+        push.send('autonomy:changed', undefined);
+        changed('prs');
+      },
       rescheduleGitHub,
       openPath: async (path) => {
         const err = await shell.openPath(path);

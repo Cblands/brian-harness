@@ -9,6 +9,7 @@ export * from './brain';
 export * from './usage';
 export * from './nav';
 export * from './inbox';
+export * from './proposals';
 export * from './search';
 export * from './app';
 export * from './configExport';

@@ -5,6 +5,7 @@ import type { ClaudeCliBackend } from '../backends/claude-cli';
 import type { CodexCliBackend } from '../backends/codex-cli';
 import type { Repos } from '../db/repos/index';
 import { git } from '../platform/git';
+import type { ExecCtx } from '../autonomy/proposals';
 import { JobCancelled, type JobHandle } from '../jobs/jobs';
 import { ensureRepoClone } from '../github/workspace';
 import { toolSummary } from '../github/jobLog';
@@ -72,7 +73,7 @@ export function agentKind(account: Pick<Account, 'kind' | 'family'>): 'claude' |
  * A coding agent in a throwaway git worktree: Brian's clone of the
  * repo (or the user's mapped checkout's objects), a worktree per job under the data folder (the
  * user's checkout is never touched), a Claude Code or Codex run with tools in it, a local commit
- * by Brian, and a plain push. Used by conflict
+ * by Brian, and a plain push that only a `github.push` proposal executor calls. Used by conflict
  * resolution.
  */
 export class WorktreeAgent {
@@ -204,17 +205,19 @@ export class WorktreeAgent {
 
   /**
    * Plain push of the worktree's HEAD to the PR branch: never forced, so it fails safely if
-   * someone pushed meanwhile. Audit-logged.
+   * someone pushed meanwhile. Only `github.push` proposal executors call this; audit-logged.
    */
-  async push(cwd: string, branch: string, action: Record<string, unknown>): Promise<void> {
+  async push(cwd: string, branch: string, ctx: ExecCtx, action: Record<string, unknown>): Promise<void> {
     const { repos } = this.deps;
     const path = await this.deps.shellPath();
     const audit = {
-      actor: 'user' as const,
+      actor: ctx.actor,
       taskKind: 'github.push',
       integration: 'github',
       action: { ...action, push: `HEAD:refs/heads/${branch}` },
+      proposalId: ctx.proposalId,
     };
+    ctx.job.log(`git push origin HEAD:refs/heads/${branch} (never forced)`);
     try {
       await git(cwd, ['push', 'origin', `HEAD:refs/heads/${branch}`], { path });
     } catch (e) {

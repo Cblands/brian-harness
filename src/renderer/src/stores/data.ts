@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { AccountView, BackendStatus, Conversation, JobInfo, ModelInfo, NavTarget, Persona, ProviderInfo } from '@shared/types';
+import type { AutonomyLevel, TaskTypeInfo } from '@shared/autonomy';
 import { api } from '../api';
 
 interface DataState {
@@ -10,6 +11,8 @@ interface DataState {
   conversations: Conversation[];
   backends: BackendStatus[];
   inboxCount: number;
+  /** Autonomy dial per task kind (Settings › Autonomy). */
+  taskTypes: TaskTypeInfo[];
   /** Background work in flight (reviews, comment actions, conflict resolutions). */
   jobs: JobInfo[];
   view: NavTarget;
@@ -25,6 +28,7 @@ interface DataState {
   loadConversations(): Promise<void>;
   loadBackends(): Promise<void>;
   loadInboxCount(): Promise<void>;
+  loadTaskTypes(): Promise<void>;
 }
 
 export const useData = create<DataState>((set, get) => ({
@@ -35,6 +39,7 @@ export const useData = create<DataState>((set, get) => ({
   conversations: [],
   backends: [],
   inboxCount: 0,
+  taskTypes: [],
   jobs: [],
   view: { view: 'inbox' }, // home is the attention inbox (and the first-run setup card)
   toast: null,
@@ -55,13 +60,25 @@ export const useData = create<DataState>((set, get) => ({
   loadConversations: async () => set({ conversations: await api.invoke('conversations:list') }),
   loadBackends: async () => set({ backends: await api.invoke('backends:status') }),
   loadInboxCount: async () => set({ inboxCount: await api.invoke('inbox:count') }),
+  loadTaskTypes: async () => set({ taskTypes: await api.invoke('autonomy:list') }),
 }));
 
 /** Loads everything once and keeps it fresh from main-process pushes. */
 export function initDataSync(): () => void {
   const s = useData.getState();
   const guard = (p: Promise<unknown>) => p.catch(s.showError);
-  void guard(Promise.all([s.loadAccounts(), s.loadProviders(), s.loadModels(), s.loadPersonas(), s.loadConversations(), s.loadBackends(), s.loadInboxCount()]));
+  void guard(
+    Promise.all([
+      s.loadAccounts(),
+      s.loadProviders(),
+      s.loadModels(),
+      s.loadPersonas(),
+      s.loadConversations(),
+      s.loadBackends(),
+      s.loadInboxCount(),
+      s.loadTaskTypes(),
+    ]),
+  );
   void guard(api.invoke('jobs:list').then((jobs) => useData.setState({ jobs })));
   const offs = [
     api.on('accounts:changed', () => void guard(s.loadAccounts())),
@@ -71,6 +88,7 @@ export function initDataSync(): () => void {
     api.on('inbox:changed', ({ count }) => useData.setState({ inboxCount: count })),
     api.on('app:navigate', (target) => s.navigate(target)),
     api.on('jobs:changed', (jobs) => useData.setState({ jobs })),
+    api.on('autonomy:changed', () => void guard(s.loadTaskTypes())),
   ];
   const onFocus = () => void guard(s.loadAccounts());
   window.addEventListener('focus', onFocus);
@@ -90,4 +108,9 @@ export const modelKey = (provider: string, id: string) => `${provider}::${id}`;
 export function parseModelKey(key: string): { providerId: string; modelId: string } | null {
   const i = key.indexOf('::');
   return i < 0 ? null : { providerId: key.slice(0, i), modelId: key.slice(i + 2) };
+}
+
+/** A task kind's autonomy level; unknown kinds are observe (nothing unlisted writes). */
+export function levelOf(taskTypes: TaskTypeInfo[], kind: string): AutonomyLevel {
+  return taskTypes.find((t) => t.kind === kind)?.autonomy ?? 'observe';
 }

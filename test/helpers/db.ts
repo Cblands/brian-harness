@@ -9,6 +9,11 @@ export function testDb(): { db: DB; repos: Repos; tracker: Tracker } {
   return { db, repos: createRepos(db), tracker: new Tracker(db) };
 }
 
+/** How many app events of one kind have been tracked. */
+export function eventCount(db: DB, kind: string): number {
+  return (db.prepare('SELECT COUNT(*) AS n FROM app_events WHERE kind = ?').get(kind) as { n: number }).n;
+}
+
 type PrInput = Omit<PrRow, 'closedAt'>;
 
 /**

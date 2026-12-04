@@ -1,5 +1,7 @@
+import type { Proposals } from '../autonomy/proposals';
 import type { ClaudeCliBackend } from '../backends/claude-cli';
 import type { Orchestrator } from '../chat/orchestrator';
+import { GitHubWrites, registerGitHubExecutors } from '../github/actions';
 import type { GhClient } from '../github/client';
 import { CommentReviewer } from '../github/commentReviews';
 import { ConflictResolver } from '../github/conflicts';
@@ -128,6 +130,25 @@ export function wireGitHub(d: { core: Core; gh: GhClient; notifier: Notification
 }
 
 export type GitHubWiring = ReturnType<typeof wireGitHub>;
+
+/** The proposal executors for GitHub writes, and the writes service that goes through them. */
+export function wireGitHubWrites(d: { core: Core; prs: GitHubWiring; proposals: Proposals }): GitHubWrites {
+  const { repos } = d.core;
+  const { reviewer, commentReviewer, conflictResolver, prActions } = d.prs;
+  const { proposals } = d;
+
+  const githubDeps = {
+    repos,
+    reviewer,
+    commentReviewer,
+    conflictResolver,
+    prActions,
+  };
+  registerGitHubExecutors(proposals, githubDeps);
+  const githubWrites = new GitHubWrites(proposals, githubDeps);
+
+  return githubWrites;
+}
 
 /** (Re)schedules the PR poll. */
 export function wireGitHubPolling(d: { core: Core; monitors: MonitorScheduler; github: GitHubPrMonitor }) {

@@ -1,8 +1,9 @@
 import type { InboxItem } from '@shared/types';
 import type { NotificationRow, Repos } from '../db/repos/index';
+import type { Proposals } from '../autonomy/proposals';
 
 /**
- * A producer of attention items: stored notifications.
+ * A producer of attention items: stored notifications and proposals awaiting a decision.
  */
 export interface InboxSource {
   readonly kind: string;
@@ -10,7 +11,7 @@ export interface InboxSource {
   /** Attention items only: what the badge, tray and popover count. */
   count(now: number): number;
   resolve(localId: string): void;
-  /** Earliest future time at which count() may change without a write (auto-resolve). */
+  /** Earliest future time at which count() may change without a write (auto-resolve, proposal expiry). */
   nextChangeAt(now: number): number | null;
 }
 
@@ -57,6 +58,54 @@ export class NotificationsSource implements InboxSource {
   }
 }
 
+/**
+ * Proposals awaiting a decision: attention rows with Approve / Reject /
+ * Open. Executed, rejected and expired proposals leave the inbox by themselves.
+ */
+export class ProposalsSource implements InboxSource {
+  readonly kind = 'proposal';
+  constructor(
+    private readonly repos: Repos,
+    private readonly proposals: Pick<Proposals, 'targetOf' | 'reject'>,
+  ) {}
+
+  list(now: number): InboxItem[] {
+    return this.repos.proposals.listOpen(now).map((p) => {
+      const target = this.proposals.targetOf(p);
+      return {
+        id: `${this.kind}:${p.id}`,
+        sourceKind: 'proposal',
+        title: p.title,
+        body: `${p.actor === 'agent' ? 'Proposed by an agent' : 'Proposed by you'} · ${p.taskKind}`,
+        createdAt: p.createdAt,
+        updatedAt: null,
+        actions: target ? ['approve', 'open'] : ['approve'],
+        target,
+        priority: 'normal',
+        tier: 'attention',
+        openResolves: false,
+        resolveLabel: 'Reject',
+        proposal: {
+          id: p.id,
+          taskKind: p.taskKind,
+          level: this.repos.autonomy.level(p.taskKind),
+          preview: p.previewMd,
+          expiresAt: p.expiresAt,
+        },
+      };
+    });
+  }
+  count(now: number) {
+    return this.repos.proposals.listOpen(now).length;
+  }
+  resolve(localId: string) {
+    this.proposals.reject(localId);
+  }
+  nextChangeAt(now: number) {
+    return this.repos.proposals.nextChangeAt(now);
+  }
+}
+
 /** Aggregates sources, owns the attention count, and reports changes (tray, dock, UI). */
 export class Inbox {
   private timer: NodeJS.Timeout | null = null;
@@ -84,14 +133,14 @@ export class Inbox {
   }
 
   /**
-   * Mark all as read: acknowledges every given row. Rows that went away meanwhile are skipped.
-   * Returns how many.
+   * Mark all as read: acknowledges every given row except proposals (resolving a proposal would
+   * reject it; those need a decision). Rows that went away meanwhile are skipped. Returns how many.
    */
   resolveMany(ids: string[]): number {
     let n = 0;
     const present = new Set(this.list().map((i) => i.id));
     for (const id of ids) {
-      if (!present.has(id)) continue;
+      if (id.startsWith('proposal:') || !present.has(id)) continue;
       try {
         const { source, localId } = this.route(id);
         source.resolve(localId);

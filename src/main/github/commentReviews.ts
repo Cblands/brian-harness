@@ -8,6 +8,7 @@ import type { JobHandle, Jobs } from '../jobs/jobs';
 import { effortArg, logTurnResult, logTurnStart } from './jobLog';
 import type { GhClient, GhPrDetails } from './client';
 import { readGitHubSettings } from './monitor';
+import type { ExecCtx } from '../autonomy/proposals';
 import { startPrJob } from './prJob';
 import type { ReviewChoice } from './reviews';
 
@@ -238,25 +239,16 @@ export class CommentReviewer {
   }
 
   /**
-   * Performs the approved actions as a Processes job (Stop leaves the rest pending).
+   * Performs the approved actions. Only the github.comment_actions executor calls this.
    * Replies are posted as the gh user; resolve kinds resolve the thread after the reply.
    * change_code posts only its reply (code changes are the author's). Done actions are never
    * repeated. Throws when every attempted action failed.
    */
-  async perform(reviewId: string, selections: ActionSelection[]): Promise<{ ok: number; failed: number }> {
+  async perform(reviewId: string, selections: ActionSelection[], ctx: ExecCtx): Promise<{ ok: number; failed: number }> {
     const { repos, gh } = this.deps;
     const { review } = this.validatePerform(reviewId, selections);
     const actions = review.actions.map((a) => ({ ...a }));
-    // The PR row and comment review page find the posting job by this id and kind.
-    const job = this.deps.jobs.start({
-      id: `${reviewId}:actions:${Date.now().toString(36)}`,
-      kind: 'comment_actions',
-      prId: review.prId,
-      title: `Reply to review threads on ${review.prId}`,
-      detail: null,
-      target: { view: 'prCommentReview', id: reviewId },
-      queued: false,
-    });
+    const job = ctx.job;
     let failed = 0;
     let ok = 0;
     try {
@@ -275,7 +267,7 @@ export class CommentReviewer {
           continue;
         }
         const action = { prId: review.prId, threadId: a.threadId, kind: a.kind, reply: postReply ? a.reply : null, resolve };
-        const audit = { actor: 'user' as const, taskKind: 'github.comment_actions', integration: 'github', action };
+        const audit = { actor: ctx.actor, taskKind: 'github.comment_actions', integration: 'github', action, proposalId: ctx.proposalId };
         try {
           let url: string | null = null;
           if (postReply) url = await gh.replyToThread(a.threadId, a.reply);
@@ -300,7 +292,6 @@ export class CommentReviewer {
       if (failed && ok) job.log(`${failed} of ${failed + ok} action(s) failed`, 'warn');
       repos.commentReviews.update(reviewId, { actions });
       await this.deps.refreshPr?.(review.prId).catch(() => {});
-      job.end({ error: failed && !ok ? `All ${failed} action(s) failed` : null });
       this.deps.onChanged();
     }
     if (failed && !ok) throw new Error(`All ${failed} action(s) failed`);

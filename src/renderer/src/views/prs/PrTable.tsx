@@ -4,17 +4,20 @@ import { StarButton } from '../../components/Star';
 import { Badges } from './chips';
 import { MyActions } from './MyActions';
 import { TeamActions } from './TeamActions';
+import type { WriteLevels } from './shared';
 
 export function PrTable({
   rows,
   mine,
   focusId,
   star,
+  write,
   checking,
 }: {
   rows: PrListItem[];
   mine: boolean;
   focusId?: string;
+  write: WriteLevels;
   /** A refresh is running (unchecked counts show as "…"). */
   checking: boolean;
   star: { isStarred(login: string | null): boolean; toggle(login: string): void };
@@ -99,7 +102,7 @@ export function PrTable({
                 <span className="muted">0</span>
               )}
             </td>
-            <td className="actions-cell">{mine ? <MyActions p={p} /> : <TeamActions p={p} />}</td>
+            <td className="actions-cell">{mine ? <MyActions p={p} write={write} /> : <TeamActions p={p} />}</td>
           </tr>
         ))}
       </tbody>

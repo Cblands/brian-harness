@@ -7,6 +7,7 @@ import { StopButton, useActionsJob, useJob } from '../components/Jobs';
 import { Markdown } from '../components/Markdown';
 import { PrRunPage, RunProgress } from '../components/PrRunPage';
 import { useData } from '../stores/data';
+import { AutonomyHint, PendingProposal, canAct, confirmWrite, writeLabel } from './Autonomy';
 
 type Loaded = InvokeResponse<'prs:getCommentReview'>;
 
@@ -61,7 +62,8 @@ export function PrCommentReviewView({ id }: { id: string }) {
   const job = useJob(data?.review.status === 'running' ? id : null);
   const posting = useActionsJob(id);
   if (!data) return <div className="page" />;
-  const { review, pr, note } = data;
+  const { review, pr, note, autonomy, proposal } = data;
+  const writeEnabled = canAct(autonomy);
   const account = accounts.find((a) => a.id === review.accountId);
   const selected = review.actions.filter((a) => a.status !== 'done' && drafts[a.threadId]?.checked && drafts[a.threadId]?.kind !== 'none');
   const set = (threadId: string, patch: Partial<Draft>) => setDrafts((d) => ({ ...d, [threadId]: { ...d[threadId]!, ...patch } }));
@@ -70,12 +72,20 @@ export function PrCommentReviewView({ id }: { id: string }) {
     const actions = selected.map((a) => ({ threadId: a.threadId, kind: drafts[a.threadId]!.kind, reply: drafts[a.threadId]!.reply }));
     const posts = actions.filter((a) => a.reply.trim() && a.kind !== 'resolve').length;
     const resolves = actions.filter((a) => a.kind === 'resolve' || a.kind === 'reply_and_resolve').length;
-    if (!confirm(`Post ${posts} repl${posts === 1 ? 'y' : 'ies'} and resolve ${resolves} thread${resolves === 1 ? '' : 's'} on GitHub as you?`)) return;
+    if (!confirmWrite(autonomy, `Post ${posts} repl${posts === 1 ? 'y' : 'ies'} and resolve ${resolves} thread${resolves === 1 ? '' : 's'} on GitHub as you?`))
+      return;
     setBusy(true);
     api
       .invoke('prs:performCommentActions', { id, actions })
       .then((r) => {
-        notify(r.failed ? `${r.failed} action(s) failed; see below` : 'Done: actions performed on GitHub');
+        const failed = r.review.actions.filter((a) => a.status === 'failed').length;
+        notify(
+          !r.executed
+            ? 'Proposal added to the Inbox; nothing was posted'
+            : failed
+              ? `${failed} action(s) failed; see below`
+              : 'Done: actions performed on GitHub',
+        );
         load();
       })
       .catch(showError)
@@ -109,15 +119,19 @@ export function PrCommentReviewView({ id }: { id: string }) {
         </div>
       )}
 
+      {review.status === 'done' && <PendingProposal proposal={proposal} onDone={load} />}
       {review.status === 'done' && (
         <div className="card stack" style={{ marginTop: 16 }}>
           <div className="row">
             <strong>Actions</strong>
             <span className="spacer" />
             {posting && <StopButton job={posting} label="Stop posting" />}
-            <button className="primary" disabled={busy || selected.length === 0} onClick={perform}>
-              {busy ? 'Performing…' : `Perform ${selected.length} action${selected.length === 1 ? '' : 's'}`}
-            </button>
+            {autonomy !== 'observe' && (
+              <button className="primary" disabled={busy || selected.length === 0} onClick={perform}>
+                {busy ? 'Performing…' : writeLabel(autonomy, `Perform ${selected.length} action${selected.length === 1 ? '' : 's'}`)}
+              </button>
+            )}
+            {!writeEnabled && <AutonomyHint kind="github.comment_actions" level={autonomy} />}
           </div>
           {review.errorText && (
             <div className="small" style={{ color: 'var(--warn)' }}>

@@ -1,12 +1,15 @@
 import { join } from 'node:path';
 import { app } from 'electron';
+import type { Proposals } from './autonomy/proposals';
 import { GhClient } from './github/client';
 import { MonitorScheduler } from './platform/monitors';
 import { ProcessRegistry } from './platform/procs';
 import { resolveShellPath } from './platform/shellEnv';
+import { scheduleProposalExpiry, wireProposals } from './app/autonomy';
 import { wireAccounts, wireOrchestrator } from './app/chat';
+import type { Ref } from './app/context';
 import { wireCore } from './app/core';
-import { wireGitHub, wireGitHubPolling } from './app/github';
+import { wireGitHub, wireGitHubPolling, wireGitHubWrites } from './app/github';
 import { wireInbox } from './app/inbox';
 import { wireIpc } from './app/ipc';
 import { wireJobs } from './app/jobs';
@@ -37,14 +40,19 @@ app.whenReady().then(() => {
   const core = wireCore({ procs });
   // The tray is made last (below): the window helpers and the inbox reach it when they are called.
   const windows = mainWindowController({ paths, rendererUrl, push: core.push, hidePopover: () => tray.hidePopover(), isQuitting: () => quitting });
-  const { inbox, notifier } = wireInbox({ core, openMain: windows.openMain, setTrayCount: (count) => tray.setCount(count) });
+  // The inbox and proposals need each other (rows list proposals; proposals recount the inbox).
+  const proposalsRef: Ref<Proposals> = { current: null };
+  const { inbox, notifier } = wireInbox({ core, proposalsRef, openMain: windows.openMain, setTrayCount: (count) => tray.setCount(count) });
   const { accounts, usageSync } = wireAccounts({ core });
   const orchestrator = wireOrchestrator({ core, notifier, usageSync });
   const jobs = wireJobs({ core });
 
-  // ---- GitHub ----
+  // ---- GitHub, proposals ----
   const gh = new GhClient(resolveShellPath);
   const prs = wireGitHub({ core, gh, notifier, orchestrator, jobs });
+  const proposals = wireProposals({ core, jobs, notifier, inbox, proposalsRef });
+  const githubWrites = wireGitHubWrites({ core, prs, proposals });
+  const expiryTimer = scheduleProposalExpiry({ proposals });
   const monitors = new MonitorScheduler();
   const { rescheduleGitHub } = wireGitHubPolling({ core, monitors, github: prs.github });
 
@@ -66,6 +74,8 @@ app.whenReady().then(() => {
     jobs,
     gh,
     prs,
+    proposals,
+    githubWrites,
     rescheduleGitHub,
   });
 
@@ -83,6 +93,7 @@ app.whenReady().then(() => {
     core,
     setQuitting: () => (quitting = true),
     usageSync,
+    expiryTimer,
     monitors,
     jobs,
     orchestrator,

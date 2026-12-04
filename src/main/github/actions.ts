@@ -1,0 +1,196 @@
+import { z } from 'zod';
+import type { ActionProposal, ConflictResolution, PrCommentReview, PrReviewInfo } from '@shared/types';
+import type { Repos } from '../db/repos/index';
+import type { CommentReviewer } from './commentReviews';
+import type { ConflictResolver } from './conflicts';
+import type { PrActions } from './prActions';
+import type { PrReviewer } from './reviews';
+import type { ProposeResult, Proposals } from '../autonomy/proposals';
+import { OBSERVE_MESSAGE } from '../autonomy/autonomy';
+
+const reviewPost = z.object({
+  reviewId: z.string().min(1),
+  event: z.enum(['COMMENT', 'APPROVE', 'REQUEST_CHANGES', 'PENDING']),
+  body: z.string(),
+  comments: z.array(z.object({ id: z.string().min(1), body: z.string() })),
+});
+const commentActions = z.object({
+  reviewId: z.string().min(1),
+  actions: z.array(
+    z.object({ threadId: z.string().min(1), kind: z.enum(['reply', 'reply_and_resolve', 'resolve', 'change_code', 'none']), reply: z.string() }),
+  ),
+});
+const push = z.object({ conflictId: z.string().min(1) });
+const prOnly = z.object({ prId: z.string().min(1) });
+
+export interface GitHubWriteDeps {
+  repos: Repos;
+  reviewer: Pick<PrReviewer, 'validatePost' | 'post'>;
+  commentReviewer: Pick<CommentReviewer, 'validatePerform' | 'perform'>;
+  conflictResolver: Pick<ConflictResolver, 'validatePush' | 'push'>;
+  prActions: Pick<PrActions, 'ownPr' | 'merge' | 'close'>;
+}
+
+const quote = (s: string) =>
+  s
+    .trim()
+    .split('\n')
+    .map((l) => `> ${l}`)
+    .join('\n');
+
+/** Registers the five GitHub write executors. */
+export function registerGitHubExecutors(p: Proposals, d: GitHubWriteDeps): void {
+  p.register({
+    taskKind: 'github.pr_review_post',
+    integration: 'github',
+    schema: reviewPost,
+    prId: (a) => d.repos.prReviews.get(a.reviewId)?.prId ?? null,
+    target: (a) => ({ view: 'prReview', reviewId: a.reviewId }),
+    run: (a, ctx) => d.reviewer.post(a.reviewId, { event: a.event, body: a.body, comments: a.comments }, ctx),
+    describe: (a, r) =>
+      `Posted a ${a.event.toLowerCase().replace('_', ' ')} review${(r as { url?: string } | null)?.url ? `: ${(r as { url: string }).url}` : ''}`,
+  });
+  p.register({
+    taskKind: 'github.comment_actions',
+    integration: 'github',
+    schema: commentActions,
+    // The PR row and comment review page find the posting job by this id and kind.
+    jobKind: 'comment_actions',
+    jobId: (a) => `${a.reviewId}:actions:${Date.now().toString(36)}`,
+    cancellable: true,
+    prId: (a) => d.repos.commentReviews.get(a.reviewId)?.prId ?? null,
+    target: (a) => ({ view: 'prCommentReview', id: a.reviewId }),
+    run: (a, ctx) => d.commentReviewer.perform(a.reviewId, a.actions, ctx),
+    describe: (_a, r) => {
+      const x = r as { ok: number; failed: number } | null;
+      return x ? `${x.ok} comment action(s) posted${x.failed ? `, ${x.failed} failed` : ''}` : 'Comment actions posted';
+    },
+  });
+  p.register({
+    taskKind: 'github.push',
+    integration: 'github',
+    schema: push,
+    prId: (a) => d.repos.conflicts.get(a.conflictId)?.prId ?? null,
+    target: (a) => ({ view: 'conflictResolution', id: a.conflictId }),
+    run: (a, ctx) => d.conflictResolver.push(a.conflictId, ctx),
+    describe: (_a, r) => `Pushed the conflict resolution to ${(r as { branch?: string } | null)?.branch ?? 'the PR branch'}`,
+  });
+  p.register({
+    taskKind: 'github.merge',
+    integration: 'github',
+    schema: prOnly,
+    prId: (a) => a.prId,
+    target: (a) => ({ view: 'prs', prId: a.prId }),
+    run: (a, ctx) => d.prActions.merge(a.prId, ctx),
+    describe: (a) => `Merged ${a.prId}`,
+  });
+  p.register({
+    taskKind: 'github.close',
+    integration: 'github',
+    schema: prOnly,
+    prId: (a) => a.prId,
+    target: (a) => ({ view: 'prs', prId: a.prId }),
+    run: (a, ctx) => d.prActions.close(a.prId, ctx),
+    describe: (a) => `Closed ${a.prId}`,
+  });
+}
+
+/**
+ * The GitHub write buttons. Each validates, then proposes with `confirmed: true` (the user
+ * clicked and, below Act and report, confirmed): at Act with approval that runs it now, at
+ * Propose it waits in the Inbox, at Observe it is refused.
+ */
+export class GitHubWrites {
+  constructor(
+    private readonly proposals: Proposals,
+    private readonly d: GitHubWriteDeps,
+  ) {}
+
+  /** Observe refuses before any other check, so the reason shown is the dial. */
+  private notObserve(kind: string): void {
+    if (this.d.repos.autonomy.level(kind) === 'observe') throw new Error(OBSERVE_MESSAGE(kind));
+  }
+
+  async postReview(
+    reviewId: string,
+    sel: Omit<z.infer<typeof reviewPost>, 'reviewId'>,
+  ): Promise<{ review: PrReviewInfo; proposal: ActionProposal; executed: boolean }> {
+    this.notObserve('github.pr_review_post');
+    const { pr, payload } = this.d.reviewer.validatePost(reviewId, sel);
+    const preview = [
+      `**${sel.event === 'PENDING' ? 'Pending' : sel.event.toLowerCase().replace('_', ' ')} review** on [${pr.repo}#${pr.number}](${pr.url}) as you`,
+      payload.body ? `\n${quote(payload.body)}` : '',
+      ...payload.comments.map((c) => `\n- \`${c.path}${'line' in c && c.line ? `:${c.line}` : ''}\`: ${c.body.split('\n')[0]}`),
+    ].join('\n');
+    const r = await this.proposals.propose({
+      taskKind: 'github.pr_review_post',
+      action: { reviewId, ...sel },
+      title: `Post review on ${pr.repo}#${pr.number}`,
+      preview,
+      source: { kind: 'pr_review', id: reviewId },
+      confirmed: true,
+    });
+    return { review: this.d.repos.prReviews.get(reviewId)!, ...pick(r) };
+  }
+
+  async performCommentActions(
+    reviewId: string,
+    actions: z.infer<typeof commentActions>['actions'],
+  ): Promise<{ review: PrCommentReview; proposal: ActionProposal; executed: boolean }> {
+    this.notObserve('github.comment_actions');
+    const { review, pending } = this.d.commentReviewer.validatePerform(reviewId, actions);
+    const pr = this.d.repos.prs.get(review.prId);
+    const label = (threadId: string) => review.actions.find((a) => a.threadId === threadId)?.label ?? threadId;
+    const preview = [
+      `**${pending.length} comment action(s)** on ${pr ? `[${pr.repo}#${pr.number}](${pr.url})` : review.prId} as you`,
+      ...pending.map((a) => `- ${label(a.threadId)} · ${a.kind.replace(/_/g, ' ')}${a.reply.trim() ? `: ${a.reply.trim().split('\n')[0]}` : ''}`),
+    ].join('\n');
+    const r = await this.proposals.propose({
+      taskKind: 'github.comment_actions',
+      action: { reviewId, actions },
+      title: `Reply to review threads on ${pr ? `${pr.repo}#${pr.number}` : review.prId}`,
+      preview,
+      source: { kind: 'comment_review', id: reviewId },
+      confirmed: true,
+    });
+    return { review: this.d.repos.commentReviews.get(reviewId)!, ...pick(r) };
+  }
+
+  async pushConflictResolution(id: string): Promise<{ run: ConflictResolution; proposal: ActionProposal; executed: boolean }> {
+    this.notObserve('github.push');
+    const run = this.d.conflictResolver.validatePush(id);
+    const pr = this.d.repos.prs.get(run.prId);
+    const r = await this.proposals.propose({
+      taskKind: 'github.push',
+      action: { conflictId: id },
+      title: `Push conflict resolution to ${run.headRef}${pr ? ` (${pr.repo}#${pr.number})` : ''}`,
+      preview: `Plain \`git push\` of the local merge commit to \`${run.headRef}\` (never forced). Conflicted files: ${run.files.map((f) => `\`${f}\``).join(', ') || 'none'}.`,
+      source: { kind: 'conflict', id },
+      confirmed: true,
+    });
+    return { run: this.d.repos.conflicts.get(id)!, ...pick(r) };
+  }
+
+  async mergeOrClose(prId: string, what: 'merge' | 'close'): Promise<{ proposal: ActionProposal; executed: boolean }> {
+    const kind = what === 'merge' ? 'github.merge' : 'github.close';
+    this.notObserve(kind);
+    const pr = this.d.prActions.ownPr(prId, kind);
+    const method = (pr.mergeMethod ?? 'MERGE').toLowerCase();
+    const r = await this.proposals.propose({
+      taskKind: kind,
+      action: { prId },
+      title: `${what === 'merge' ? 'Merge' : 'Close'} ${pr.repo}#${pr.number}`,
+      preview:
+        what === 'merge'
+          ? `Merge [${pr.repo}#${pr.number}](${pr.url}) into \`${pr.baseRef}\` (${method === 'merge' ? 'merge commit' : method}).`
+          : `Close [${pr.repo}#${pr.number}](${pr.url}) without merging.`,
+      source: { kind: 'pr', id: prId },
+      confirmed: true,
+    });
+    return pick(r);
+  }
+}
+
+function pick(r: ProposeResult): { proposal: ActionProposal; executed: boolean } {
+  return { proposal: r.proposal, executed: r.executed };
+}

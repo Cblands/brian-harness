@@ -111,10 +111,11 @@ describe('WorktreeAgent', () => {
     sh(wt.worktree, 'commit', '-qam', 'Fix a.txt');
     const sha = sh(wt.worktree, 'rev-parse', 'HEAD').trim();
 
-    await wa.push(wt.worktree, 'feature', { conflictId: 'c1' });
+    const pushJob = jobs.start({ id: 'p1', kind: 'proposal', prId: null, title: 'push', detail: null, target: null, queued: false });
+    await wa.push(wt.worktree, 'feature', { proposalId: 'prop1', actor: 'user', job: pushJob }, { conflictId: 'c1' });
     expect(sh(origin, 'rev-parse', 'feature').trim()).toBe(sha);
     const audit = repos.audit.recent(5);
-    expect(audit[0]).toMatchObject({ taskKind: 'github.push', result: 'ok' });
+    expect(audit[0]).toMatchObject({ taskKind: 'github.push', result: 'ok', proposalId: 'prop1' });
 
     await wa.remove(wt.repoPath, wt.worktree);
     expect(existsSync(wt.worktree)).toBe(false);

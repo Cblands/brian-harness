@@ -6,6 +6,8 @@ import { useJob } from '../components/Jobs';
 import { Markdown } from '../components/Markdown';
 import { PrRunPage, RunProgress } from '../components/PrRunPage';
 import { useData } from '../stores/data';
+import { AutonomyHint, PendingProposal, canAct, confirmWrite, writeLabel } from './Autonomy';
+import type { AutonomyLevel } from '@shared/autonomy';
 
 type Loaded = InvokeResponse<'prs:getReview'>;
 
@@ -34,7 +36,7 @@ export function PrReviewView({ reviewId }: { reviewId: string }) {
 
   const job = useJob(data?.review.status === 'running' ? reviewId : null);
   if (!data) return <div className="page" />;
-  const { review, pr, note, history } = data;
+  const { review, pr, note, history, autonomy, proposal } = data;
   const account = accounts.find((a) => a.id === review.accountId);
 
   return (
@@ -75,7 +77,8 @@ export function PrReviewView({ reviewId }: { reviewId: string }) {
           ))}
         </div>
       )}
-      {review.status === 'done' && <DraftPanel review={review} pr={pr} onPosted={load} />}
+      {review.status === 'done' && <DraftPanel review={review} pr={pr} autonomy={autonomy} onPosted={load} />}
+      {review.status === 'done' && <PendingProposal proposal={proposal} onDone={load} />}
       <div className="card" style={{ marginTop: 16 }}>
         {review.status === 'running' && <RunProgress card={false} text={job?.progress ?? 'Reviewing'} job={job} stopLabel="Stop review" />}
         {review.status === 'error' && (
@@ -108,8 +111,9 @@ interface CommentDraft {
 }
 
 /** The proposed GitHub review: editable overall comment, inline comments and event, then Post. */
-function DraftPanel({ review, pr, onPosted }: { review: PrReviewInfo; pr: PrRow | null; onPosted(): void }) {
+function DraftPanel({ review, pr, autonomy, onPosted }: { review: PrReviewInfo; pr: PrRow | null; autonomy: AutonomyLevel; onPosted(): void }) {
   const { showError, notify } = useData();
+  const writeEnabled = canAct(autonomy);
   const draft = review.draft;
   const [event, setEvent] = useState<ReviewEvent>(draft?.event ?? 'COMMENT');
   const [body, setBody] = useState(draft?.body ?? '');
@@ -150,7 +154,8 @@ function DraftPanel({ review, pr, onPosted }: { review: PrReviewInfo; pr: PrRow 
   const post = () => {
     const what = `${EVENT_LABEL[event].toLowerCase()} review${selected.length ? ` with ${selected.length} comment${selected.length === 1 ? '' : 's'}` : ''}`;
     if (
-      !confirm(
+      !confirmWrite(
+        autonomy,
         `Post a ${what} on ${pr ? `${pr.repo}#${pr.number}` : 'this PR'} as you?${event === 'PENDING' ? '\n\nIt stays pending (visible only to you) until you submit it on GitHub.' : ''}`,
       )
     )
@@ -163,8 +168,14 @@ function DraftPanel({ review, pr, onPosted }: { review: PrReviewInfo; pr: PrRow 
         body,
         comments: selected.map((c) => ({ id: c.id, body: comments[c.id]!.body })),
       })
-      .then(() => {
-        notify(event === 'PENDING' ? 'Pending review created on GitHub; submit it there' : 'Review posted to GitHub');
+      .then((r) => {
+        notify(
+          !r.executed
+            ? 'Proposal added to the Inbox; nothing was posted'
+            : event === 'PENDING'
+              ? 'Pending review created on GitHub; submit it there'
+              : 'Review posted to GitHub',
+        );
         onPosted();
       })
       .catch(showError)
@@ -185,9 +196,14 @@ function DraftPanel({ review, pr, onPosted }: { review: PrReviewInfo; pr: PrRow 
             </option>
           ))}
         </select>
-        <button className="primary" disabled={busy || (!body.trim() && selected.length === 0 && event !== 'APPROVE')} onClick={post}>
-          {busy ? 'Posting…' : `Post review${selected.length ? ` (${selected.length} comment${selected.length === 1 ? '' : 's'})` : ''}`}
-        </button>
+        {autonomy !== 'observe' && (
+          <button className="primary" disabled={busy || (!body.trim() && selected.length === 0 && event !== 'APPROVE')} onClick={post}>
+            {busy
+              ? 'Posting…'
+              : writeLabel(autonomy, `Post review${selected.length ? ` (${selected.length} comment${selected.length === 1 ? '' : 's'})` : ''}`)}
+          </button>
+        )}
+        {!writeEnabled && <AutonomyHint kind="github.pr_review_post" level={autonomy} />}
       </div>
       {draft.parseError && (
         <div className="small" style={{ color: 'var(--warn)' }}>

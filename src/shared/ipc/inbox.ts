@@ -5,7 +5,7 @@ export const inboxRequests = {
   'inbox:list': z.void(),
   'inbox:count': z.void(),
   'inbox:resolve': z.object({ id: z.string().min(1) }),
-  /** Mark all as read. */
+  /** Mark all as read (proposals are skipped: they need a decision). */
   'inbox:resolveMany': z.object({ ids: z.array(z.string().min(1)).max(2000) }),
 } as const;
 

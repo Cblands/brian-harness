@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import { accountsRequests, type AccountsPushes, type AccountsResponses } from './accounts';
 import { appRequests, type AppPushes, type AppResponses } from './app';
+import { autonomyRequests, type AutonomyPushes, type AutonomyResponses } from './autonomy';
 import { chatRequests, type ChatPushes, type ChatResponses } from './chat';
 import { commentReviewsRequests, type CommentReviewsResponses } from './commentReviews';
 import { conflictsRequests, type ConflictsResponses } from './conflicts';
@@ -22,6 +23,7 @@ import { usageRequests, type UsagePushes, type UsageResponses } from './usage';
 export const requestSchemas = {
   ...accountsRequests,
   ...appRequests,
+  ...autonomyRequests,
   ...chatRequests,
   ...commentReviewsRequests,
   ...conflictsRequests,
@@ -44,6 +46,7 @@ export interface InvokeResponses
   extends
     AccountsResponses,
     AppResponses,
+    AutonomyResponses,
     ChatResponses,
     CommentReviewsResponses,
     ConflictsResponses,
@@ -76,6 +79,7 @@ type _ContractChecks = Distinct<
     [
       Area<typeof accountsRequests, AccountsResponses>,
       Area<typeof appRequests, AppResponses>,
+      Area<typeof autonomyRequests, AutonomyResponses>,
       Area<typeof chatRequests, ChatResponses>,
       Area<typeof commentReviewsRequests, CommentReviewsResponses>,
       Area<typeof conflictsRequests, ConflictsResponses>,
@@ -95,7 +99,7 @@ type _ContractChecks = Distinct<
 
 /** Main → renderer push channels. */
 export interface PushPayloads
-  extends AccountsPushes, AppPushes, ChatPushes, InboxPushes, ModelsPushes, ProcessesPushes, PrsPushes, SettingsPushes, UsagePushes {}
+  extends AccountsPushes, AppPushes, AutonomyPushes, ChatPushes, InboxPushes, ModelsPushes, ProcessesPushes, PrsPushes, SettingsPushes, UsagePushes {}
 
 export type PushChannel = keyof PushPayloads;
 
