@@ -9,6 +9,7 @@ import { registerIpc } from '../ipc/register';
 import type { Jobs } from '../jobs/jobs';
 import type { McpClients } from '../mcp/client';
 import type { AccountsService } from '../providers/accounts';
+import type { ModelCatalog } from '../providers/catalog';
 import type { SkillsService } from '../skills/service';
 import type { ToolRegistry } from '../tools/registry';
 import type { UsageSync } from '../usage/usageSync';
@@ -31,6 +32,7 @@ export interface IpcDeps {
   tools: ToolRegistry;
   mcp: McpClients;
   skills: SkillsService;
+  catalog: ModelCatalog;
   gh: GhClient;
   prs: GitHubWiring;
   proposals: Proposals;
@@ -43,7 +45,7 @@ export interface IpcDeps {
 export function wireIpc(d: IpcDeps): void {
   const { db, repos, registry, secrets, ctx, tracker, adminKeys, push, changed } = d.core;
   const { openMain } = d.windows;
-  const { inbox, accounts, usageSync, orchestrator, jobs, tools, mcp, skills, gh, proposals, githubWrites, rescheduleGitHub } = d;
+  const { inbox, accounts, usageSync, orchestrator, jobs, tools, mcp, skills, catalog, gh, proposals, githubWrites, rescheduleGitHub } = d;
   const { github, reviewer, commentReviewer, conflictResolver } = d.prs;
   const { agentRunner, agentScheduler, agentsChanged } = d.agents;
 
@@ -76,6 +78,7 @@ export function wireIpc(d: IpcDeps): void {
       tools,
       mcp,
       skills,
+      catalog,
       pickFolder: async () => {
         const r = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
         return r.canceled ? null : (r.filePaths[0] ?? null);

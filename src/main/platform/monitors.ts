@@ -1,7 +1,7 @@
 import { Cron } from 'croner';
 
 /**
- * A poller for an external source (GitHub).
+ * A poller for an external source (GitHub, the model catalog).
  * poll() fetches, dedupes into the database, and raises inbox items; it must not throw.
  */
 export interface Monitor {

@@ -4,7 +4,7 @@
  */
 export const APP_EVENT_KINDS = {
   chat: ['chat_turn', 'account_failover', 'model_switch', 'conversation_created', 'persona_used', 'search_run', 'budget_alert'],
-  agents: ['agent_run', 'proposal_created', 'proposal_approved', 'proposal_rejected', 'mcp_tool_call', 'skill_used', 'skill_created'],
+  agents: ['agent_run', 'proposal_created', 'proposal_approved', 'proposal_rejected', 'mcp_tool_call', 'skill_used', 'skill_created', 'models_refreshed'],
   brain: ['brain_note_created', 'brain_retrieval'],
   comms: [
     'slack_thread_flagged',

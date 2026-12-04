@@ -21,10 +21,12 @@ import m018 from './migrations/018_mcp_servers.sql?raw';
 import m019 from './migrations/019_conversation_tools.sql?raw';
 import m020 from './migrations/020_skills.sql?raw';
 import m021 from './migrations/021_inbox_mutes.sql?raw';
+import m022 from './migrations/022_model_catalog.sql?raw';
 import prCommentResolver from '../personas/pr-comment-resolver.md?raw';
 import codeReviewEngineer from '../personas/code-review-engineer.md?raw';
 import { DEFAULT_PERSONAS, DEFAULT_SETTINGS, SEED_MODELS } from './seed';
 import { Autonomy } from '../autonomy/autonomy';
+import { applyPriceBundle, loadPriceBundle } from '../providers/prices';
 
 export type DB = Database.Database;
 
@@ -51,6 +53,7 @@ export const MIGRATIONS: string[] = [
   m019,
   m020,
   m021,
+  m022,
 ];
 
 /** Built-in personas: inserted once by key; user edits are kept; they can't be deleted. */
@@ -94,21 +97,20 @@ export function migrate(db: DB, upTo = MIGRATIONS.length): void {
 
 function seed(db: DB): void {
   const now = Date.now();
-  // Seed prices refresh on every start unless the user edited them (source 'user') or
-  // deleted the model (tombstone). Seeds only target builtin providers.
+  // Seed models are inserted once (a deleted one stays deleted via its tombstone); their
+  // display names follow releases unless the user created the row. Prices come from the
+  // bundled table below.
   const upsertModel = db.prepare(`
-    INSERT INTO models (provider, id, display_name, in_price, out_price, cache_price, cache_write_price, context_window, source)
-    SELECT @provider, @id, @displayName, @inPrice, @outPrice, @cacheReadPrice, @cacheWritePrice, @contextWindow, 'seed'
+    INSERT INTO models (provider, id, display_name, context_window, source, added_at)
+    SELECT @provider, @id, @displayName, @contextWindow, 'seed', NULL
     WHERE NOT EXISTS (SELECT 1 FROM model_tombstones t WHERE t.provider = @provider AND t.id = @id)
     ON CONFLICT (provider, id) DO UPDATE SET
-      display_name = excluded.display_name,
-      in_price = excluded.in_price, out_price = excluded.out_price,
-      cache_price = excluded.cache_price, cache_write_price = excluded.cache_write_price,
-      context_window = COALESCE(excluded.context_window, models.context_window)
-    WHERE models.source != 'user'`);
+      display_name = CASE WHEN models.source = 'seed' THEN excluded.display_name ELSE models.display_name END,
+      context_window = COALESCE(excluded.context_window, models.context_window)`);
   const insertSetting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
   db.transaction(() => {
     for (const m of SEED_MODELS) upsertModel.run(m);
+    applyPriceBundle(db, loadPriceBundle());
     for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insertSetting.run(k, v);
     new Autonomy(db).seed(now);
     const personaCount = (db.prepare('SELECT COUNT(*) AS n FROM personas WHERE builtin_key IS NULL').get() as { n: number }).n;

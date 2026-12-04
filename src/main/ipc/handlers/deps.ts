@@ -20,6 +20,7 @@ import type { Jobs } from '../../jobs/jobs';
 import type { McpClients } from '../../mcp/client';
 import type { Tracker } from '../../metrics/metrics';
 import type { AccountsService } from '../../providers/accounts';
+import type { ModelCatalog } from '../../providers/catalog';
 import type { KeychainSecrets } from '../../providers/secrets';
 import type { SkillsService } from '../../skills/service';
 import type { ToolRegistry } from '../../tools/registry';
@@ -53,6 +54,7 @@ export interface HandlerDeps {
   agentsChanged(): void;
   tools: ToolRegistry;
   mcp: McpClients;
+  catalog: ModelCatalog;
   skills: SkillsService;
   pickFolder(): Promise<string | null>;
   inboxChanged(): void;

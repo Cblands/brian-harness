@@ -17,4 +17,7 @@ export interface GeneralSettings {
   dataDir: string;
   /** Banners are suppressed in quiet hours; items still accrue. */
   quietHours: import('../quietHours').QuietHours;
+  /** Days between automatic model-list refreshes (0 = off). */
+  modelsRefreshDays: number;
+  modelsLastRefreshAt: number | null;
 }

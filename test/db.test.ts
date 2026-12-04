@@ -5,7 +5,7 @@ import { testDb } from './helpers/db';
 describe('database', () => {
   it('migrates to the latest version and seeds models, personas, settings', () => {
     const { db, repos } = testDb();
-    expect(db.pragma('user_version', { simple: true })).toBe(21);
+    expect(db.pragma('user_version', { simple: true })).toBe(22);
     expect(repos.models.get('anthropic', 'claude-sonnet-5')?.inPrice).toBe(2);
     expect(repos.personas.list().length).toBeGreaterThanOrEqual(1);
     expect(repos.settings.get('cheap_model_id')).toBe('claude-haiku-4-5');
@@ -14,7 +14,7 @@ describe('database', () => {
   it('keeps user-edited prices across reseed', () => {
     const { repos } = testDb();
     repos.models.update('openai', 'gpt-5.5', { inPrice: 99 });
-    expect(repos.models.get('openai', 'gpt-5.5')?.source).toBe('user');
+    expect(repos.models.get('openai', 'gpt-5.5')?.priceSource).toBe('user');
   });
 
   it('indexes messages into FTS and searches with prefix match', () => {

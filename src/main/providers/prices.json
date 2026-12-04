@@ -1,0 +1,115 @@
+{
+  "note": "Prices bundled with each release (USD per million tokens), keyed by provider family + model id. Rows the user never edited follow this table on every start; keep it current as a release checklist item.",
+  "models": [
+    {
+      "family": "anthropic",
+      "id": "claude-fable-5-1",
+      "inPrice": 10,
+      "outPrice": 50,
+      "cacheReadPrice": 0.25,
+      "cacheWritePrice": 12.5,
+      "asOf": "2026-06-24",
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    {
+      "family": "anthropic",
+      "id": "claude-opus-5-5",
+      "inPrice": 4,
+      "outPrice": 20,
+      "cacheReadPrice": 0.2,
+      "cacheWritePrice": 5,
+      "asOf": "2026-06-24",
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    {
+      "family": "anthropic",
+      "id": "claude-opus-5",
+      "inPrice": 5,
+      "outPrice": 25,
+      "cacheReadPrice": 0.5,
+      "cacheWritePrice": 6.25,
+      "asOf": "2026-06-24",
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    {
+      "family": "anthropic",
+      "id": "claude-sonnet-5",
+      "inPrice": 2,
+      "outPrice": 10,
+      "cacheReadPrice": 0.2,
+      "cacheWritePrice": 2.5,
+      "asOf": "2026-06-24",
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    {
+      "family": "anthropic",
+      "id": "claude-haiku-4-5",
+      "inPrice": 1,
+      "outPrice": 5,
+      "cacheReadPrice": 0.1,
+      "cacheWritePrice": 1.25,
+      "asOf": "2026-06-24",
+      "sourceUrl": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    {
+      "family": "openai",
+      "id": "gpt-6-astra",
+      "inPrice": 10,
+      "outPrice": 50,
+      "cacheReadPrice": 1,
+      "cacheWritePrice": 0,
+      "asOf": "2026-09-28",
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "family": "openai",
+      "id": "gpt-6-sol",
+      "inPrice": 2,
+      "outPrice": 10,
+      "cacheReadPrice": 0.2,
+      "cacheWritePrice": 0,
+      "asOf": "2026-09-28",
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "family": "openai",
+      "id": "gpt-6-luna",
+      "inPrice": 0.1,
+      "outPrice": 0.5,
+      "cacheReadPrice": 0.01,
+      "cacheWritePrice": 0,
+      "asOf": "2026-09-28",
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "family": "openai",
+      "id": "gpt-5.5",
+      "inPrice": 5,
+      "outPrice": 30,
+      "cacheReadPrice": 0.5,
+      "cacheWritePrice": 0,
+      "asOf": "2026-09-28",
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "family": "openai",
+      "id": "gpt-5.4-mini",
+      "inPrice": 0.75,
+      "outPrice": 4.5,
+      "cacheReadPrice": 0.075,
+      "cacheWritePrice": 0,
+      "asOf": "2026-09-28",
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "family": "openai",
+      "id": "gpt-5.3-codex",
+      "inPrice": 1.75,
+      "outPrice": 14,
+      "cacheReadPrice": 0.175,
+      "cacheWritePrice": 0,
+      "asOf": "2026-09-28",
+      "sourceUrl": "https://developers.openai.com/api/docs/pricing"
+    }
+  ]
+}

@@ -115,10 +115,10 @@ export function initDataSync(): () => void {
   };
 }
 
-/** Models a picker may offer: enabled model on an enabled provider. */
-export function selectableModels(models: ModelInfo[], providers: ProviderInfo[]): ModelInfo[] {
+/** Models a picker may offer: enabled, on an enabled provider, and not gone from the provider's list for 30+ days. */
+export function selectableModels(models: ModelInfo[], providers: ProviderInfo[], now = Date.now()): ModelInfo[] {
   const on = new Set(providers.filter((p) => p.enabled).map((p) => p.id));
-  return models.filter((m) => m.enabled && on.has(m.provider));
+  return models.filter((m) => m.enabled && on.has(m.provider) && !(m.deprecatedAt && now - m.deprecatedAt > 30 * 86_400_000));
 }
 
 export const modelKey = (provider: string, id: string) => `${provider}::${id}`;

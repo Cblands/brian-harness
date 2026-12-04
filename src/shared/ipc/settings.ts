@@ -13,6 +13,7 @@ export const settingsRequests = {
       usageSyncMinutes: z.number().int().min(0).max(10_080),
       claudeUsageProbe: z.boolean(),
       limitSkipThreshold: z.number().min(0.5).max(1),
+      modelsRefreshDays: z.number().int().min(0).max(90),
       quietHours: z.object({
         enabled: z.boolean(),
         start: z.string().regex(/^\d{1,2}:\d{2}$/),

@@ -1,7 +1,7 @@
 export type NavTarget =
   | { view: 'inbox' }
   | { view: 'chat'; conversationId?: string; messageId?: string }
-  | { view: 'settings'; tab?: SettingsTab; accountId?: string }
+  | { view: 'settings'; tab?: SettingsTab; accountId?: string; modelsAddedSince?: number }
   | { view: 'usage'; accountId?: string }
   | { view: 'metrics' }
   | { view: 'prs'; prId?: string }

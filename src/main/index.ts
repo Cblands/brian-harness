@@ -8,7 +8,7 @@ import { ProcessRegistry } from './platform/procs';
 import { resolveShellPath } from './platform/shellEnv';
 import { seedBuiltinAgents, wireAgents } from './app/agents';
 import { scheduleProposalExpiry, wireProposals } from './app/autonomy';
-import { wireAccounts, wireOrchestrator } from './app/chat';
+import { wireAccounts, wireModelCatalog, wireOrchestrator } from './app/chat';
 import type { Ref } from './app/context';
 import { wireCore } from './app/core';
 import { wireGitHub, wireGitHubPolling, wireGitHubWrites } from './app/github';
@@ -71,6 +71,7 @@ app.whenReady().then(() => {
   const agents = wireAgents({ core, bus, orchestrator, jobs, inbox, reviewer: prs.reviewer });
   const monitors = new MonitorScheduler();
   const { rescheduleGitHub } = wireGitHubPolling({ core, monitors, github: prs.github });
+  const catalog = wireModelCatalog({ core, notifier });
 
   // ---- Tray, IPC, window ----
   const tray = new HarnessTray({
@@ -91,6 +92,7 @@ app.whenReady().then(() => {
     tools,
     mcp,
     skills,
+    catalog,
     gh,
     prs,
     proposals,
@@ -103,6 +105,8 @@ app.whenReady().then(() => {
   inbox.changed(true);
   usageSync.schedule();
   rescheduleGitHub();
+  // Hourly check; it refreshes only when models_refresh_days have passed (first run shortly after start).
+  setTimeout(() => monitors.schedule(catalog, 60), 30_000);
 
   installTestHooks({ core, tray, notifier, bus, paths });
 

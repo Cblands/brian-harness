@@ -20,7 +20,7 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'general', label: 'General' },
 ];
 
-export function SettingsView({ tab: asked = 'accounts', accountId }: { tab?: SettingsTab; accountId?: string }) {
+export function SettingsView({ tab: asked = 'accounts', accountId, modelsAddedSince }: { tab?: SettingsTab; accountId?: string; modelsAddedSince?: number }) {
   const { navigate } = useData();
   // MCP servers and Skills share one tab; older links (e.g. re-auth Inbox items) name a section.
   const tab: SettingsTab = asked === 'mcp' || asked === 'skills' ? 'tools' : asked;
@@ -48,7 +48,7 @@ export function SettingsView({ tab: asked = 'accounts', accountId }: { tab?: Set
       </div>
       {tab === 'accounts' && <AccountsPanel focusId={accountId} />}
       {tab === 'providers' && <ProvidersPanel />}
-      {tab === 'models' && <ModelsPanel />}
+      {tab === 'models' && <ModelsPanel addedSince={modelsAddedSince} />}
       {tab === 'github' && <GitHubPanel />}
       {tab === 'tools' && (
         <div className="stack" style={{ gap: 24 }}>

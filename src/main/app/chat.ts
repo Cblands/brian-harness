@@ -2,6 +2,7 @@ import { Orchestrator } from '../chat/orchestrator';
 import type { NotificationCenter } from '../inbox/notifications';
 import type { McpBridge } from '../mcp/bridge';
 import { AccountsService } from '../providers/accounts';
+import { ModelCatalog } from '../providers/catalog';
 import type { SkillsService } from '../skills/service';
 import type { ToolRegistry } from '../tools/registry';
 import { UsageSync } from '../usage/usageSync';
@@ -56,4 +57,14 @@ export function wireOrchestrator(d: {
   });
 
   return orchestrator;
+}
+
+/** The model catalog (refreshed on a schedule started in index.ts once everything is up). */
+export function wireModelCatalog(d: { core: Core; notifier: NotificationCenter }): ModelCatalog {
+  const { repos, db, registry, secrets, tracker, changed } = d.core;
+  const { notifier } = d;
+
+  const catalog = new ModelCatalog({ repos, db, registry, secrets, notifier, tracker, onChanged: () => changed('models') });
+
+  return catalog;
 }

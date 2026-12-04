@@ -8,6 +8,8 @@ export function settingsHandlers(d: HandlerDeps) {
   const general = (): GeneralSettings => {
     const get = (k: string) => repos.settings.get(k) || null;
     return {
+      modelsRefreshDays: Number(repos.settings.get('models_refresh_days') ?? 7),
+      modelsLastRefreshAt: Number(get('models_last_refresh_at') ?? 0) || null,
       theme: (get('theme') as ThemePref | null) ?? 'system',
       cheapProviderId: get('cheap_provider_id'),
       cheapModelId: get('cheap_model_id'),
@@ -31,6 +33,7 @@ export function settingsHandlers(d: HandlerDeps) {
         embeddingAccountId: 'embedding_account_id',
         usageSyncMinutes: 'usage_sync_minutes',
         limitSkipThreshold: 'limit_skip_threshold',
+        modelsRefreshDays: 'models_refresh_days',
       };
       for (const [k, v] of Object.entries(r)) if (keys[k] && v !== undefined) repos.settings.set(keys[k], v === null ? '' : String(v));
       if (r.quietHours) repos.settings.set('inbox_quiet_hours', JSON.stringify(r.quietHours));

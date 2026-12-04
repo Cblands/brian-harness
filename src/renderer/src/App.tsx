@@ -131,7 +131,7 @@ function Shell() {
         {view.view === 'conflictResolution' && <ConflictResolutionView id={view.id} />}
         {view.view === 'note' && <NoteView id={view.id} />}
         {view.view === 'processes' && <ProcessesView focusId={view.focusId} />}
-        {view.view === 'settings' && <SettingsView tab={view.tab} accountId={view.accountId} />}
+        {view.view === 'settings' && <SettingsView tab={view.tab} accountId={view.accountId} modelsAddedSince={view.modelsAddedSince} />}
         {view.view === 'personas' && <PersonasView />}
         {view.view === 'agents' && <AgentsView focusId={view.agentId} />}
       </main>

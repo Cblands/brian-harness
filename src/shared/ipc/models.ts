@@ -20,6 +20,10 @@ export const modelsRequests = {
   'providers:delete': z.object({ id: providerId }),
   'models:list': z.object({ provider: providerId.optional() }).optional(),
   'models:refresh': z.object({ accountId: id }),
+  /** Runs the scheduled catalog refresh now (every provider with an API-key account). */
+  'models:checkNow': z.void(),
+  /** Puts a model back on the bundled price. */
+  'models:useBundlePrice': z.object({ provider: providerId, id: modelId }),
   'models:create': z.object({
     provider: providerId,
     id: modelId,
@@ -54,7 +58,9 @@ export interface ModelsResponses {
   'providers:update': ProviderInfo;
   'providers:delete': void;
   'models:list': ModelInfo[];
-  'models:refresh': { models: ModelInfo[]; added: number };
+  'models:refresh': { models: ModelInfo[]; added: number; deprecated: number };
+  'models:checkNow': { added: number; deprecated: number; error: string | null };
+  'models:useBundlePrice': ModelInfo;
   'models:create': ModelInfo;
   'models:update': ModelInfo;
   'models:delete': void;

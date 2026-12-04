@@ -28,4 +28,14 @@ export interface ModelInfo {
   source: 'seed' | 'api' | 'user';
   /** Disabled models are hidden from pickers; pricing history is kept. */
   enabled: boolean;
+  /** Where the prices came from: the bundled table, the user, or nothing yet (unpriced). */
+  priceSource?: 'bundle' | 'user' | null;
+  /** The bundled price's date. */
+  priceAsOf?: string | null;
+  /** When a catalog refresh added it (null for seed and older rows). */
+  addedAt?: number | null;
+  /** When it vanished from the provider's list (hidden from pickers 30 days later). */
+  deprecatedAt?: number | null;
+  /** The bundled price for this model, when there is one (Settings › Models compares). */
+  bundle?: { inPrice: number; outPrice: number; cacheReadPrice: number | null; cacheWritePrice: number | null; asOf: string; sourceUrl: string } | null;
 }
