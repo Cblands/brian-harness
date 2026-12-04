@@ -1,0 +1,20 @@
+node_modules
+out/
+dist/
+coverage/
+*.tsbuildinfo
+*.log
+.DS_Store
+
+# Local databases and smoke-run output
+*.db
+*.db-wal
+*.db-shm
+smoke-out/
+out-smoke/
+
+# Secrets and local tool state
+.env
+.env.*
+!.env.example
+.claude/

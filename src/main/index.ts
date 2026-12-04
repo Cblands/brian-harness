@@ -1,0 +1,43 @@
+import { join } from 'node:path';
+import { app } from 'electron';
+import { wireShutdown } from './app/lifecycle';
+import { installTestHooks } from './app/testHooks';
+import { rendererPaths } from './app/tray';
+import { mainWindowController } from './app/window';
+
+const paths = rendererPaths(__dirname);
+const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
+let quitting = false;
+
+// One data folder for dev and the packaged app (whose display name differs). Override with
+// BRIAN_USER_DATA=/tmp/x for smoke tests and experiments.
+app.setPath('userData', process.env.BRIAN_USER_DATA || join(app.getPath('appData'), 'Brian'));
+
+if (!app.requestSingleInstanceLock()) app.quit();
+
+// The composition root. Each wire* call (src/main/app/) builds one feature's services and returns
+// what later stages need. The order of the calls is the order the services have always been built,
+// started and scheduled in: keep it when adding a stage.
+app.whenReady().then(() => {
+  // Packaged builds get the crane from the bundle's .icns; dev runs borrow the source PNG.
+  if (!app.isPackaged) app.dock?.setIcon(join(__dirname, '../../build/icon.png'));
+
+  const windows = mainWindowController({ paths, rendererUrl, isQuitting: () => quitting });
+
+  // ---- Window ----
+  windows.create();
+
+  installTestHooks({ paths });
+
+  // ---- Lifecycle ----
+  app.on('activate', () => windows.openMain());
+  app.on('second-instance', () => windows.openMain());
+  wireShutdown({
+    setQuitting: () => (quitting = true),
+  });
+});
+
+// Stay alive in the menu bar when every window is closed (macOS convention).
+app.on('window-all-closed', () => {
+  /* no-op */
+});

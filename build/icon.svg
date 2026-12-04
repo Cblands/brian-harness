@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Brian app icon: a folded paper crane on the macOS icon grid (824px tile, 100px margin). -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a4bc2"/>
+      <stop offset="1" stop-color="#1c2260"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.38" r="0.55">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="14"/>
+    </filter>
+    <filter id="tileShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)" filter="url(#tileShadow)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#glow)"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="3"/>
+
+  <!-- ground shadow -->
+  <ellipse cx="522" cy="792" rx="215" ry="24" fill="#000" opacity="0.32" filter="url(#soft)"/>
+
+  <g transform="translate(0,40)" stroke-linejoin="round" stroke-width="2.5">
+    <!-- back wing (behind the body), split along its crease -->
+    <polygon points="425,560 492,532 318,222" fill="#a8382a" stroke="#a8382a"/>
+    <polygon points="492,532 560,505 318,222" fill="#c9462f" stroke="#c9462f"/>
+
+    <!-- tail: rises steeply from the lower right edge of the body (base tucked under it) -->
+    <polygon points="640,580 596,629 796,300" fill="#e2593f" stroke="#e2593f"/>
+    <polygon points="596,629 552,678 796,300" fill="#a8382a" stroke="#a8382a"/>
+
+    <!-- neck: rises steeply from the lower left edge of the body (base tucked under it) -->
+    <polygon points="398,582 443,630 276,296" fill="#ff8b68" stroke="#ff8b68"/>
+    <polygon points="443,630 488,678 276,296" fill="#d9523a" stroke="#d9523a"/>
+
+    <!-- head, folded down at the end of the neck -->
+    <polygon points="276,296 322,316 230,360" fill="#9a3326" stroke="#9a3326"/>
+
+    <!-- body: a kite, lit from the left -->
+    <polygon points="512,498 398,582 520,712" fill="#f26c4d" stroke="#f26c4d"/>
+    <polygon points="512,498 640,580 520,712" fill="#c2422d" stroke="#c2422d"/>
+
+    <!-- front wing -->
+    <polygon points="452,548 528,532 712,196" fill="#ffa184" stroke="#ffa184"/>
+    <polygon points="528,532 604,516 712,196" fill="#f26c4d" stroke="#f26c4d"/>
+  </g>
+</svg>

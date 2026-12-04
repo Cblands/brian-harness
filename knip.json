@@ -1,0 +1,10 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["test/**/*.test.ts"],
+  "project": ["src/**/*.{ts,tsx}", "test/**/*.ts"],
+  "paths": {
+    "@shared/*": ["src/shared/*"],
+    "@renderer/*": ["src/renderer/src/*"]
+  },
+  "ignoreExportsUsedInFile": true
+}

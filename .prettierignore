@@ -1,0 +1,10 @@
+node_modules/
+out/
+dist/
+out-smoke/
+smoke-out/
+coverage/
+.claude/
+package-lock.json
+# Prose is wrapped by hand at 100 columns; the design briefs are kept as written.
+*.md
