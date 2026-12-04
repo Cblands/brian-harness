@@ -266,6 +266,9 @@ export class AgentRunner {
         tools: agent.tools,
         skills: agent.skills,
         toolCtx: { source: 'agent', agentId: agent.id, runId, trusted: agent.trusted },
+        // Retrieval looks for the agent's task and what triggered it (not the event payload).
+        autoContext: agent.context === 'auto',
+        contextQuery: [agent.prompt, trigger.kind === 'event' ? trigger.event.title : ''].filter(Boolean).join('\n'),
       });
       job.onCancel(() => this.deps.orchestrator.abort(turn.turnId));
       repos.agentRuns.update(runId, { messageId: turn.assistantMessage.id });

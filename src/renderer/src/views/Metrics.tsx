@@ -3,6 +3,7 @@ import type { MetricsBreakdownRow, MetricsSummary } from '@shared/types';
 import { api } from '../api';
 import { useData } from '../stores/data';
 import type { InboxLearnRow } from '@shared/types';
+import type { BrainMetrics } from '@shared/brain';
 
 type Range = '7d' | '30d' | '90d' | 'all';
 const RANGE_DAYS: Record<Exclude<Range, 'all'>, number> = { '7d': 7, '30d': 30, '90d': 90 };
@@ -108,6 +109,7 @@ export function MetricsView() {
       </div>
       <Breakdown rows={m?.breakdowns[by] ?? []} />
 
+      {m && <BrainPanel from={m.from} to={m.to} />}
       <InboxPanel />
 
       <h2>Events</h2>
@@ -184,6 +186,47 @@ function formatDuration(ms: number): string {
   if (ms < 60_000) return `${Math.round(ms / 1000)}s`;
   if (ms < 3_600_000) return `${Math.round(ms / 60_000)}m`;
   return `${(ms / 3_600_000).toFixed(1)}h`;
+}
+
+/** Brain: notes, retrievals, caching and trimming savings. */
+function BrainPanel({ from, to }: { from: number | null; to: number }) {
+  const [b, setB] = useState<BrainMetrics | null>(null);
+  useEffect(() => {
+    api
+      .invoke('brain:metrics', { from, to })
+      .then(setB)
+      .catch(() => {});
+  }, [from, to]);
+  if (!b) return null;
+  const n = (v: number) => v.toLocaleString('en-US');
+  const rows: [string, string][] = [
+    [
+      'Notes by kind',
+      Object.entries(b.notesByKind)
+        .map(([k, v]) => `${k} ${v}`)
+        .join(' · ') || '—',
+    ],
+    ['Auto-context retrievals', `${n(b.retrievals)} (${b.retrievalsPerDay.toFixed(b.retrievalsPerDay < 1 ? 2 : 1)} a day)`],
+    ['Average tokens added per retrieval', b.avgTokensInjected === null ? '—' : n(b.avgTokensInjected)],
+    ['Prompt cache hit (all input)', b.cacheHitPct === null ? '—' : `${Math.round(b.cacheHitPct * 100)}%`],
+    ['Saved by caching (estimate)', `≈ ${n(b.tokensSavedByCaching)} input tokens${b.usdSavedByCaching ? ` · $${b.usdSavedByCaching.toFixed(2)}` : ''}`],
+    ['Saved by trimming (left out of turns)', `${n(b.tokensSavedByTrimming)} tokens over ${n(b.trimmedTurns)} turns`],
+  ];
+  return (
+    <>
+      <h2>Brain</h2>
+      <table className="events" data-testid="brain-metrics">
+        <tbody>
+          {rows.map(([k, v]) => (
+            <tr key={k}>
+              <td>{k}</td>
+              <td className="num">{v}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
 }
 
 /** Inbox: per kind over 30 days, raised vs opened vs resolved without opening. */

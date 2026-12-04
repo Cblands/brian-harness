@@ -1,4 +1,5 @@
 import type { chatRequests } from '@shared/ipc/chat';
+import { readBrainSettings } from '../../brain/indexer';
 import type { AreaHandlers, HandlerDeps } from './deps';
 
 export function chatHandlers(d: HandlerDeps) {
@@ -21,7 +22,8 @@ export function chatHandlers(d: HandlerDeps) {
       return { conversation, messages: repos.messages.list(r.id) };
     },
     'conversations:create': (r) => {
-      const c = repos.conversations.create({ personaId: r?.personaId, accountId: r?.accountId, providerId: r?.providerId, modelId: r?.modelId });
+      let c = repos.conversations.create({ personaId: r?.personaId, accountId: r?.accountId, providerId: r?.providerId, modelId: r?.modelId });
+      if (!readBrainSettings(repos, false).autoContextDefault) c = repos.conversations.update(c.id, { autoContext: false });
       d.tracker.track('conversation_created', { refKind: 'conversation', refId: c.id });
       trackPersona(c.id, c.personaId);
       d.changed('conversations');
@@ -49,8 +51,9 @@ export function chatHandlers(d: HandlerDeps) {
         defaultModelId: r.modelId,
       });
       const { context, ...toolCtx } = ctx ?? { runId: '' };
+      const autoContext = repos.conversations.get(r.conversationId)?.autoContext ?? true;
       const { turnId, userMessage, assistantMessage } = d.orchestrator.send(
-        ctx ? { ...r, toolCtx: { source: 'chat', ...toolCtx }, ...(context ? { context } : {}) } : r,
+        ctx ? { ...r, autoContext, toolCtx: { source: 'chat', ...toolCtx }, ...(context ? { context } : {}) } : { ...r, autoContext },
       );
       d.changed('conversations');
       return { turnId, userMessage, assistantMessage };

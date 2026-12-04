@@ -32,6 +32,7 @@ const agentInput = z.object({
   skills: z.array(z.string().min(1).max(200)).max(50),
   trusted: z.boolean(),
   action: z.enum(['turn', 'pr_review', 'investigate']),
+  context: z.enum(['auto', 'off']).optional(),
 });
 
 export const agentsRequests = {

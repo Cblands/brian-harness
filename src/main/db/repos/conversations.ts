@@ -13,6 +13,7 @@ function toConversation(r: Row): Conversation {
     defaultModelId: str(r.default_model_id),
     tools: r.tools_json ? (JSON.parse(String(r.tools_json)) as string[]) : [],
     skills: r.skills_json ? (JSON.parse(String(r.skills_json)) as string[]) : [],
+    autoContext: r.auto_context === undefined ? true : bool(r.auto_context),
     archived: bool(r.archived),
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
@@ -73,14 +74,19 @@ export function createConversationsRepo(db: DB) {
     },
     update(
       id: string,
-      patch: Partial<Pick<Conversation, 'title' | 'personaId' | 'defaultAccountId' | 'defaultProviderId' | 'defaultModelId' | 'archived' | 'tools' | 'skills'>>,
+      patch: Partial<
+        Pick<
+          Conversation,
+          'title' | 'personaId' | 'defaultAccountId' | 'defaultProviderId' | 'defaultModelId' | 'archived' | 'tools' | 'skills' | 'autoContext'
+        >
+      >,
     ): Conversation {
       const cur = this.get(id);
       if (!cur) throw new Error(`Unknown conversation ${id}`);
       const next = { ...cur, ...patch };
       db.prepare(
         `UPDATE conversations SET title = ?, persona_id = ?, default_account_id = ?, default_provider_id = ?, default_model_id = ?,
-           archived = ?, tools_json = ?, skills_json = ?, updated_at = ? WHERE id = ?`,
+           archived = ?, tools_json = ?, skills_json = ?, auto_context = ?, updated_at = ? WHERE id = ?`,
       ).run(
         next.title,
         next.personaId,
@@ -90,6 +96,7 @@ export function createConversationsRepo(db: DB) {
         next.archived ? 1 : 0,
         JSON.stringify(next.tools),
         JSON.stringify(next.skills),
+        next.autoContext ? 1 : 0,
         Date.now(),
         id,
       );

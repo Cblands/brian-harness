@@ -9,7 +9,7 @@ import { cliBaseEnv, which } from '../platform/shellEnv';
 import { parseCodexRateLimits } from '../usage/planUsage';
 import { runNdjson } from './cliRunner';
 import { cliExitEvent, errorEventFromText } from './errors';
-import { cliConfigDir, type BackendContext, type ChatBackend, type PlanUsageResult, type TurnRequest } from './types';
+import { cliConfigDir, type BackendContext, type ChatBackend, type PlanUsageResult, type TurnRequest, promptWithContext } from './types';
 
 const ThreadStarted = z.object({ type: z.literal('thread.started'), thread_id: z.string() });
 const Item = z.object({
@@ -245,7 +245,7 @@ export class CodexCliBackend implements ChatBackend {
       return;
     }
     const parser = new CodexStreamParser();
-    const prompt = req.resumeSessionId ? req.prompt : serializeForCli(req.history, req.prompt);
+    const prompt = req.resumeSessionId ? promptWithContext(req) : serializeForCli(req.history, promptWithContext(req));
     yield* runNdjson({
       procs: this.ctx.procs,
       command: bin,

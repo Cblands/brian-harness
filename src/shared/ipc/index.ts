@@ -3,6 +3,7 @@ import { accountsRequests, type AccountsPushes, type AccountsResponses } from '.
 import { agentsRequests, type AgentsPushes, type AgentsResponses } from './agents';
 import { appRequests, type AppPushes, type AppResponses } from './app';
 import { autonomyRequests, type AutonomyPushes, type AutonomyResponses } from './autonomy';
+import { brainRequests, type BrainPushes, type BrainResponses } from './brain';
 import { chatRequests, type ChatPushes, type ChatResponses } from './chat';
 import { commentReviewsRequests, type CommentReviewsResponses } from './commentReviews';
 import { conflictsRequests, type ConflictsResponses } from './conflicts';
@@ -36,6 +37,7 @@ export const requestSchemas = {
   ...agentsRequests,
   ...appRequests,
   ...autonomyRequests,
+  ...brainRequests,
   ...chatRequests,
   ...commentReviewsRequests,
   ...conflictsRequests,
@@ -70,6 +72,7 @@ export interface InvokeResponses
     AgentsResponses,
     AppResponses,
     AutonomyResponses,
+    BrainResponses,
     ChatResponses,
     CommentReviewsResponses,
     ConflictsResponses,
@@ -114,6 +117,7 @@ type _ContractChecks = Distinct<
       Area<typeof agentsRequests, AgentsResponses>,
       Area<typeof appRequests, AppResponses>,
       Area<typeof autonomyRequests, AutonomyResponses>,
+      Area<typeof brainRequests, BrainResponses>,
       Area<typeof chatRequests, ChatResponses>,
       Area<typeof commentReviewsRequests, CommentReviewsResponses>,
       Area<typeof conflictsRequests, ConflictsResponses>,
@@ -148,6 +152,7 @@ export interface PushPayloads
     AgentsPushes,
     AppPushes,
     AutonomyPushes,
+    BrainPushes,
     ChatPushes,
     DiscussionsPushes,
     InboxPushes,

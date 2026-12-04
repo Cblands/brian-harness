@@ -8,7 +8,7 @@ import { cliBaseEnv, which } from '../platform/shellEnv';
 import { windowsFromUnified } from '../usage/planUsage';
 import { runCapture, runNdjson } from './cliRunner';
 import { cliExitEvent, errorEventFromText } from './errors';
-import { cliConfigDir, type BackendContext, type ChatBackend, type PlanUsageResult, type TurnRequest } from './types';
+import { cliConfigDir, type BackendContext, type ChatBackend, type PlanUsageResult, type TurnRequest, promptWithContext } from './types';
 
 // zod per line (plan risk: CLI stream schema drift). Unknown or malformed lines are skipped.
 const Init = z.object({ type: z.literal('system'), subtype: z.literal('init'), session_id: z.string(), model: z.string().optional() });
@@ -383,7 +383,7 @@ export class ClaudeCliBackend implements ChatBackend {
     const parser = new ClaudeStreamParser();
     let afterTool = false;
     const sessionId = randomUUID();
-    const prompt = req.resumeSessionId ? req.prompt : serializeForCli(req.history, req.prompt);
+    const prompt = req.resumeSessionId ? promptWithContext(req) : serializeForCli(req.history, promptWithContext(req));
     yield* runNdjson({
       procs: this.ctx.procs,
       command: bin,

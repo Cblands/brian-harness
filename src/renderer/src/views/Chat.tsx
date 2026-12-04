@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { AccountView, ContentBlock, Conversation, Message, ModelInfo, ProviderInfo, TurnAttempt } from '@shared/types';
+import type { AccountView, ContentBlock, ContextSource, Conversation, Message, ModelInfo, ProviderInfo, TurnAttempt } from '@shared/types';
 import type { BrianToolInfo } from '@shared/tools';
 import { runnerFor, type SkillOption } from '@shared/skills';
 import { worstWindow } from '@shared/limits';
@@ -200,6 +200,15 @@ function Thread({ conversation, highlightId }: { conversation: Conversation; hig
           <ModelPicker models={models} providers={providers} account={account} value={modelChoice} onChange={setModelChoice} />
           <ToolsChip conversation={conversation} />
           <SkillsChip conversation={conversation} account={account} />
+          <button
+            className={`chip${conversation.autoContext ? ' accent' : ''}`}
+            data-testid="auto-context"
+            aria-pressed={conversation.autoContext}
+            title="Auto-context: add relevant notes from your brain to each message (Brain › Context used lists them)"
+            onClick={() => void api.invoke('conversations:update', { id: conversation.id, patch: { autoContext: !conversation.autoContext } }).catch(showError)}
+          >
+            Brain {conversation.autoContext ? 'on' : 'off'}
+          </button>
           <span className="spacer" />
           {liveTurn ? (
             <button className="danger" onClick={() => void useChat.getState().abort(liveTurn.turnId).catch(showError)}>
@@ -345,6 +354,7 @@ function MessageView({ message, live, accounts, highlight }: { message: Message;
             {n}
           </div>
         ))}
+        {!!message.meta.contextUsed?.length && <ContextUsed sources={message.meta.contextUsed} />}
         {message.status === 'error' && <div className="error-text">{message.errorText}</div>}
       </div>
       <div className="provenance">
@@ -370,6 +380,29 @@ function MessageView({ message, live, accounts, highlight }: { message: Message;
         {!streaming && <span>{formatTime(message.createdAt)}</span>}
       </div>
     </div>
+  );
+}
+
+/** The brain notes auto-context added to this turn's prompt. */
+function ContextUsed({ sources }: { sources: ContextSource[] }) {
+  const { navigate } = useData();
+  const tokens = sources.reduce((n, s) => n + s.tokens, 0);
+  return (
+    <details className="context-used" data-testid="context-used">
+      <summary className="small muted">
+        Context used: {sources.length} note{sources.length === 1 ? '' : 's'} (≈ {tokens.toLocaleString()} tokens)
+      </summary>
+      <ul className="small">
+        {sources.map((s) => (
+          <li key={s.id}>
+            <button className="link" onClick={() => navigate({ view: 'note', id: s.id })}>
+              {s.title}
+            </button>{' '}
+            <span className="muted">· {s.kind}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

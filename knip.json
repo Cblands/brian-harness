@@ -6,5 +6,6 @@
     "@shared/*": ["src/shared/*"],
     "@renderer/*": ["src/renderer/src/*"]
   },
+  "ignoreDependencies": ["sqlite-vec"],
   "ignoreExportsUsedInFile": true
 }

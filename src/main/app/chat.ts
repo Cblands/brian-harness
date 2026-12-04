@@ -1,3 +1,4 @@
+import type { Brain } from '../brain';
 import { Orchestrator } from '../chat/orchestrator';
 import type { NotificationCenter } from '../inbox/notifications';
 import type { McpBridge } from '../mcp/bridge';
@@ -6,7 +7,7 @@ import { ModelCatalog } from '../providers/catalog';
 import type { SkillsService } from '../skills/service';
 import type { ToolRegistry } from '../tools/registry';
 import { UsageSync } from '../usage/usageSync';
-import type { Core } from './context';
+import type { Core, Ref } from './context';
 
 /** Provider accounts and the usage sync that keeps their spend and limits current. */
 export function wireAccounts(d: { core: Core }) {
@@ -29,6 +30,8 @@ export function wireAccounts(d: { core: Core }) {
 /** The chat orchestrator: every turn (chat, agents, reviews, investigations) runs through it. */
 export function wireOrchestrator(d: {
   core: Core;
+  /** The brain needs the jobs queue, made after the orchestrator; turns reach it through this ref. */
+  brainRef: Ref<Brain>;
   tools: ToolRegistry;
   mcpBridge: McpBridge;
   skills: SkillsService;
@@ -36,11 +39,12 @@ export function wireOrchestrator(d: {
   usageSync: UsageSync;
 }): Orchestrator {
   const { repos, registry, userDataDir, secrets, push, tracker, changed } = d.core;
-  const { tools, mcpBridge, skills, notifier, usageSync } = d;
+  const { brainRef, tools, mcpBridge, skills, notifier, usageSync } = d;
 
   const orchestrator = new Orchestrator({
     repos,
     registry,
+    retrieve: (query, signal) => brainRef.current?.search.retrieve(query, { signal }).catch(() => null) ?? Promise.resolve(null),
     tools: { registry: tools, bridge: mcpBridge },
     skills,
     userDataDir,

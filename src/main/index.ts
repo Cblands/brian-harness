@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { app } from 'electron';
 import { EventBus } from './agents/events';
 import type { Proposals } from './autonomy/proposals';
+import type { Brain } from './brain';
 import type { Discussions } from './discussions/discussions';
 import { GhClient } from './github/client';
 import type { ReviewThreads } from './github/reviewThreads';
@@ -12,6 +13,7 @@ import { ProcessRegistry } from './platform/procs';
 import { resolveShellPath } from './platform/shellEnv';
 import { seedBuiltinAgents, wireAgents } from './app/agents';
 import { scheduleProposalExpiry, wireProposals } from './app/autonomy';
+import { wireBrain } from './app/brain';
 import { wireAccounts, wireModelCatalog, wireOrchestrator } from './app/chat';
 import type { Ref } from './app/context';
 import { wireCore } from './app/core';
@@ -62,8 +64,11 @@ app.whenReady().then(() => {
   const tools = wireToolRegistry({ core });
   const mcpBridge = wireMcpBridge({ core, tools, mainDir: __dirname });
   const skills = wireSkills({ core });
-  const orchestrator = wireOrchestrator({ core, tools, mcpBridge, skills, notifier, usageSync });
+  // The brain needs the jobs queue, made after the orchestrator; turns reach it through this ref.
+  const brainRef: Ref<Brain> = { current: null };
+  const orchestrator = wireOrchestrator({ core, brainRef, tools, mcpBridge, skills, notifier, usageSync });
   const jobs = wireJobs({ core });
+  const { brain, brainBackfillTimer } = wireBrain({ core, brainRef, jobs });
 
   // ---- GitHub, proposals, tools ----
   const gh = new GhClient(resolveShellPath);
@@ -75,7 +80,7 @@ app.whenReady().then(() => {
   const proposals = wireProposals({ core, jobs, notifier, inbox, proposalsRef, pipelineRef });
   const { reviewThreads, threadCheckouts } = wireReviewThreads({ core, gh, proposals, jobs, orchestrator, inbox, threadsRef });
   const githubWrites = wireGitHubWrites({ core, prs, proposals, reviewThreads, pipelineRef });
-  wireBuiltinTools({ core, tools, proposals, gh });
+  wireBuiltinTools({ core, tools, proposals, gh, brain });
   const worktreeAgent = wireWorktreeAgent({ core, gh, orchestrator });
   // The repo tools are registered before discussions exist; they find a discussion's checkout by ref.
   const discussionsRef: Ref<Discussions> = { current: null };
@@ -157,6 +162,7 @@ app.whenReady().then(() => {
     mcp,
     skills,
     catalog,
+    brain,
     gh,
     prs,
     proposals,
@@ -188,6 +194,7 @@ app.whenReady().then(() => {
     usageSync,
     expiryTimer,
     discussionSweep,
+    brainBackfillTimer,
     clearThreadsTimer,
     discussions,
     agentScheduler: agents.agentScheduler,

@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
 import { saveProducedFile } from './files';
+import { cachedSystem, withBreakpoints } from './anthropicCache';
 import { sdkErrorEvent } from './errors';
 import { runToolCalls } from './toolLoop';
 import { MAX_TOOL_CALLS, apiBaseUrl, apiKeyFor, type BackendContext, type ChatBackend, type TranscriptTurn, type TurnRequest } from './types';
@@ -17,14 +18,24 @@ function wantsRefusalFallback(model: string): boolean {
   return model === 'claude-fable-5-1' || model === 'claude-opus-5';
 }
 
-function maxTokensFor(model: string): number {
+export function maxTokensFor(model: string): number {
   return model.includes('haiku') ? 32_000 : 64_000;
 }
 
-export function toAnthropicMessages(history: TranscriptTurn[], prompt: string): Anthropic.Beta.BetaMessageParam[] {
+export function toAnthropicMessages(history: TranscriptTurn[], prompt: string, context?: string | null): Anthropic.Beta.BetaMessageParam[] {
   // Text-only replay: no thinking blocks are sent, so model switches and Fable 5.1's
-  // preserved-thinking prefix check can never 400 a request.
-  return [...history.map((t) => ({ role: t.role, content: t.text })), { role: 'user' as const, content: prompt }];
+  // preserved-thinking prefix check can never 400 a request. This turn's context (retrieved
+  // notes) is a second block, after the cache breakpoint on the prompt's own text.
+  const last: Anthropic.Beta.BetaMessageParam = context
+    ? {
+        role: 'user',
+        content: [
+          { type: 'text', text: prompt },
+          { type: 'text', text: context },
+        ],
+      }
+    : { role: 'user', content: prompt };
+  return [...history.map((t) => ({ role: t.role, content: t.text })), last];
 }
 
 export class AnthropicApiBackend implements ChatBackend {
@@ -80,6 +91,27 @@ export class AnthropicApiBackend implements ChatBackend {
     return out;
   }
 
+  /**
+   * Exact input tokens for this request (count_tokens endpoint; free). Used to decide whether
+   * a long conversation must be trimmed. Null when the endpoint isn't available (proxies).
+   */
+  async countTokens(req: TurnRequest): Promise<number | null> {
+    try {
+      const model = req.model ?? DEFAULT_ANTHROPIC_MODEL;
+      const r = await this.client(req.account, req.secret).beta.messages.countTokens({
+        model,
+        messages: toAnthropicMessages(req.history, req.prompt, req.context),
+        ...(req.system ? { system: req.system } : {}),
+        ...(req.tools?.length
+          ? { tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema })) }
+          : {}),
+      });
+      return r.input_tokens;
+    } catch {
+      return null;
+    }
+  }
+
   async *stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<StreamEvent> {
     const model = req.model ?? DEFAULT_ANTHROPIC_MODEL;
     let client: Anthropic;
@@ -96,7 +128,7 @@ export class AnthropicApiBackend implements ChatBackend {
     const skills = req.skills?.anthropic?.length ? req.skills.anthropic : null;
     let containerId: string | null = null;
     const producedFileIds: string[] = [];
-    const messages = toAnthropicMessages(req.history, req.prompt);
+    const messages = toAnthropicMessages(req.history, req.prompt, req.context);
     const total = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     const raw: unknown[] = [];
     let calls = 0;
@@ -106,9 +138,10 @@ export class AnthropicApiBackend implements ChatBackend {
         const params: Anthropic.Beta.MessageCreateParamsStreaming = {
           model,
           max_tokens: maxTokensFor(model),
-          messages,
+          // Cache breakpoints on a copy: the stable prefix is read back on every step and turn.
+          messages: withBreakpoints(messages, req.history.length),
           stream: true,
-          ...(req.system ? { system: req.system } : {}),
+          ...(req.system ? { system: cachedSystem(req.system) } : {}),
           ...(supportsAdaptiveThinking(model) ? { thinking: { type: 'adaptive', display: 'summarized' } } : {}),
           ...(fallback || skills
             ? { betas: [...(fallback ? ['server-side-fallback-2026-07-01'] : []), ...(skills ? ['code-execution-2025-08-25'] : [])] }

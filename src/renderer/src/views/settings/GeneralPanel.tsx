@@ -127,6 +127,7 @@ export function GeneralPanel() {
       </div>
       <div className="card stack">
         <strong>Embeddings account</strong>
+        <span className="muted small">An OpenAI-compatible API account that embeds brain notes, so brain search also matches by meaning.</span>
         <select value={g.embeddingAccountId ?? ''} onChange={(e) => void save({ embeddingAccountId: e.target.value || null })}>
           <option value="">None</option>
           {openaiApiAccounts.map((a) => (

@@ -1,3 +1,4 @@
+import type { ContextSource } from './brain';
 import type { UsageReport } from './usage';
 
 export interface Conversation {
@@ -11,6 +12,8 @@ export interface Conversation {
   tools: string[];
   /** Skills picked in the composer (SkillOption ids), remembered per conversation. */
   skills: string[];
+  /** Relevant brain notes are added to each turn (composer toggle). */
+  autoContext: boolean;
   archived: boolean;
   createdAt: number;
   updatedAt: number;
@@ -58,6 +61,10 @@ export interface MessageMeta {
   notices?: string[];
   /** Skills (and provider tools) the serving account ran this turn with. */
   skills?: string[];
+  /** Earlier messages left out so the turn fit the model's context window. */
+  contextOmitted?: { messages: number; tokens: number };
+  /** Brain notes added to this turn's prompt (auto-context). */
+  contextUsed?: ContextSource[];
 }
 
 export interface Message {

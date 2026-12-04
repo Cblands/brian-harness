@@ -28,6 +28,7 @@ export const chatRequests = {
         archived: z.boolean(),
         tools: z.array(z.string().min(1).max(200)).max(200),
         skills: z.array(z.string().min(1).max(300)).max(50),
+        autoContext: z.boolean(),
       })
       .partial(),
   }),

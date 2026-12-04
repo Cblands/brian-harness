@@ -11,6 +11,7 @@ import type { UsageSync } from '../usage/usageSync';
 import type { Core } from './context';
 
 type Interval = ReturnType<typeof setInterval>;
+type Timeout = ReturnType<typeof setTimeout>;
 
 /** Quit: stop the timers and services in order, wait for child processes, then close the database. */
 export function wireShutdown(d: {
@@ -20,6 +21,7 @@ export function wireShutdown(d: {
   usageSync: UsageSync;
   expiryTimer: Interval;
   discussionSweep: Interval;
+  brainBackfillTimer: Timeout;
   clearThreadsTimer(): void;
   discussions: Discussions;
   agentScheduler: AgentScheduler;
@@ -31,13 +33,15 @@ export function wireShutdown(d: {
   orchestrator: Orchestrator;
 }): void {
   const { db, procs } = d.core;
-  const { usageSync, expiryTimer, discussionSweep, discussions, agentScheduler, pipeline, mcpBridge, mcp, monitors, jobs, orchestrator } = d;
+  const { usageSync, expiryTimer, discussionSweep, brainBackfillTimer, discussions, agentScheduler, pipeline, mcpBridge, mcp, monitors, jobs, orchestrator } =
+    d;
 
   app.on('before-quit', (e) => {
     d.setQuitting();
     usageSync.stop();
     clearInterval(expiryTimer);
     clearInterval(discussionSweep);
+    clearTimeout(brainBackfillTimer);
     d.clearThreadsTimer();
     void discussions.sweep(true);
     agentScheduler.stop();

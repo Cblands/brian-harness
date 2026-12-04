@@ -16,6 +16,7 @@ const PUSH_CHANNEL_SET: Record<PushChannel, true> = {
   'theme:changed': true,
   'autonomy:changed': true,
   'agents:changed': true,
+  'brain:changed': true,
   'pipelines:changed': true,
   'mcp:changed': true,
   'skills:changed': true,

@@ -33,6 +33,8 @@ export interface UsageModelSummary {
   turns: number;
   input: number;
   output: number;
+  cacheRead: number;
+  cacheWrite: number;
   costUsd: number;
 }
 

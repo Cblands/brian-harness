@@ -1,6 +1,15 @@
 import OpenAI from 'openai';
 import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
-import { MAX_TOOL_CALLS, apiBaseUrl, apiKeyFor, type BackendContext, type ChatBackend, type TranscriptTurn, type TurnRequest } from './types';
+import {
+  MAX_TOOL_CALLS,
+  apiBaseUrl,
+  apiKeyFor,
+  type BackendContext,
+  type ChatBackend,
+  type TranscriptTurn,
+  type TurnRequest,
+  promptWithContext,
+} from './types';
 import { errorEventFromText, sdkErrorEvent } from './errors';
 import { saveProducedFile } from './files';
 import { parseToolArguments, runToolCalls } from './toolLoop';
@@ -89,7 +98,7 @@ export class OpenAIApiBackend implements ChatBackend {
     const tools = req.tools?.length && req.runTool ? req.tools : null;
     const builtins = req.skills?.openaiTools ?? [];
     const cited = new Map<string, { containerId: string; filename: string }>();
-    const input = toOpenAIInput(req.history, req.prompt);
+    const input = toOpenAIInput(req.history, promptWithContext(req));
     const total = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     let calls = 0;
     let wroteText = false;
@@ -206,7 +215,7 @@ export class OpenAIApiBackend implements ChatBackend {
     const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
       ...(req.system ? [{ role: 'system' as const, content: req.system }] : []),
       ...req.history.map((t) => ({ role: t.role, content: t.text })),
-      { role: 'user', content: req.prompt },
+      { role: 'user', content: promptWithContext(req) },
     ];
     const tools = req.tools?.length && req.runTool ? req.tools : null;
     const total = { input: 0, output: 0, cacheRead: 0 };

@@ -64,6 +64,8 @@ export interface Agent {
   /** Skips the approval click at Act with approval; never raises a task kind's level. */
   trusted: boolean;
   action: AgentAction;
+  /** auto: relevant brain notes are added to each run's prompt; off: none. */
+  context: AgentContextMode;
   seedKey: string | null;
   conversationId: string | null;
   lastRunAt: number | null;
@@ -72,7 +74,11 @@ export interface Agent {
   updatedAt: number;
 }
 
-export type AgentInput = Omit<Agent, 'id' | 'seedKey' | 'conversationId' | 'lastRunAt' | 'nextRunAt' | 'createdAt' | 'updatedAt'>;
+export type AgentContextMode = 'auto' | 'off';
+
+export type AgentInput = Omit<Agent, 'id' | 'seedKey' | 'conversationId' | 'lastRunAt' | 'nextRunAt' | 'createdAt' | 'updatedAt' | 'context'> & {
+  context?: AgentContextMode;
+};
 
 /** A bus event as an agent sees it (the payload is rendered into its prompt). */
 export interface BrianEvent {

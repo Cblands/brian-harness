@@ -21,6 +21,7 @@ const BLANK: AgentInput = {
   skills: [],
   trusted: false,
   action: 'turn',
+  context: 'auto',
 };
 
 const list = (s: string) =>
@@ -391,6 +392,17 @@ function AgentEditor({
             ))}
           </div>
         </div>
+        {f.action === 'turn' && (
+          <label className="row small">
+            <input
+              type="checkbox"
+              aria-label="Auto-context"
+              checked={(f.context ?? 'auto') === 'auto'}
+              onChange={(e) => set({ context: e.target.checked ? 'auto' : 'off' })}
+            />
+            Auto-context: add relevant brain notes to each run&apos;s prompt (listed under &quot;Context used&quot; in its conversation)
+          </label>
+        )}
         <label className="row small">
           <input type="checkbox" checked={f.trusted} onChange={(e) => set({ trusted: e.target.checked })} />
           Trusted: skips the approval click for writes at Act with approval (never raises a task kind&apos;s level)

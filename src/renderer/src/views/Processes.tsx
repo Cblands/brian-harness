@@ -17,6 +17,7 @@ const KIND_LABEL: Record<JobKind, string> = {
   investigation: 'Alert investigation',
   alert_fix: 'Alert fix',
   review_followup: 'Review follow-up',
+  brain_backfill: 'Brain: embedding notes',
 };
 
 const FINISHED_SHOWN = 50;

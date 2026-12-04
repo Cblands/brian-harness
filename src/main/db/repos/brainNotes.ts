@@ -17,26 +17,55 @@ function toBrainNote(r: Row): BrainNote {
 }
 
 export function createBrainNotesRepo(db: DB) {
+  /** Called after a note is created, edited or deleted (embed-on-write). */
+  const noteListeners: ((id: string, change: 'created' | 'updated' | 'deleted') => void)[] = [];
+  const noteChanged = (id: string, change: 'created' | 'updated' | 'deleted') => {
+    for (const f of noteListeners) {
+      try {
+        f(id, change);
+      } catch {
+        // A listener must never break the write.
+      }
+    }
+  };
   const brainNotes = {
+    onChange(f: (id: string, change: 'created' | 'updated' | 'deleted') => void): () => void {
+      noteListeners.push(f);
+      return () => noteListeners.splice(noteListeners.indexOf(f), 1);
+    },
     /** Full-text search over notes (title and body), best first. */
     search(q: string, limit = 10): (Pick<BrainNote, 'id' | 'kind' | 'title' | 'sourceRef' | 'updatedAt'> & { snippet: string })[] {
       const fts = toFtsQuery(q);
       if (!fts) return [];
-      return (
-        db
-          .prepare(
-            `SELECT n.id, n.kind, n.title, n.source_ref, n.updated_at, snippet(brain_notes_fts, 1, '', '', '…', 24) AS snip
-             FROM brain_notes_fts f JOIN brain_notes n ON n.id = f.note_id WHERE brain_notes_fts MATCH ? ORDER BY bm25(brain_notes_fts) LIMIT ?`,
-          )
-          .all(fts, limit) as Row[]
-      ).map((r) => ({
-        id: String(r.id),
-        kind: String(r.kind),
-        title: String(r.title),
-        sourceRef: str(r.source_ref),
-        updatedAt: Number(r.updated_at),
-        snippet: String(r.snip),
-      }));
+      return this.ftsMatch(fts, { limit });
+    },
+    /** Raw FTS5 match (an already-built query), optionally limited to kinds; best first. */
+    ftsMatch(
+      fts: string,
+      opts: { limit: number; kinds?: readonly string[] },
+    ): (Pick<BrainNote, 'id' | 'kind' | 'title' | 'sourceRef' | 'updatedAt'> & { snippet: string })[] {
+      const kinds = opts.kinds?.length ? opts.kinds : null;
+      try {
+        return (
+          db
+            .prepare(
+              `SELECT n.id, n.kind, n.title, n.source_ref, n.updated_at, snippet(brain_notes_fts, 1, '', '', '…', 24) AS snip
+               FROM brain_notes_fts f JOIN brain_notes n ON n.id = f.note_id WHERE brain_notes_fts MATCH ?
+               ${kinds ? `AND n.kind IN (${kinds.map(() => '?').join(', ')})` : ''} ORDER BY bm25(brain_notes_fts) LIMIT ?`,
+            )
+            .all(fts, ...(kinds ?? []), opts.limit) as Row[]
+        ).map((r) => ({
+          id: String(r.id),
+          kind: String(r.kind),
+          title: String(r.title),
+          sourceRef: str(r.source_ref),
+          updatedAt: Number(r.updated_at),
+          snippet: String(r.snip),
+        }));
+      } catch {
+        // A query FTS5 can't parse matches nothing rather than failing the search.
+        return [];
+      }
     },
     create(n: { kind: string; title: string; body: string; sourceRef: string | null }): BrainNote {
       const id = ulid();
@@ -53,11 +82,66 @@ export function createBrainNotesRepo(db: DB) {
         );
         db.prepare('INSERT INTO brain_notes_fts (title, body, note_id, kind) VALUES (?, ?, ?, ?)').run(n.title, n.body, id, n.kind);
       })();
+      noteChanged(id, 'created');
       return this.get(id)!;
+    },
+    update(id: string, patch: Partial<Pick<BrainNote, 'kind' | 'title' | 'body' | 'sourceRef'>>): BrainNote {
+      const cur = this.get(id);
+      if (!cur) throw new Error(`No brain note ${id}`);
+      const n = { ...cur, ...patch };
+      // Strictly later than before, so "embedded at this version" checks see the edit.
+      const now = Math.max(Date.now(), cur.updatedAt + 1);
+      db.transaction(() => {
+        db.prepare('UPDATE brain_notes SET kind = ?, title = ?, body = ?, source_ref = ?, updated_at = ? WHERE id = ?').run(
+          n.kind,
+          n.title,
+          n.body,
+          n.sourceRef,
+          now,
+          id,
+        );
+        db.prepare('DELETE FROM brain_notes_fts WHERE note_id = ?').run(id);
+        db.prepare('INSERT INTO brain_notes_fts (title, body, note_id, kind) VALUES (?, ?, ?, ?)').run(n.title, n.body, id, n.kind);
+      })();
+      noteChanged(id, 'updated');
+      return this.get(id)!;
+    },
+    delete(id: string): void {
+      // Listeners hear of a delete first, while the note's embedding rows still say what to remove.
+      noteChanged(id, 'deleted');
+      db.transaction(() => {
+        db.prepare('DELETE FROM brain_notes_fts WHERE note_id = ?').run(id);
+        db.prepare('DELETE FROM brain_notes WHERE id = ?').run(id);
+      })();
+    },
+    /** Newest first. */
+    listByKind(kind: string, limit = 50): BrainNote[] {
+      return (db.prepare('SELECT id FROM brain_notes WHERE kind = ? ORDER BY updated_at DESC, id DESC LIMIT ?').all(kind, limit) as Row[]).map((r) =>
+        this.get(String(r.id))!,
+      );
+    },
+    /** Newest first, optionally one kind; bodies cut to `bodyChars` for lists. */
+    list(opts: { kind?: string | null; limit: number; offset?: number; bodyChars?: number }): BrainNote[] {
+      const rows = db
+        .prepare(`SELECT * FROM brain_notes ${opts.kind ? 'WHERE kind = ?' : ''} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`)
+        .all(...(opts.kind ? [opts.kind] : []), opts.limit, opts.offset ?? 0) as Row[];
+      return rows.map((r) => {
+        const n = toBrainNote(r);
+        return opts.bodyChars !== undefined && n.body.length > opts.bodyChars ? { ...n, body: `${n.body.slice(0, opts.bodyChars)}…` } : n;
+      });
+    },
+    countsByKind(): Record<string, number> {
+      return Object.fromEntries(
+        (db.prepare('SELECT kind, COUNT(*) AS n FROM brain_notes GROUP BY kind').all() as Row[]).map((r) => [String(r.kind), Number(r.n)]),
+      );
     },
     get(id: string): BrainNote | null {
       const r = db.prepare('SELECT * FROM brain_notes WHERE id = ?').get(id) as Row | undefined;
       return r ? toBrainNote(r) : null;
+    },
+    /** Several notes by id, in the order given (missing ones skipped). */
+    getMany(ids: string[]): BrainNote[] {
+      return ids.map((id) => this.get(id)).filter((n): n is BrainNote => !!n);
     },
   };
   return { brainNotes };

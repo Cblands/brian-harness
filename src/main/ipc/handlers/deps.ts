@@ -7,6 +7,7 @@ import type { AgentScheduler } from '../../agents/scheduler';
 import type { Proposals } from '../../autonomy/proposals';
 import type { BackendRegistry } from '../../backends/registry';
 import type { BackendContext } from '../../backends/types';
+import type { Brain } from '../../brain';
 import type { Orchestrator } from '../../chat/orchestrator';
 import type { DB } from '../../db/db';
 import type { Repos } from '../../db/repos/index';
@@ -36,6 +37,8 @@ import type { ToolRegistry } from '../../tools/registry';
 import type { AdminKeys, UsageSync } from '../../usage/usageSync';
 
 export interface HandlerDeps {
+  /** Retrieval. */
+  brain: Brain;
   repos: Repos;
   registry: BackendRegistry;
   secrets: KeychainSecrets;

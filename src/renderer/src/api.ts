@@ -14,6 +14,12 @@ export function formatTokens(n: number): string {
   return String(n);
 }
 
+/** Share of input tokens served from the prompt cache ("—" with no input). */
+export function cacheHitPct(u: { input: number; cacheRead: number; cacheWrite: number }): string {
+  const all = u.input + u.cacheRead + u.cacheWrite;
+  return all ? `${Math.round((u.cacheRead / all) * 100)}%` : '—';
+}
+
 export function formatRelative(ts: number, now = Date.now()): string {
   const diff = ts - now;
   const abs = Math.abs(diff);

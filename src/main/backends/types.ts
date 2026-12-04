@@ -55,6 +55,11 @@ export interface TurnRequest {
   /** Completed turns before this one, oldest first. */
   history: TranscriptTurn[];
   prompt: string;
+  /**
+   * Volatile text for this turn only (retrieved notes), sent after the prompt. The Anthropic API
+   * sends it as its own block after the cache breakpoint on the prompt; other backends append it.
+   */
+  context?: string | null;
   /** CLI only: continue this backend session instead of replaying history. */
   resumeSessionId: string | null;
   /** API backends: tools for the native tool loop (empty/omitted = no tools). */
@@ -76,6 +81,8 @@ export interface ChatBackend {
   availability(): Promise<{ available: boolean; detail?: string }>;
   loginState(account: Account, secret: string | null): Promise<LoginState>;
   listModels(account: Account, secret: string | null): Promise<ModelInfo[]>;
+  /** Exact input tokens for a request, when the provider can count them (null = can't). */
+  countTokens?(req: TurnRequest): Promise<number | null>;
   /** Must end with exactly one `done` or `error` event and never throw. */
   stream(req: TurnRequest, signal: AbortSignal): AsyncIterable<StreamEvent>;
   /** Subscription limits for this account, if the backend can report them. Never throws. */
@@ -93,6 +100,11 @@ export interface BackendContext {
   shellPath(): Promise<string>;
   /** Existing models table, used for CLI model lists and cost estimates. */
   knownModels(provider: Provider): ModelInfo[];
+}
+
+/** The prompt with this turn's context appended (backends that send one message). */
+export function promptWithContext(req: Pick<TurnRequest, 'prompt' | 'context'>): string {
+  return req.context ? `${req.prompt}\n\n${req.context}` : req.prompt;
 }
 
 /** Endpoint for an API account: account override, else the provider's base URL, else official. */

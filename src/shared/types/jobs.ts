@@ -12,7 +12,8 @@ export type JobKind =
   | 'pipeline_stage'
   | 'investigation'
   | 'alert_fix'
-  | 'review_followup';
+  | 'review_followup'
+  | 'brain_backfill';
 export type ProcessStatus = 'pending' | 'running' | 'completed' | 'failed' | 'stopped';
 
 /** A background process as stored (Processes tab); active ones are also JobInfo. */

@@ -3,6 +3,7 @@ import { ulid } from 'ulid';
 import type {
   Account,
   ContentBlock,
+  ContextSource,
   Message,
   MessageMeta,
   NavTarget,
@@ -15,7 +16,7 @@ import type {
 } from '@shared/types';
 import type { Repos } from '../db/repos/index';
 import type { BackendRegistry } from '../backends/registry';
-import type { ChatBackend, TurnRequest } from '../backends/types';
+import type { ChatBackend, ToolSpec, TranscriptTurn, TurnRequest } from '../backends/types';
 import { budgetLevel, computeCost, formatUsd, periodStart, resolveModel } from '../usage/usage';
 import type { Tracker } from '../metrics/metrics';
 import { orderCandidates } from './accountPolicy';
@@ -27,6 +28,8 @@ import type { McpBridge } from '../mcp/bridge';
 import type { SkillPlan, SkillsService } from '../skills/service';
 import { skillsDirOf } from '../skills/service';
 import { filesSince } from '../backends/files';
+import { estimateTokens, outputReserve, trimHistory } from './contextTrim';
+import { maxTokensFor } from '../backends/anthropic-api';
 
 /** Cooldown when a limit signal carries no reset time. */
 export const DEFAULT_COOLDOWN_MS = 15 * 60_000;
@@ -72,6 +75,8 @@ export interface OrchestratorDeps {
   tools?: { registry: Pick<ToolRegistry, 'specs' | 'call'>; bridge: Pick<McpBridge, 'session'> | null };
   /** Resolves selected skills per serving account. */
   skills?: Pick<SkillsService, 'plan' | 'trackUsed'>;
+  /** Auto-context: relevant brain notes for a prompt, or null. Never throws. */
+  retrieve?(query: string, signal: AbortSignal): Promise<{ block: string; sources: ContextSource[]; tokens: number } | null>;
   now?(): number;
 }
 
@@ -95,6 +100,13 @@ export interface SendInput {
   skills?: string[];
   /** What this conversation is about, added to the system prompt every turn (e.g. a discussion's opening). */
   context?: string;
+  /**
+   * Add relevant brain notes to this turn's prompt. They go after the user's text in
+   * the request only (after every cache breakpoint); the stored message is the user's text.
+   */
+  autoContext?: boolean;
+  /** What to retrieve for, when not the whole text (agents: their prompt and trigger title). */
+  contextQuery?: string;
 }
 
 interface ActiveTurn {
@@ -234,6 +246,30 @@ export class Orchestrator {
       if (missing.length) meta.notices = [...(meta.notices ?? []), `Unavailable tools skipped: ${missing.join(', ')}`];
     }
     const toolCtx: ToolCtx = { source: 'chat', ...input.toolCtx, conversationId: conv.id, signal };
+    // Notes for this turn only (auto-context) travel next to the prompt, never in
+    // it, so the stored message and the cached prefix stay what was typed.
+    const contextParts: string[] = [];
+    if (input.autoContext && this.deps.retrieve) {
+      const found = await this.deps.retrieve(input.contextQuery ?? input.text, signal).catch(() => null);
+      if (found) {
+        contextParts.push(found.block);
+        meta.contextUsed = found.sources;
+        repos.messages.update(placeholder.id, { meta });
+        this.deps.tracker?.track('brain_retrieval', {
+          refKind: 'message',
+          refId: placeholder.id,
+          meta: {
+            conversationId: conv.id,
+            origin: input.origin?.kind ?? 'user',
+            k: found.sources.length,
+            tokens: found.tokens,
+            sources: found.sources.map((x) => x.id),
+          },
+        });
+      }
+    }
+    const prompt = input.text;
+    const turnContext = contextParts.length ? contextParts.join('\n\n') : null;
 
     if (candidates.length === 0) {
       const why = skipped.length ? skipped.map((s) => `${labelOf(allAccounts, s.accountId)}: ${s.reason}`).join('; ') : `no ${provider} accounts configured`;
@@ -288,6 +324,15 @@ export class Orchestrator {
           }
         : {};
       const attemptStart = this.now();
+      // A resumed CLI session holds its own context; everything else replays the transcript,
+      // which may not fit a smaller model (oldest middle turns go first).
+      const fitted = resumeSessionId ? null : await this.fitHistory(backend, account, modelId, { system, history, prompt, context: turnContext, specs });
+      if (fitted?.omitted) {
+        meta.contextOmitted = { messages: fitted.omitted, tokens: fitted.omittedTokens };
+        const note = `Earlier turns omitted to fit ${modelId ?? 'the model'}'s context window: ${fitted.omitted} messages (about ${fitted.omittedTokens.toLocaleString('en-US')} tokens)`;
+        if (!meta.notices?.includes(note)) meta.notices = [...(meta.notices ?? []), note];
+      }
+      const turnHistory = fitted?.history ?? history;
       const toolReq =
         specs.length && account.kind === 'api' && toolHost
           ? { tools: specs, runTool: (c: { name: string; input: unknown }) => toolHost.registry.call(c.name, c.input, toolCtx) }
@@ -299,8 +344,9 @@ export class Orchestrator {
           secret,
           model: modelId,
           system,
-          history,
-          prompt: input.text,
+          history: turnHistory,
+          prompt,
+          context: turnContext,
           resumeSessionId,
           effort: input.effort ?? null,
           ...toolReq,
@@ -328,8 +374,9 @@ export class Orchestrator {
             secret,
             model: modelId,
             system,
-            history,
-            prompt: input.text,
+            history: (await this.fitHistory(backend, account, modelId, { system, history, prompt, context: turnContext, specs }))?.history ?? history,
+            prompt,
+            context: turnContext,
             resumeSessionId: null,
             effort: input.effort ?? null,
             ...(again ? { mcp: again.launch } : toolReq),
@@ -424,6 +471,41 @@ export class Orchestrator {
       target: { view: 'chat', conversationId: conv.id, messageId: placeholder.id },
     });
     return this.finish(turnId, placeholder.id, { status: 'error', errorText: `All accounts failed: ${summary}`, meta });
+  }
+
+  /**
+   * Trims the replayed history to the model's context window. The estimate is a
+   * character heuristic, corrected by the provider's exact count when the request is big enough
+   * to matter. Null when the model's window is unknown.
+   */
+  private async fitHistory(
+    backend: ChatBackend,
+    account: Account,
+    modelId: string | null,
+    req: { system: string; history: TranscriptTurn[]; prompt: string; context: string | null; specs: ToolSpec[] },
+  ) {
+    if (!modelId || !req.history.length) return null;
+    const window = this.deps.repos.models.get(account.provider, modelId)?.contextWindow;
+    if (!window) return null;
+    const budget = window - outputReserve(window, account.family === 'anthropic' ? maxTokensFor(modelId) : null);
+    const fixedTokens = estimateTokens(req.system) + estimateTokens(req.prompt) + estimateTokens(req.context ?? '') + estimateTokens(JSON.stringify(req.specs));
+    const estimated = fixedTokens + req.history.reduce((n, t) => n + estimateTokens(t.text), 0);
+    let scale = 1;
+    if (estimated > budget / 2 && backend.countTokens && account.kind === 'api') {
+      const exact = await backend.countTokens({
+        account,
+        secret: this.deps.secrets.get(account.id),
+        model: modelId,
+        system: req.system,
+        history: req.history,
+        prompt: req.prompt,
+        context: req.context,
+        resumeSessionId: null,
+        tools: req.specs,
+      });
+      if (exact) scale = exact / estimated;
+    }
+    return trimHistory(req.history, { budget, fixedTokens: fixedTokens * scale, scale });
   }
 
   /** Streams one backend attempt, forwarding UI events and collecting the result. */
@@ -537,6 +619,15 @@ export class Orchestrator {
         accountId: message.accountId,
         modelId: message.modelId,
         meta: { from: { providerId: prev.meta.providerId, modelId: prev.modelId }, to: { providerId, modelId: message.modelId } },
+      });
+    }
+    if (message.meta.contextOmitted) {
+      tracker.track('context_trimmed', {
+        refKind: 'message',
+        refId: message.id,
+        accountId: message.accountId,
+        modelId: message.modelId,
+        meta: { messages: message.meta.contextOmitted.messages, tokens: message.meta.contextOmitted.tokens },
       });
     }
     const failed = (message.meta.attempts ?? []).filter((a) => a.outcome !== 'ok' && a.outcome !== 'aborted');

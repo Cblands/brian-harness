@@ -7,7 +7,7 @@ import { McpServersPanel } from './McpServers';
 import { SkillsPanel } from './Skills';
 import { ReposPanel } from './Repos';
 import { PipelinesPanel } from './Pipelines';
-import { ProfilePanel } from './Profile';
+import { BrainSettingsPanel } from './BrainSettings';
 import { OnCallPanel } from './OnCallSettings';
 import { GeneralPanel } from './settings/GeneralPanel';
 import { GitHubPanel } from './settings/GitHubPanel';
@@ -18,7 +18,7 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'accounts', label: 'Accounts' },
   { id: 'providers', label: 'Providers' },
   { id: 'models', label: 'Models' },
-  { id: 'profile', label: 'Profile' },
+  { id: 'brain', label: 'Brain' },
   { id: 'github', label: 'GitHub' },
   { id: 'oncall', label: 'On-call' },
   { id: 'repos', label: 'Repos' },
@@ -32,6 +32,10 @@ export function SettingsView({ tab: asked = 'accounts', accountId, modelsAddedSi
   const { navigate } = useData();
   // MCP servers and Skills share one tab; older links (e.g. re-auth Inbox items) name a section.
   const tab: SettingsTab = asked === 'mcp' || asked === 'skills' ? 'tools' : asked;
+  // The profile lives in the Brain view; links to a Settings profile tab land there.
+  useEffect(() => {
+    if (asked === 'profile') navigate({ view: 'brain', tab: 'profile' });
+  }, [asked, navigate]);
   useEffect(() => {
     if (asked === 'mcp' || asked === 'skills') requestAnimationFrame(() => document.getElementById(`section-${asked}`)?.scrollIntoView({ block: 'start' }));
   }, [asked]);
@@ -57,7 +61,7 @@ export function SettingsView({ tab: asked = 'accounts', accountId, modelsAddedSi
       {tab === 'accounts' && <AccountsPanel focusId={accountId} />}
       {tab === 'providers' && <ProvidersPanel />}
       {tab === 'models' && <ModelsPanel addedSince={modelsAddedSince} />}
-      {tab === 'profile' && <ProfilePanel />}
+      {tab === 'brain' && <BrainSettingsPanel />}
       {tab === 'github' && <GitHubPanel />}
       {tab === 'oncall' && <OnCallPanel />}
       {tab === 'repos' && <ReposPanel />}

@@ -18,6 +18,7 @@ function toAgent(r: Row): Agent {
     skills: JSON.parse(String(r.skills_json)) as string[],
     trusted: r.trusted === 1,
     action: (AGENT_ACTIONS as readonly string[]).includes(String(r.action)) ? (r.action as Agent['action']) : 'turn',
+    context: r.context_mode === 'off' ? 'off' : 'auto',
     seedKey: str(r.seed_key),
     conversationId: str(r.conversation_id),
     lastRunAt: num(r.last_run_at),
@@ -58,8 +59,8 @@ export function createAgentsRepo(db: DB) {
       const id = ulid();
       const now = Date.now();
       db.prepare(
-        `INSERT INTO agents (id, name, enabled, trigger_json, prompt, persona_id, provider_id, account_id, model_id, tools_json, skills_json, trusted, action, seed_key, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO agents (id, name, enabled, trigger_json, prompt, persona_id, provider_id, account_id, model_id, tools_json, skills_json, trusted, action, context_mode, seed_key, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         a.name,
@@ -74,6 +75,7 @@ export function createAgentsRepo(db: DB) {
         JSON.stringify(a.skills),
         a.trusted ? 1 : 0,
         a.action,
+        a.context ?? 'auto',
         a.seedKey ?? null,
         now,
         now,
@@ -86,7 +88,7 @@ export function createAgentsRepo(db: DB) {
       const n = { ...cur, ...patch };
       db.prepare(
         `UPDATE agents SET name = ?, enabled = ?, trigger_json = ?, prompt = ?, persona_id = ?, provider_id = ?, account_id = ?, model_id = ?,
-           tools_json = ?, skills_json = ?, trusted = ?, action = ?, updated_at = ? WHERE id = ?`,
+           tools_json = ?, skills_json = ?, trusted = ?, action = ?, context_mode = ?, updated_at = ? WHERE id = ?`,
       ).run(
         n.name,
         n.enabled ? 1 : 0,
@@ -100,6 +102,7 @@ export function createAgentsRepo(db: DB) {
         JSON.stringify(n.skills),
         n.trusted ? 1 : 0,
         n.action,
+        n.context,
         Date.now(),
         id,
       );

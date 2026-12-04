@@ -1,9 +1,13 @@
+import type { BrainTab } from './brain';
+
 export type NavTarget =
   | { view: 'inbox' }
   | { view: 'chat'; conversationId?: string; messageId?: string }
   | { view: 'settings'; tab?: SettingsTab; accountId?: string; modelsAddedSince?: number }
   | { view: 'usage'; accountId?: string }
   | { view: 'metrics' }
+  /** The brain: search, notes, profile, context log. */
+  | { view: 'brain'; tab?: BrainTab; noteId?: string; q?: string }
   | { view: 'prs'; prId?: string }
   | { view: 'prReview'; reviewId: string }
   | { view: 'prCommentReview'; id: string }
@@ -21,4 +25,4 @@ export type NavTarget =
 
 /** 'mcp' and 'skills' are sections of the 'tools' tab (kept so older links still land there). */
 export type SettingsTab =
-  'accounts' | 'providers' | 'models' | 'profile' | 'github' | 'oncall' | 'repos' | 'pipelines' | 'tools' | 'mcp' | 'skills' | 'autonomy' | 'general';
+  'accounts' | 'providers' | 'models' | 'brain' | 'profile' | 'github' | 'oncall' | 'repos' | 'pipelines' | 'tools' | 'mcp' | 'skills' | 'autonomy' | 'general';

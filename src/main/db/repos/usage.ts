@@ -85,7 +85,8 @@ export function createUsageRepo(db: DB) {
       return (
         db
           .prepare(
-            `SELECT COALESCE(model_id, '(default)') AS model_id, COUNT(*) AS turns, SUM(input) AS input, SUM(output) AS output, SUM(cost_usd) AS cost
+            `SELECT COALESCE(model_id, '(default)') AS model_id, COUNT(*) AS turns, SUM(input) AS input, SUM(output) AS output,
+                    SUM(cache_read) AS cache_read, SUM(cache_write) AS cache_write, SUM(cost_usd) AS cost
              FROM usage_events WHERE created_at >= ? GROUP BY COALESCE(model_id, '(default)') ORDER BY cost DESC`,
           )
           .all(since) as Row[]
@@ -94,6 +95,8 @@ export function createUsageRepo(db: DB) {
         turns: Number(r.turns),
         input: Number(r.input),
         output: Number(r.output),
+        cacheRead: Number(r.cache_read),
+        cacheWrite: Number(r.cache_write),
         costUsd: Number(r.cost),
       }));
     },

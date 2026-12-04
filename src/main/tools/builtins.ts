@@ -6,12 +6,15 @@ import type { GhClient } from '../github/client';
 import { metricsSummary } from '../metrics/metrics';
 import type { ToolDef, ToolRegistry } from './registry';
 import { webFetch } from './webFetch';
+import type { BrainSearch } from '../brain/search';
 import { DEFAULT_INLINE_DIFF_CHARS, diffIndex, numberDiff, numberedFileDiffs } from '../github/reviews';
 
 export interface BuiltinDeps {
   repos: Repos;
   db: DB;
   gh: Pick<GhClient, 'prDiff' | 'unresolvedThreads'>;
+  /** Hybrid search; without it brain_search is full-text only. */
+  brainSearch?: Pick<BrainSearch, 'search'>;
   /** Tests stub the network. */
   fetchImpl?: typeof fetch;
 }
@@ -58,11 +61,26 @@ export function registerBuiltins(reg: ToolRegistry, d: BuiltinDeps): void {
     tool({
       name: 'brain_search',
       description:
-        "Full-text search of the user's brain: notes, PR reviews, comment reviews and other saved documents. Returns ids, titles and snippets; read one with brain_get.",
-      inputSchema: z.object({ query: z.string().min(1).max(500), limit: z.number().int().min(1).max(30).optional() }),
+        "Search the user's brain: notes, people, services, decisions, PR reviews, investigations and other saved documents. Full text plus meaning (when embeddings are on). Returns id, kind, title, snippet, score and source; read one with brain_get.",
+      inputSchema: z.object({
+        query: z.string().min(1).max(500),
+        kinds: z.array(z.string().min(1).max(40)).max(12).optional().describe('Only these note kinds (e.g. investigation, review, service, person, decision)'),
+        limit: z.number().int().min(1).max(30).optional(),
+      }),
       readOnly: true,
-      run: async (i) => {
-        const hits = repos.brainNotes.search(i.query, i.limit ?? 10);
+      run: async (i, ctx) => {
+        const limit = i.limit ?? 10;
+        if (d.brainSearch) {
+          const { hits } = await d.brainSearch.search(i.query, { kinds: i.kinds, limit, signal: ctx.signal });
+          if (!hits.length) return `No brain notes match "${i.query}".`;
+          return hits
+            .map(
+              (h) =>
+                `- ${h.id} [${h.kind}] ${h.title}${h.sourceRef ? ` (source: ${h.sourceRef})` : ''} · score ${h.score.toFixed(3)}${h.similarity !== null ? ` · similarity ${h.similarity.toFixed(2)}` : ''}\n  ${h.snippet}`,
+            )
+            .join('\n');
+        }
+        const hits = repos.brainNotes.search(i.query, limit).filter((h) => !i.kinds?.length || i.kinds.includes(h.kind));
         if (!hits.length) return `No brain notes match "${i.query}".`;
         return hits.map((h) => `- ${h.id} [${h.kind}] ${h.title}${h.sourceRef ? ` (${h.sourceRef})` : ''}\n  ${h.snippet.replace(/\s+/g, ' ')}`).join('\n');
       },

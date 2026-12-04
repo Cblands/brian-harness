@@ -1,5 +1,6 @@
 import { dialog, nativeTheme, shell } from 'electron';
 import type { Proposals } from '../autonomy/proposals';
+import type { Brain } from '../brain';
 import type { Orchestrator } from '../chat/orchestrator';
 import type { Discussions } from '../discussions/discussions';
 import type { GitHubWrites } from '../github/actions';
@@ -37,6 +38,7 @@ export interface IpcDeps {
   mcp: McpClients;
   skills: SkillsService;
   catalog: ModelCatalog;
+  brain: Brain;
   gh: GhClient;
   prs: GitHubWiring;
   proposals: Proposals;
@@ -63,6 +65,7 @@ export function wireIpc(d: IpcDeps): void {
     mcp,
     skills,
     catalog,
+    brain,
     gh,
     proposals,
     reviewThreads,
@@ -77,6 +80,7 @@ export function wireIpc(d: IpcDeps): void {
 
   registerIpc(
     createHandlers({
+      brain,
       repos,
       registry,
       secrets,

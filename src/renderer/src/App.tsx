@@ -21,6 +21,7 @@ import { PrReviewView } from './views/PrReview';
 import { PrsView } from './views/Prs';
 import { UsageView } from './views/Usage';
 import { OnCallView } from './views/OnCall';
+import { BrainView } from './views/Brain';
 
 const NAV: { view: NavTarget['view']; label: string }[] = [
   { view: 'inbox', label: 'Inbox' },
@@ -29,6 +30,7 @@ const NAV: { view: NavTarget['view']; label: string }[] = [
   { view: 'prs', label: 'PRs' },
   { view: 'oncall', label: 'On-call' },
   { view: 'processes', label: 'Processes' },
+  { view: 'brain', label: 'Brain' },
   { view: 'search', label: 'Search' },
   { view: 'usage', label: 'Usage' },
   { view: 'metrics', label: 'Metrics' },
@@ -132,6 +134,7 @@ function Shell() {
         )}
         {view.view === 'chat' && <ChatView conversationId={view.conversationId} messageId={view.messageId} />}
         {view.view === 'search' && <SearchView initial={view.q} />}
+        {view.view === 'brain' && <BrainView tab={view.tab} noteId={view.noteId} q={view.q} />}
         {view.view === 'usage' && <UsageView focusId={view.accountId} />}
         {view.view === 'metrics' && <MetricsView />}
         {view.view === 'prs' && <PrsView focusId={view.prId} />}

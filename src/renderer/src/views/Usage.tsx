@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { BudgetPeriod, UsageAccountSummary } from '@shared/types';
-import { api, formatRelative, formatTime, formatTokens, formatUsd } from '../api';
+import { api, cacheHitPct, formatRelative, formatTime, formatTokens, formatUsd } from '../api';
 import { useIpcQuery } from '../hooks/useIpcQuery';
 import { LimitBars } from '../components/LimitBars';
 import { useData } from '../stores/data';
@@ -45,6 +45,9 @@ export function UsageView({ focusId }: { focusId?: string }) {
             <th className="num">Turns</th>
             <th className="num">In / out</th>
             <th className="num">Cache r / w</th>
+            <th className="num" title="Input tokens read from the prompt cache">
+              Cache hit
+            </th>
             <th className="num">Cost</th>
             <th>Budget (its own period)</th>
             <th>Limits</th>
@@ -71,6 +74,9 @@ export function UsageView({ focusId }: { focusId?: string }) {
             <th className="num">Turns</th>
             <th className="num">In</th>
             <th className="num">Out</th>
+            <th className="num" title="Input tokens read from the prompt cache">
+              Cache hit
+            </th>
             <th className="num">Cost</th>
           </tr>
         </thead>
@@ -81,6 +87,7 @@ export function UsageView({ focusId }: { focusId?: string }) {
               <td className="num">{m.turns}</td>
               <td className="num">{formatTokens(m.input)}</td>
               <td className="num">{formatTokens(m.output)}</td>
+              <td className="num">{cacheHitPct(m)}</td>
               <td className="num">{formatUsd(m.costUsd)}</td>
             </tr>
           ))}
@@ -184,6 +191,7 @@ function AccountRow({ a, focused, onOpen }: { a: UsageAccountSummary; focused: b
       <td className="num">
         {formatTokens(a.cacheRead)} / {formatTokens(a.cacheWrite)}
       </td>
+      <td className="num">{cacheHitPct(a)}</td>
       <td
         className="num"
         title={Object.entries(a.costBySource)
