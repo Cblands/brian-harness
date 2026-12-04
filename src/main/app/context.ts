@@ -1,5 +1,6 @@
 import type { DB } from '../db/db';
 import type { Repos } from '../db/repos/index';
+import type { ProcessRegistry } from '../platform/procs';
 import type { PushBus } from '../platform/push';
 
 /**
@@ -11,4 +12,5 @@ export interface Core {
   db: DB;
   repos: Repos;
   push: PushBus;
+  procs: ProcessRegistry;
 }

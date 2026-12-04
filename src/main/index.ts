@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { app } from 'electron';
+import { ProcessRegistry } from './platform/procs';
 import { wireCore } from './app/core';
 import { wireIpc } from './app/ipc';
 import { wireShutdown } from './app/lifecycle';
@@ -9,6 +10,7 @@ import { mainWindowController } from './app/window';
 
 const paths = rendererPaths(__dirname);
 const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
+const procs = new ProcessRegistry();
 let quitting = false;
 
 // One data folder for dev and the packaged app (whose display name differs). Override with
@@ -25,7 +27,7 @@ app.whenReady().then(() => {
   if (!app.isPackaged) app.dock?.setIcon(join(__dirname, '../../build/icon.png'));
 
   // ---- Core ----
-  const core = wireCore();
+  const core = wireCore({ procs });
   const windows = mainWindowController({ paths, rendererUrl, isQuitting: () => quitting });
 
   // ---- IPC, window ----
@@ -33,7 +35,7 @@ app.whenReady().then(() => {
 
   windows.create();
 
-  installTestHooks({ paths });
+  installTestHooks({ core, paths });
 
   // ---- Lifecycle ----
   app.on('activate', () => windows.openMain());
@@ -48,3 +50,5 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => {
   /* no-op */
 });
+
+process.on('exit', () => procs.killAllSync());
