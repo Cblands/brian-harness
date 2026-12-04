@@ -8,6 +8,7 @@ import { SkillsPanel } from './Skills';
 import { ReposPanel } from './Repos';
 import { PipelinesPanel } from './Pipelines';
 import { ProfilePanel } from './Profile';
+import { OnCallPanel } from './OnCallSettings';
 import { GeneralPanel } from './settings/GeneralPanel';
 import { GitHubPanel } from './settings/GitHubPanel';
 import { ModelsPanel } from './settings/ModelsPanel';
@@ -19,6 +20,7 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'models', label: 'Models' },
   { id: 'profile', label: 'Profile' },
   { id: 'github', label: 'GitHub' },
+  { id: 'oncall', label: 'On-call' },
   { id: 'repos', label: 'Repos' },
   { id: 'pipelines', label: 'Pipelines' },
   { id: 'tools', label: 'Tools & skills' },
@@ -57,6 +59,7 @@ export function SettingsView({ tab: asked = 'accounts', accountId, modelsAddedSi
       {tab === 'models' && <ModelsPanel addedSince={modelsAddedSince} />}
       {tab === 'profile' && <ProfilePanel />}
       {tab === 'github' && <GitHubPanel />}
+      {tab === 'oncall' && <OnCallPanel />}
       {tab === 'repos' && <ReposPanel />}
       {tab === 'pipelines' && <PipelinesPanel />}
       {tab === 'tools' && (

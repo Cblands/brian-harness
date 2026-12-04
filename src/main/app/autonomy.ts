@@ -7,7 +7,7 @@ import type { Core, Ref } from './context';
 
 /**
  * The proposals queue every write goes through (the autonomy dial decides what runs by itself).
- * The executors are registered by the features that own them (wireGitHubWrites).
+ * The executors are registered by the features that own them (wireGitHubWrites, wireOnCall).
  */
 export function wireProposals(d: {
   core: Core;
@@ -19,7 +19,7 @@ export function wireProposals(d: {
   /** Pipelines need the proposals queue, and proposals tell pipelines when a push is decided. */
   pipelineRef: Ref<PipelineEngine>;
 }): Proposals {
-  const { repos, tracker, changed } = d.core;
+  const { repos, tracker, push, changed } = d.core;
   const { jobs, notifier, inbox, proposalsRef, pipelineRef } = d;
 
   repos.proposals.recoverInterrupted();
@@ -31,6 +31,8 @@ export function wireProposals(d: {
     onChanged: () => {
       inbox.changed(true);
       changed('prs');
+      // Alert proposals live in On-call.
+      push.send('oncall:changed', undefined);
     },
     onDecided: (p) => pipelineRef.current?.onProposalDecided(p),
   }));

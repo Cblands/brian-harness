@@ -13,6 +13,8 @@ interface DataState {
   conversations: Conversation[];
   backends: BackendStatus[];
   inboxCount: number;
+  /** On-call nav badge: alerts that need me and waiting alert proposals. */
+  oncallCount: number;
   /** Autonomy dial per task kind (Settings › Autonomy). */
   taskTypes: TaskTypeInfo[];
   /** Brian's tool registry (built-ins and connected MCP servers). */
@@ -34,6 +36,7 @@ interface DataState {
   loadConversations(): Promise<void>;
   loadBackends(): Promise<void>;
   loadInboxCount(): Promise<void>;
+  loadOnCallCount(): Promise<void>;
   loadTaskTypes(): Promise<void>;
   loadTools(): Promise<void>;
   loadSkillOptions(): Promise<void>;
@@ -47,6 +50,7 @@ export const useData = create<DataState>((set, get) => ({
   conversations: [],
   backends: [],
   inboxCount: 0,
+  oncallCount: 0,
   taskTypes: [],
   tools: [],
   skillOptions: [],
@@ -70,6 +74,7 @@ export const useData = create<DataState>((set, get) => ({
   loadConversations: async () => set({ conversations: await api.invoke('conversations:list') }),
   loadBackends: async () => set({ backends: await api.invoke('backends:status') }),
   loadInboxCount: async () => set({ inboxCount: await api.invoke('inbox:count') }),
+  loadOnCallCount: async () => set({ oncallCount: (await api.invoke('oncall:status')).attention }),
   loadTaskTypes: async () => set({ taskTypes: await api.invoke('autonomy:list') }),
   loadTools: async () => set({ tools: await api.invoke('tools:list') }),
   loadSkillOptions: async () => set({ skillOptions: await api.invoke('skills:options') }),
@@ -88,6 +93,7 @@ export function initDataSync(): () => void {
       s.loadConversations(),
       s.loadBackends(),
       s.loadInboxCount(),
+      s.loadOnCallCount(),
       s.loadTaskTypes(),
       s.loadTools(),
       s.loadSkillOptions(),
@@ -100,6 +106,7 @@ export function initDataSync(): () => void {
     api.on('providers:changed', () => void guard(Promise.all([s.loadProviders(), s.loadAccounts()]))),
     api.on('models:changed', () => void guard(s.loadModels())),
     api.on('inbox:changed', ({ count }) => useData.setState({ inboxCount: count })),
+    api.on('oncall:changed', () => void guard(s.loadOnCallCount())),
     api.on('app:navigate', (target) => s.navigate(target)),
     api.on('jobs:changed', (jobs) => useData.setState({ jobs })),
     api.on('autonomy:changed', () => void guard(s.loadTaskTypes())),

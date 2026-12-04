@@ -33,6 +33,8 @@ export function installTestHooks(d: {
           db.prepare('SELECT meta_json FROM app_events WHERE kind = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').get(kind) as
             { meta_json: string } | undefined
         )?.meta_json ?? null,
+      // Audit rows for a task kind (the On-call smoke checks an approved ack carries its proposal id).
+      audit: (taskKind: string) => repos.audit.recent(200).filter((a) => a.taskKind === taskKind),
       paths,
     };
   }

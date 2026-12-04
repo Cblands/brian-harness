@@ -146,8 +146,13 @@ export class ProposalsSource implements InboxSource {
     private readonly proposals: Pick<Proposals, 'targetOf' | 'reject'>,
   ) {}
 
+  /** Alert proposals (opsgenie.*) live in On-call, not here. */
+  private open(now: number) {
+    return this.repos.proposals.listOpen(now).filter((p) => p.sourceKind !== 'alert');
+  }
+
   list(now: number): InboxItem[] {
-    return this.repos.proposals.listOpen(now).map((p) => {
+    return this.open(now).map((p) => {
       const target = this.proposals.targetOf(p);
       return {
         id: `${this.kind}:${p.id}`,
@@ -173,7 +178,7 @@ export class ProposalsSource implements InboxSource {
     });
   }
   count(now: number) {
-    return this.repos.proposals.listOpen(now).length;
+    return this.open(now).length;
   }
   resolve(localId: string) {
     this.proposals.reject(localId);

@@ -55,6 +55,12 @@ export class NotificationCenter implements Notifier {
     return this.repos.mutes.matches({ prId, repo: pr?.repo ?? prId.split('#')[0]!, author: pr?.authorLogin ?? null }, this.now());
   }
 
+  /** A banner without a stored row (alert rows live in their own table). Quiet hours apply unless bypassed. */
+  bannerNow(n: { title: string; body: string; target: NavTarget | null; bypassQuiet?: boolean }): void {
+    if (!n.bypassQuiet && isQuiet(readQuietHours(this.repos), new Date(this.now()))) return;
+    this.banner(n.title, n.body, n.target);
+  }
+
   private banner(title: string, body: string, target: NavTarget | null): void {
     this.bannersShown++;
     if (!Notification.isSupported()) return;

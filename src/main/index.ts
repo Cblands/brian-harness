@@ -18,6 +18,7 @@ import { wireIpc } from './app/ipc';
 import { wireJobs } from './app/jobs';
 import { wireShutdown } from './app/lifecycle';
 import { wireMcpBridge, wireMcpClients } from './app/mcp';
+import { wireOnCall } from './app/oncall';
 import { wirePipelineTools, wirePipelines, wireWorktreeAgent } from './app/pipelines';
 import { wireSkills } from './app/skills';
 import { installTestHooks } from './app/testHooks';
@@ -92,6 +93,16 @@ app.whenReady().then(() => {
   });
   const monitors = new MonitorScheduler();
   const { rescheduleGitHub } = wireGitHubPolling({ core, monitors, github: prs.github });
+
+  // ---- On-call ----
+  const oncall = wireOnCall({
+    core,
+    bus,
+    monitors,
+    proposals,
+    notifier,
+    inbox,
+  });
   const catalog = wireModelCatalog({ core, notifier });
 
   // ---- Tray, IPC, window ----
@@ -121,12 +132,14 @@ app.whenReady().then(() => {
     rescheduleGitHub,
     agents,
     pipeline,
+    oncall,
   });
 
   windows.create();
   inbox.changed(true);
   usageSync.schedule();
   rescheduleGitHub();
+  oncall.rescheduleOnCall();
   // Hourly check; it refreshes only when models_refresh_days have passed (first run shortly after start).
   setTimeout(() => monitors.schedule(catalog, 60), 30_000);
 

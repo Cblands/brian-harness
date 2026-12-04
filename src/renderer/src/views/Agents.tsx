@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ALERT_PRIORITIES, type AlertPriority } from '@shared/oncall';
 import { AGENT_EVENTS, triggerSummary, type Agent, type AgentEventName, type AgentInput, type AgentRun, type AgentTrigger } from '@shared/agents';
 import { api, formatRelative, formatTime } from '../api';
 import { useIpcQuery } from '../hooks/useIpcQuery';
@@ -261,7 +262,24 @@ function AgentEditor({
             </select>
           )}
         </div>
-        {t.kind === 'event' && (
+        {t.kind === 'event' && t.event.startsWith('alert.') && (
+          <label className="row small">
+            Priority
+            <select
+              aria-label="Alert priority"
+              value={t.filter.maxPriority ?? ''}
+              onChange={(e) => setTrigger({ ...t, filter: { ...t.filter, maxPriority: (e.target.value || undefined) as AlertPriority | undefined } })}
+            >
+              <option value="">any</option>
+              {ALERT_PRIORITIES.map((p) => (
+                <option key={p} value={p}>
+                  {p === 'P1' ? 'P1 only' : `${p} or higher`}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {t.kind === 'event' && !t.event.startsWith('alert.') && (
           <div className="row wrap small">
             <input
               placeholder="repos, e.g. acme/* (any)"

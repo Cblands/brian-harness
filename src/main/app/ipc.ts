@@ -17,6 +17,7 @@ import type { UsageSync } from '../usage/usageSync';
 import type { AgentsWiring } from './agents';
 import type { Core } from './context';
 import type { GitHubWiring } from './github';
+import type { OnCallWiring } from './oncall';
 import type { MainWindowController } from './window';
 
 /** Everything the IPC handlers reach, grouped by the stage that built it. */
@@ -41,6 +42,7 @@ export interface IpcDeps {
   rescheduleGitHub(): void;
   agents: AgentsWiring;
   pipeline: PipelineEngine;
+  oncall: OnCallWiring;
 }
 
 /** Assembles the handler deps (adding the dialogs, the theme switch and a few adapters) and registers every channel. */
@@ -50,6 +52,7 @@ export function wireIpc(d: IpcDeps): void {
   const { inbox, accounts, usageSync, orchestrator, jobs, tools, mcp, skills, catalog, gh, proposals, githubWrites, rescheduleGitHub, pipeline } = d;
   const { github, reviewer, commentReviewer, conflictResolver } = d.prs;
   const { agentRunner, agentScheduler, agentsChanged } = d.agents;
+  const { oncall, onCallMonitor, onCallWrites } = d.oncall;
 
   registerIpc(
     createHandlers({
@@ -104,6 +107,9 @@ export function wireIpc(d: IpcDeps): void {
         const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] });
         return r.canceled ? null : (r.filePaths[0] ?? null);
       },
+      oncall,
+      onCallMonitor,
+      onCallWrites,
       setTheme: (theme) => {
         nativeTheme.themeSource = theme;
         push.send('theme:changed', theme);

@@ -12,6 +12,7 @@ import { mcpRequests, type McpPushes, type McpResponses } from './mcp';
 import { metricsRequests, type MetricsResponses } from './metrics';
 import { modelsRequests, type ModelsPushes, type ModelsResponses } from './models';
 import { notesRequests, type NotesResponses } from './notes';
+import { oncallRequests, type OncallPushes, type OncallResponses } from './oncall';
 import { pipelinesRequests, type PipelinesPushes, type PipelinesResponses } from './pipelines';
 import { processesRequests, type ProcessesPushes, type ProcessesResponses } from './processes';
 import { profileRequests, type ProfileResponses } from './profile';
@@ -40,6 +41,7 @@ export const requestSchemas = {
   ...metricsRequests,
   ...modelsRequests,
   ...notesRequests,
+  ...oncallRequests,
   ...pipelinesRequests,
   ...processesRequests,
   ...profileRequests,
@@ -69,6 +71,7 @@ export interface InvokeResponses
     MetricsResponses,
     ModelsResponses,
     NotesResponses,
+    OncallResponses,
     PipelinesResponses,
     ProcessesResponses,
     ProfileResponses,
@@ -108,6 +111,7 @@ type _ContractChecks = Distinct<
       Area<typeof metricsRequests, MetricsResponses>,
       Area<typeof modelsRequests, ModelsResponses>,
       Area<typeof notesRequests, NotesResponses>,
+      Area<typeof oncallRequests, OncallResponses>,
       Area<typeof pipelinesRequests, PipelinesResponses>,
       Area<typeof processesRequests, ProcessesResponses>,
       Area<typeof profileRequests, ProfileResponses>,
@@ -132,6 +136,7 @@ export interface PushPayloads
     InboxPushes,
     McpPushes,
     ModelsPushes,
+    OncallPushes,
     PipelinesPushes,
     ProcessesPushes,
     PrsPushes,

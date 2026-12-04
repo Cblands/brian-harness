@@ -1384,6 +1384,28 @@ details.howto .howto-body code {
   margin: 2px 0 0;
 }
 
+/* On-call alerts table: fixed columns that fit the window; only the table scrolls when it can't */
+.table-scroll {
+  overflow-x: auto;
+}
+.alerts-table {
+  table-layout: fixed;
+  min-width: 640px;
+}
+.alerts-table .message-cell {
+  overflow-wrap: anywhere;
+}
+.alerts-table .status-cell {
+  overflow: hidden;
+}
+.ellipsis {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
 .nowrap > button,
 button.nowrap {
   white-space: nowrap;

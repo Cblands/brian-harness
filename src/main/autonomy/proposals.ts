@@ -33,6 +33,11 @@ export interface Executor<A = unknown> {
   run(action: A, ctx: ExecCtx): Promise<unknown>;
   /** One line for the report item after an unattended execution. */
   describe?(action: A, result: unknown): string;
+  /**
+   * Replaces the Inbox report / failure items for this kind (on-call writes report in On-call,
+   * not the Inbox). `error` is set for a failed execution.
+   */
+  report?(p: ActionProposal, outcome: { error: string | null; text: string }): void;
 }
 
 export interface ProposeInput {
@@ -229,7 +234,9 @@ export class Proposals {
       const result = await exec.run(action, { proposalId: p.id, actor: p.actor, job });
       repos.proposals.transition(p.id, ['executing'], 'executed', { result: result ?? null, executedAt: this.now() });
       job.end();
-      if (report) {
+      if (exec.report) {
+        if (report) exec.report(p, { error: null, text: exec.describe?.(action, result) ?? `${p.taskKind} done` });
+      } else if (report) {
         this.deps.notifier?.notify({
           sourceKind: 'proposal_report',
           sourceId: p.id,
@@ -245,7 +252,8 @@ export class Proposals {
       const msg = e instanceof Error ? e.message : String(e);
       repos.proposals.transition(p.id, ['executing'], 'failed', { errorText: msg, executedAt: this.now() });
       job.end({ error: msg });
-      if (p.actor === 'agent') {
+      if (exec.report) exec.report(p, { error: msg, text: msg });
+      else if (p.actor === 'agent') {
         this.deps.notifier?.notify({
           sourceKind: 'proposal_failed',
           sourceId: p.id,

@@ -13,8 +13,10 @@ export type NavTarget =
   | { view: 'personas' }
   | { view: 'agents'; agentId?: string }
   | { view: 'processes'; focusId?: string }
-  | { view: 'search'; q?: string };
+  | { view: 'search'; q?: string }
+  /** On-call: the alerts table, optionally with one alert's drawer open. */
+  | { view: 'oncall'; alertId?: string };
 
 /** 'mcp' and 'skills' are sections of the 'tools' tab (kept so older links still land there). */
 export type SettingsTab =
-  'accounts' | 'providers' | 'models' | 'profile' | 'github' | 'repos' | 'pipelines' | 'tools' | 'mcp' | 'skills' | 'autonomy' | 'general';
+  'accounts' | 'providers' | 'models' | 'profile' | 'github' | 'oncall' | 'repos' | 'pipelines' | 'tools' | 'mcp' | 'skills' | 'autonomy' | 'general';

@@ -92,8 +92,8 @@ export function InboxList({ compact = false, limit, onOpen }: { compact?: boolea
           <div className="empty">
             <div style={{ fontSize: 15 }}>Nothing needs you.</div>
             <div className="small">
-              Review requests, changes requested, comments and CI failures on your PRs, and results from reviews land here. FYIs go to Activity below; choose
-              per kind in Settings › GitHub.
+              Review requests, changes requested, comments and CI failures on your PRs, and results from reviews land here (alerts live in On-call). FYIs go to
+              Activity below; choose per kind in Settings › GitHub.
             </div>
           </div>
         ) : (

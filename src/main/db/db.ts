@@ -25,6 +25,7 @@ import m022 from './migrations/022_model_catalog.sql?raw';
 import m023 from './migrations/023_pipelines.sql?raw';
 import m024 from './migrations/024_proposal_cap.sql?raw';
 import m025 from './migrations/025_brain_profile.sql?raw';
+import m026 from './migrations/026_oncall.sql?raw';
 import prCommentResolver from '../personas/pr-comment-resolver.md?raw';
 import codeReviewEngineer from '../personas/code-review-engineer.md?raw';
 import reviewValidator from '../personas/review-validator.md?raw';
@@ -64,6 +65,7 @@ export const MIGRATIONS: string[] = [
   m023,
   m024,
   m025,
+  m026,
 ];
 
 /** Built-in personas: inserted once by key; user edits are kept; they can't be deleted. */

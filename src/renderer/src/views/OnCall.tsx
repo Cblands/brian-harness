@@ -1,0 +1,370 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AUTONOMY_LABELS } from '@shared/autonomy';
+import {
+  ALERT_PRIORITIES,
+  alertRef,
+  priorityRank,
+  type AlertDetail,
+  type AlertListItem,
+  type AlertPriority,
+  type OnCallStatus,
+  type SourceHealth,
+} from '@shared/oncall';
+import { api, formatRelative, formatTime } from '../api';
+import { useIpcQuery } from '../hooks/useIpcQuery';
+import { levelOf, useData } from '../stores/data';
+import { HEALTH_LABEL } from './oncall/shared';
+import { approveProposal } from './Autonomy';
+
+type Scope = 'mine' | 'team' | 'all';
+
+/** On-call: open alerts and the health of every source. */
+export function OnCallView({ focusId }: { focusId?: string }) {
+  const { showError } = useData();
+  const [scope, setScope] = useState<Scope>('mine');
+  const [maxPriority, setMaxPriority] = useState<AlertPriority | ''>('');
+  const [selected, setSelected] = useState<string | null>(focusId ?? null);
+  // My on-call username (usually my email): "acked by you" instead of the whole address.
+  const [me, setMe] = useState<string | null>(null);
+  useEffect(() => {
+    api
+      .invoke('oncall:getSettings')
+      .then((s) => setMe(s.username.trim().toLowerCase() || null))
+      .catch(() => {});
+  }, []);
+  const ackedBy = (who: string | null) => (!who ? 'acked' : me && who.trim().toLowerCase() === me ? 'acked by you' : `acked by ${who}`);
+  // Declared after the settings read above, so the first reads go out in that order.
+  const { data: alerts, reload: reloadAlerts } = useIpcQuery('alerts:list', { on: 'oncall:changed', onError: showError });
+  const { data: status, reload: reloadStatus, setData: setStatus } = useIpcQuery('oncall:status', { on: 'oncall:changed', onError: showError });
+  const load = useCallback(() => {
+    reloadAlerts();
+    reloadStatus();
+  }, [reloadAlerts, reloadStatus]);
+  useEffect(() => {
+    if (focusId) setSelected(focusId);
+  }, [focusId]);
+
+  const inScope = (a: AlertListItem, s: Scope) => (s === 'all' ? true : a.scope === s && a.status === 'open');
+  const shown = (alerts ?? []).filter((a) => inScope(a, scope) && (!maxPriority || priorityRank(a.priority) <= priorityRank(maxPriority)));
+
+  return (
+    <div className="page" data-testid="oncall-view">
+      <div className="row" style={{ marginBottom: 12 }}>
+        <h1 style={{ margin: 0 }}>On-call</h1>
+        <OnCallPill status={status} onChanged={load} />
+        <span className="spacer" />
+        <button onClick={() => api.invoke('oncall:pollNow').then(setStatus).then(load).catch(showError)} disabled={status?.opsgenie.polling}>
+          {status?.opsgenie.polling ? 'Polling…' : 'Poll now'}
+        </button>
+      </div>
+      <HealthStrip status={status} />
+      <div className="row wrap" style={{ margin: '12px 0' }}>
+        <div className="seg" role="radiogroup" aria-label="Alerts">
+          {(['mine', 'team', 'all'] as const).map((s) => {
+            const n = (alerts ?? []).filter((a) => inScope(a, s)).length;
+            return (
+              <button key={s} role="radio" aria-checked={scope === s} className={scope === s ? 'on' : ''} onClick={() => setScope(s)}>
+                {s === 'mine' ? 'Mine' : s === 'team' ? 'Team' : 'All'}
+                {n ? ` ${n}` : ''}
+              </button>
+            );
+          })}
+        </div>
+        <label className="row small">
+          Priority
+          <select aria-label="Priority filter" value={maxPriority} onChange={(e) => setMaxPriority(e.target.value as AlertPriority | '')}>
+            <option value="">any</option>
+            {ALERT_PRIORITIES.map((p) => (
+              <option key={p} value={p}>
+                {p === 'P1' ? 'P1 only' : `${p} or higher`}
+              </option>
+            ))}
+          </select>
+        </label>
+        {scope === 'all' && <span className="muted small">All = open alerts of mine and my team, and alerts closed in the last day.</span>}
+      </div>
+      {alerts && shown.length === 0 && (
+        <div className="empty">
+          <div style={{ fontSize: 15 }}>{scope === 'mine' ? 'No open alerts of yours.' : 'Nothing here.'}</div>
+          {status?.opsgenie.health === 'not_configured' && <div className="small">Set up OpsGenie in Settings › On-call.</div>}
+        </div>
+      )}
+      {shown.length > 0 && (
+        <div className="table-scroll">
+          <table data-testid="alerts-table" className="alerts-table">
+            <thead>
+              <tr>
+                <th style={{ width: 48 }}>Pri</th>
+                <th style={{ width: 120 }}>Status</th>
+                <th style={{ width: 64 }}>Age</th>
+                <th>Message</th>
+                <th style={{ width: 196 }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((a) => (
+                <tr
+                  key={a.id}
+                  data-alert={a.tinyId ?? a.id}
+                  className={a.id === selected ? 'highlight' : ''}
+                  onClick={() => setSelected(a.id === selected ? null : a.id)}
+                  style={{ cursor: 'pointer' }}
+                >
+                  <td>
+                    <span className={`chip${priorityRank(a.priority) <= 1 ? ' danger' : priorityRank(a.priority) === 2 ? ' warn' : ''}`}>{a.priority}</span>
+                  </td>
+                  <td className="small status-cell">
+                    {a.status === 'closed' ? (
+                      'closed'
+                    ) : a.acknowledged ? (
+                      <span className="ellipsis" title={a.acknowledgedBy ?? undefined}>
+                        {ackedBy(a.acknowledgedBy)}
+                      </span>
+                    ) : (
+                      'open'
+                    )}
+                    {a.scope === 'team' && (
+                      <span className="chip" style={{ marginLeft: 4 }}>
+                        team
+                      </span>
+                    )}
+                  </td>
+                  <td className="small">{formatRelative(a.createdAt)}</td>
+                  <td className="message-cell">
+                    <span className="muted small">{alertRef(a)} </span>
+                    {a.message}
+                  </td>
+                  <td onClick={(e) => e.stopPropagation()}>
+                    <div className="row nowrap" style={{ gap: 4, flexWrap: 'nowrap' }}>
+                      {a.url && (
+                        <a className="button" href={a.url} target="_blank" rel="noreferrer" title="Open the alert">
+                          ↗
+                        </a>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {selected && <AlertDrawer id={selected} onClose={() => setSelected(null)} />}
+    </div>
+  );
+}
+
+/** Am I on call? From the schedule (read-only here) or the manual switch. */
+function OnCallPill({ status, onChanged }: { status: OnCallStatus | null; onChanged(): void }) {
+  const { showError } = useData();
+  if (!status) return null;
+  const s = status.onCall;
+  const label = s.onCall ? `On call${s.until ? ` until ${formatTime(s.until)}` : ''}` : 'Not on call';
+  const why =
+    s.source === 'schedule'
+      ? `From OpsGenie: ${s.schedules.map((x) => `${x.name}${x.onCall ? ' (you)' : ''}`).join(', ') || 'no schedules'}`
+      : s.source === 'fallback'
+        ? (s.detail ?? 'Using the manual switch')
+        : 'Manual switch';
+  return (
+    <span className="row small" data-testid="oncall-pill" style={{ marginLeft: 12, gap: 6 }} title={why}>
+      <span className={`chip${s.onCall ? ' ok' : ''}`}>{label}</span>
+      {s.source !== 'schedule' ? (
+        <label className="row" title="While you're on call Brian acts on your alerts: banners">
+          <input
+            type="checkbox"
+            aria-label="I'm on call"
+            checked={s.onCall}
+            onChange={(e) => api.invoke('oncall:setSettings', { manualOnCall: e.target.checked }).then(onChanged).catch(showError)}
+          />
+          I&apos;m on call
+        </label>
+      ) : (
+        <span className="muted">from your schedule</span>
+      )}
+      {s.source === 'fallback' && <span className="chip warn">{s.detail}</span>}
+    </span>
+  );
+}
+
+function HealthStrip({ status }: { status: OnCallStatus | null }) {
+  const { navigate } = useData();
+  if (!status) return null;
+  const chip = (label: string, h: SourceHealth, detail: string | null, extra?: ReactNode) => (
+    <span className="row small" key={label} style={{ gap: 4 }} title={detail ?? undefined} data-source={label}>
+      <strong>{label}</strong>
+      <span className={`chip${h === 'ok' ? ' ok' : h === 'not_configured' ? '' : ' warn'}`}>{HEALTH_LABEL[h]}</span>
+      {extra}
+    </span>
+  );
+  const og = status.opsgenie;
+  return (
+    <div className="card row wrap" data-testid="oncall-health" style={{ gap: 16 }}>
+      {chip('OpsGenie', og.health, og.lastPollError ?? og.detail, og.lastPollAt ? <span className="muted">polled {formatRelative(og.lastPollAt)}</span> : null)}
+      <span className="spacer" />
+      <button className="link small" onClick={() => navigate({ view: 'settings', tab: 'oncall' })}>
+        Settings
+      </button>
+    </div>
+  );
+}
+
+type WriteKind = 'opsgenie.ack' | 'opsgenie.note' | 'opsgenie.close';
+
+function AlertDrawer({ id, onClose }: { id: string; onClose(): void }) {
+  const { showError, taskTypes, navigate } = useData();
+  const [d, setD] = useState<AlertDetail | null>(null);
+  const [note, setNote] = useState('');
+  const box = useRef<HTMLDivElement>(null);
+  const loaded = !!d;
+  // The drawer sits under the table: bring it into view when a row is picked.
+  useEffect(() => {
+    box.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }, [id, loaded]);
+  const load = useCallback(() => {
+    api.invoke('alerts:get', { id }).then(setD).catch(showError);
+  }, [id, showError]);
+  useEffect(() => {
+    load();
+    return api.on('oncall:changed', load);
+  }, [load]);
+  if (!d) return null;
+  const a = d.alert;
+  const propose = (kind: WriteKind, text?: string) => {
+    const level = levelOf(taskTypes, kind);
+    const what = kind === 'opsgenie.ack' ? 'Acknowledge' : kind === 'opsgenie.note' ? 'Add this note to' : 'Close';
+    const runs = level === 'act_with_approval' || level === 'act_and_report';
+    if (
+      !confirm(
+        `${what} ${a.priority} ${alertRef(a)} ?${runs ? '' : `\n\n${kind} is at ${AUTONOMY_LABELS[level].label}: this creates a proposal in the Inbox; it won't run from here.`}`,
+      )
+    )
+      return;
+    api
+      .invoke('alerts:propose', { id: a.id, kind, note: text })
+      .then(() => {
+        setNote('');
+        load();
+      })
+      .catch(showError);
+  };
+  const can = (kind: WriteKind) => levelOf(taskTypes, kind) !== 'observe';
+  const observeAll = !can('opsgenie.ack') && !can('opsgenie.note') && !can('opsgenie.close');
+  const details = Object.entries(a.details);
+  return (
+    <div className="card stack" style={{ marginTop: 16, scrollMarginTop: 12 }} data-testid="alert-drawer" ref={box}>
+      <div className="row">
+        <strong>
+          {a.priority} {alertRef(a)} {a.message}
+        </strong>
+        <span className="spacer" />
+        <button className="link" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      <div className="small muted">
+        {[
+          a.status,
+          a.acknowledged ? `acknowledged${a.acknowledgedBy ? ` by ${a.acknowledgedBy}` : ''}` : 'not acknowledged',
+          `created ${formatTime(a.createdAt)}`,
+          a.source,
+          a.alias ? `alias ${a.alias}` : null,
+          a.owner ? `owner ${a.owner}` : null,
+          a.tags.length ? `tags ${a.tags.join(', ')}` : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+      </div>
+      {a.description && (
+        <pre className="small" style={{ whiteSpace: 'pre-wrap', margin: 0 }}>
+          {a.description}
+        </pre>
+      )}
+      {details.length > 0 && (
+        <table className="small">
+          <tbody>
+            {details.map(([k, v]) => (
+              <tr key={k}>
+                <td style={{ width: 160 }}>{k}</td>
+                <td>{v}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {a.status === 'open' && (
+        <div className="row wrap">
+          {can('opsgenie.ack') && (
+            <button onClick={() => propose('opsgenie.ack')} disabled={a.acknowledged}>
+              Ack
+            </button>
+          )}
+          {can('opsgenie.note') && (
+            <>
+              <input
+                aria-label="Note"
+                placeholder="Note on the alert"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                style={{ flex: 1, minWidth: 200 }}
+              />
+              <button onClick={() => propose('opsgenie.note', note)} disabled={!note.trim()}>
+                Add note
+              </button>
+            </>
+          )}
+          {can('opsgenie.close') && <button onClick={() => propose('opsgenie.close')}>Close alert</button>}
+          {observeAll && (
+            <span className="muted small">
+              Ack, notes and close are at Observe.{' '}
+              <button className="link" onClick={() => navigate({ view: 'settings', tab: 'autonomy' })}>
+                Settings › Autonomy
+              </button>
+            </span>
+          )}
+          {a.url && (
+            <a className="button" href={a.url} target="_blank" rel="noreferrer">
+              Open alert ↗
+            </a>
+          )}
+        </div>
+      )}
+      {a.proposals.length > 0 && (
+        <section className="stack small" data-testid="alert-proposals">
+          <strong>Waiting for you</strong>
+          {a.proposals.map((p) => (
+            <div key={p.id} className="row wrap">
+              <span style={{ flex: 1 }}>
+                {p.title} <span className="muted">· {p.taskKind}</span>
+              </span>
+              <button className="primary" onClick={() => approveProposal(p.id, p.taskKind, levelOf(taskTypes, p.taskKind)).then(load).catch(showError)}>
+                Approve
+              </button>
+              <button onClick={() => api.invoke('proposals:reject', { id: p.id }).then(load).catch(showError)}>Reject</button>
+            </div>
+          ))}
+        </section>
+      )}
+      <section className="stack small">
+        <strong>Notes</strong>
+        {d.notes.length === 0 ? (
+          <span className="muted">None.</span>
+        ) : (
+          d.notes.map((n) => (
+            <div key={n.offset}>
+              {formatTime(n.createdAt)} · {n.owner ?? '?'}: {n.note}
+            </div>
+          ))
+        )}
+      </section>
+      <details className="small">
+        <summary>Activity log ({d.logs.length})</summary>
+        {d.logs.map((l) => (
+          <div key={l.offset} className="muted">
+            {formatTime(l.createdAt)} · {l.log}
+          </div>
+        ))}
+      </details>
+    </div>
+  );
+}

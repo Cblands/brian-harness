@@ -79,6 +79,15 @@ export function renderEvent(e: BrianEvent): string {
   if (p.labels?.length) lines.push(`- Labels: ${p.labels.join(', ')}`);
   if (p.actors?.length) lines.push(`- By: ${p.actors.join(', ')}${p.bot ? ' (bot)' : ''}`);
   if (p.direct !== undefined) lines.push(`- Requested: ${p.direct ? 'from me directly' : 'from one of my teams'}`);
+  if (p.alertId) {
+    lines.push(
+      `- Alert: ${p.tinyId ? `#${p.tinyId} ` : ''}${p.alertId}${p.priority ? ` (${p.priority}${p.previousPriority ? `, was ${p.previousPriority}` : ''})` : ''}`,
+    );
+    if (p.alias) lines.push(`- Alias: ${p.alias}`);
+    if (p.source) lines.push(`- Source: ${p.source}`);
+    if (p.tags?.length) lines.push(`- Tags: ${p.tags.join(', ')}`);
+    if (p.acknowledgedBy) lines.push(`- Acknowledged by: ${p.acknowledgedBy}`);
+  }
   if (p.detail && p.detail !== p.prTitle) lines.push(`- Detail: ${p.detail}`);
   lines.push(`- At: ${new Date(e.at).toISOString()}`);
   return lines.join('\n');

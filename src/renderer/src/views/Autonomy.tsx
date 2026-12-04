@@ -10,6 +10,7 @@ const INTEGRATION_LABELS: Record<string, string> = {
   brain: 'Brain (local)',
   slack: 'Slack',
   gmail: 'Gmail',
+  opsgenie: 'OpsGenie',
   jira: 'Jira',
   mcp: 'MCP servers (tools marked as writes)',
 };

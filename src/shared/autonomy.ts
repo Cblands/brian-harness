@@ -46,6 +46,9 @@ export const TASK_KINDS = [
   { kind: 'slack.post', integration: 'slack', label: 'Post a Slack reply', def: 'observe', placeholder: true },
   { kind: 'gmail.label', integration: 'gmail', label: 'Label an email', def: 'observe', placeholder: true },
   { kind: 'gmail.send', integration: 'gmail', label: 'Send an email', def: 'observe', placeholder: true },
+  { kind: 'opsgenie.ack', integration: 'opsgenie', label: 'Acknowledge an OpsGenie alert', def: 'observe' },
+  { kind: 'opsgenie.note', integration: 'opsgenie', label: 'Add a note to an OpsGenie alert', def: 'observe' },
+  { kind: 'opsgenie.close', integration: 'opsgenie', label: 'Close an OpsGenie alert', def: 'observe' },
   { kind: 'jira.comment', integration: 'jira', label: 'Comment on a Jira ticket', def: 'observe', placeholder: true },
   { kind: 'jira.transition', integration: 'jira', label: 'Transition a Jira ticket', def: 'observe', placeholder: true },
 ] as const satisfies readonly { kind: string; integration: string; label: string; def: AutonomyLevel; placeholder?: boolean }[];

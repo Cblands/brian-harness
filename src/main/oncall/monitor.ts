@@ -1,0 +1,409 @@
+import type { BrianEvent } from '@shared/agents';
+import { DEFAULT_ALERT_QUERY, alertRef, priorityRank, type Alert, type OnCallSettings, type OnCallState, type OnCallStatus } from '@shared/oncall';
+import type { NavTarget } from '@shared/types';
+import type { Repos } from '../db/repos/index';
+import { readJsonSetting } from '../lib/jsonSetting';
+import type { Tracker } from '../metrics/metrics';
+import type { Monitor } from '../platform/monitors';
+import type { KeyedSecrets } from '../providers/secrets';
+import { OnCallError, type OnCallProvider, type ProviderAlert } from './providers/types';
+
+export const OPSGENIE_READ_KEY = 'oncall:opsgenie:read';
+export const OPSGENIE_WRITE_KEY = 'oncall:opsgenie:write';
+
+function list<T>(repos: Pick<Repos, 'settings'>, key: string, ok: (v: unknown) => v is T): T[] {
+  const v = readJsonSetting<unknown>(repos.settings, key, []);
+  return Array.isArray(v) ? v.filter(ok) : [];
+}
+
+/** Settings › On-call (the GitHub settings pattern: plain keys in `settings`, secrets apart). */
+export function readOnCallSettings(repos: Pick<Repos, 'settings'>, secrets: Pick<KeyedSecrets, 'get'> | null): OnCallSettings {
+  const n = (k: string, d: number) => {
+    const v = Number(repos.settings.get(k));
+    return Number.isFinite(v) && repos.settings.get(k) !== null && repos.settings.get(k) !== '' ? v : d;
+  };
+  const has = (k: string) => {
+    try {
+      return !!secrets?.get(k);
+    } catch {
+      return false;
+    }
+  };
+  const username = repos.settings.get('opsgenie_username') ?? '';
+  return {
+    enabled: repos.settings.get('oncall_enabled') !== '0',
+    onCallMode: repos.settings.get('oncall_mode') === 'manual' ? 'manual' : 'schedule',
+    manualOnCall: repos.settings.get('oncall_manual') === '1',
+    schedules: list(repos, 'oncall_schedules', (v): v is string => typeof v === 'string' && !!v.trim()),
+    region: repos.settings.get('opsgenie_region') === 'eu' ? 'eu' : 'us',
+    username,
+    pollSeconds: n('opsgenie_poll_seconds', 60),
+    offCallPollMinutes: n('opsgenie_offcall_poll_minutes', 1440),
+    query: repos.settings.get('opsgenie_query') || DEFAULT_ALERT_QUERY,
+    teamQuery: repos.settings.get('opsgenie_team_query') ?? '',
+    bannerBypassQuiet: repos.settings.get('oncall_banner_bypass_quiet') !== '0',
+    hasReadKey: has(OPSGENIE_READ_KEY),
+    hasWriteKey: has(OPSGENIE_WRITE_KEY),
+  };
+}
+
+export function formatEvery(minutes: number): string {
+  return minutes >= 1440 && minutes % 1440 === 0
+    ? minutes === 1440
+      ? 'day'
+      : `${minutes / 1440} days`
+    : minutes >= 60 && minutes % 60 === 0
+      ? minutes === 60
+        ? 'hour'
+        : `${minutes / 60} hours`
+      : `${minutes} min`;
+}
+
+/** `<me>` in a query becomes the OpsGenie username (quoted when it needs to be). */
+export function resolveQuery(query: string, username: string): string {
+  const me = /^[\w.@+-]+$/.test(username) ? username : `"${username.replace(/"/g, '\\"')}"`;
+  return query.replace(/<me>/g, me);
+}
+
+/** Inbox tier for an alert row: unacknowledged P1–P3 need me; P4–P5 and acknowledged ones are activity. */
+export function alertTier(a: Pick<Alert, 'priority' | 'acknowledged'>): 'attention' | 'activity' {
+  return priorityRank(a.priority) <= 2 && !a.acknowledged ? 'attention' : 'activity';
+}
+
+export type AlertEventKind = 'alert.opened' | 'alert.updated' | 'alert.acked' | 'alert.closed' | 'alert.escalated';
+
+/** An alert change as a bus event (agents subscribe). */
+export function alertBusEvent(
+  kind: AlertEventKind,
+  a: Alert,
+  extra: { previousPriority?: Alert['priority']; marker?: string } = {},
+  at = Date.now(),
+): BrianEvent {
+  const verb = {
+    'alert.opened': 'Opened',
+    'alert.updated': 'Updated',
+    'alert.acked': 'Acknowledged',
+    'alert.closed': 'Closed',
+    'alert.escalated': 'Escalated',
+  }[kind];
+  return {
+    name: kind,
+    at,
+    key: `${a.id}|${kind}|${extra.marker ?? ''}`,
+    title: `${verb}: ${a.priority} ${alertRef(a)} ${a.message}`,
+    payload: {
+      alertId: a.id,
+      tinyId: a.tinyId,
+      alias: a.alias,
+      priority: a.priority,
+      ...(extra.previousPriority ? { previousPriority: extra.previousPriority } : {}),
+      tags: a.tags,
+      source: a.source,
+      acknowledgedBy: a.acknowledgedBy,
+      url: a.url ?? undefined,
+      detail: a.description ? a.description.slice(0, 500) : undefined,
+    },
+  };
+}
+
+export interface OnCallMonitorDeps {
+  repos: Repos;
+  secrets: Pick<KeyedSecrets, 'get'>;
+  /** The provider (null when it isn't set up); `write` may use other credentials. */
+  provider(settings: OnCallSettings, purpose: 'read' | 'write'): OnCallProvider | null;
+  tracker?: Pick<Tracker, 'track'>;
+  /** A native banner; `bypassQuiet` for P1/P2 when the setting allows. */
+  banner(n: { title: string; body: string; target: NavTarget; bypassQuiet: boolean }): void;
+  onEvent(e: BrianEvent): void;
+  /** I came on call or went off call (the poll interval changes). */
+  onOnCallChanged?(onCall: boolean): void;
+  /** Alerts or their Inbox rows changed. */
+  onChanged(): void;
+  now?(): number;
+}
+
+/**
+ * Polls OpsGenie: open alerts matching my query (and my team's, when
+ * set), detail + notes + logs for new or changed ones, events for agents, and the alert rows
+ * of the Inbox. The first poll after setup only records what is open (no events, no banners).
+ * Throttling (429 / X-RateLimit-State: THROTTLED) backs the poll off.
+ */
+export class OnCallMonitor implements Monitor {
+  readonly id = 'opsgenie';
+  private backoffUntil = 0;
+  private current: Promise<void> | null = null;
+  state: OnCallStatus['opsgenie'] = { health: 'not_configured', detail: null, lastPollAt: null, lastPollError: null, polling: false };
+  /** Am I on call? Alerts are only acted on (events, banners) while I am. */
+  onCall: OnCallState = { onCall: false, source: 'manual', until: null, schedules: [], detail: 'Not checked yet', checkedAt: null };
+
+  constructor(private readonly deps: OnCallMonitorDeps) {}
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now();
+  }
+
+  settings(): OnCallSettings {
+    return readOnCallSettings(this.deps.repos, this.deps.secrets);
+  }
+
+  /** A provider for reads (null when not connected). */
+  reader(): OnCallProvider | null {
+    const s = this.settings();
+    return s.hasReadKey ? this.deps.provider(s, 'read') : null;
+  }
+
+  /** Runs the query once without storing anything ("Test query" in Settings). */
+  async testQuery(query: string, teamQuery = false): Promise<{ count: number; sample: string[] }> {
+    const s = this.settings();
+    const p = this.reader();
+    if (!p) throw new Error('Add the OpsGenie API key first (Settings › On-call)');
+    if (!teamQuery && /<me>/.test(query) && !s.username) throw new Error('Set your OpsGenie username first: the query uses <me>');
+    const alerts = await p.listOpenAlerts(resolveQuery(query, s.username));
+    return { count: alerts.length, sample: alerts.slice(0, 5).map((a) => `${a.priority} ${a.tinyId ? `#${a.tinyId} ` : ''}${a.message}`) };
+  }
+
+  /** When alerts were last fetched (off call they're fetched rarely; the on-call check runs every tick). */
+  private lastAlertsAt = 0;
+
+  /** `force`: fetch alerts even off call (Poll now). */
+  poll(force = false): Promise<void> {
+    if (this.current) return this.current;
+    this.state = { ...this.state, polling: true };
+    this.current = this.pollOnce(force)
+      .catch((e: unknown) => {
+        this.state = { ...this.state, lastPollAt: this.now(), lastPollError: e instanceof Error ? e.message : String(e), health: 'error' };
+      })
+      .finally(() => {
+        this.current = null;
+        this.state = { ...this.state, polling: false };
+        this.deps.onChanged();
+      });
+    return this.current;
+  }
+
+  private async pollOnce(force: boolean): Promise<void> {
+    const { repos } = this.deps;
+    const s = this.settings();
+    if (!s.enabled || !s.hasReadKey) {
+      this.state = {
+        ...this.state,
+        health: 'not_configured',
+        detail: !s.enabled ? 'Turned off' : 'No OpsGenie API key',
+      };
+      return;
+    }
+    if (/<me>/.test(s.query) && !s.username) {
+      this.state = { ...this.state, health: 'error', detail: 'Set your OpsGenie username (the query uses <me>)' };
+      return;
+    }
+    if (this.now() < this.backoffUntil) return;
+    const provider = this.reader()!;
+    await provider.prepare?.();
+    repos.alerts.setUrlBuilder((a) => provider.alertUrl(a.id));
+    const wasOnCall = this.onCall.onCall;
+    await this.checkOnCall(provider, s);
+    // Coming on call: my open, unacknowledged alerts are new to me (events, banners).
+    const startedShift = !wasOnCall && this.onCall.onCall;
+    if (wasOnCall !== this.onCall.onCall) this.deps.onOnCallChanged?.(this.onCall.onCall);
+    // Off call, alerts are only fetched every offCallPollMinutes (Brian doesn't act on them anyway).
+    const offMs = s.offCallPollMinutes * 60_000;
+    if (!this.onCall.onCall && !force && this.lastAlertsAt && this.now() - this.lastAlertsAt < offMs) {
+      this.state = {
+        ...this.state,
+        health: 'ok',
+        detail: `Off call: alerts are checked every ${formatEvery(s.offCallPollMinutes)}`,
+        lastPollAt: this.now(),
+        lastPollError: null,
+      };
+      return;
+    }
+
+    let mine: ProviderAlert[];
+    let team: ProviderAlert[] = [];
+    try {
+      mine = await provider.listOpenAlerts(resolveQuery(s.query, s.username));
+      if (s.teamQuery.trim()) team = await provider.listOpenAlerts(resolveQuery(s.teamQuery, s.username));
+    } catch (e) {
+      this.failed(e);
+      return;
+    }
+
+    this.lastAlertsAt = this.now();
+    const baselineAt = Number(repos.settings.get('opsgenie_baseline_at') || 0) || null;
+    const now = this.now();
+    const seen = { mine: new Set<string>(), team: new Set<string>() };
+    const events: BrianEvent[] = [];
+    let pollError: string | null = null;
+
+    const all = new Map<string, { a: ProviderAlert; scope: 'mine' | 'team' }>();
+    for (const a of team) all.set(a.id, { a, scope: 'team' });
+    for (const a of mine) all.set(a.id, { a, scope: 'mine' });
+
+    for (const { a, scope } of all.values()) {
+      seen[scope].add(a.id);
+      const prev = repos.alerts.get(a.id);
+      repos.alerts.upsert({ ...a, scope }, now);
+      const changed = !prev || a.updatedAt > prev.updatedAt || prev.status !== a.status || !repos.alerts.detailAt(a.id);
+      // Events first, so a failed or throttled detail fetch can't lose one.
+      this.diff(startedShift && prev && !a.acknowledged ? { ...prev, scope: null } : prev, repos.alerts.get(a.id)!, now, baselineAt, s, events);
+      if (changed) {
+        try {
+          await this.fetchDetail(provider, a.id);
+        } catch (e) {
+          if (e instanceof OnCallError && e.kind === 'throttled') {
+            // Keep what this poll already learned (and its events), and back off.
+            this.failed(e);
+            for (const ev of events) this.deps.onEvent(ev);
+            return;
+          }
+          pollError ??= `Detail for ${a.tinyId ?? a.id} failed: ${e instanceof Error ? e.message : String(e)}`;
+        }
+      }
+    }
+
+    // Open alerts that dropped out of a query: closed, or no longer mine/my team's.
+    for (const scope of ['mine', 'team'] as const) {
+      for (const gone of repos.alerts.missing(scope, new Set([...seen.mine, ...seen.team]))) {
+        try {
+          const d = await provider.getAlert(gone.id);
+          if (!d || d.alert.status === 'closed') {
+            if (d) repos.alerts.upsert({ ...d.alert, scope: gone.scope }, now);
+            this.closed(repos.alerts.get(gone.id)!, now, events, baselineAt);
+          } else {
+            repos.alerts.upsert({ ...d.alert, scope: null }, now);
+          }
+        } catch (e) {
+          if (e instanceof OnCallError && e.kind === 'not_found') {
+            this.closed(gone, now, events, baselineAt);
+            continue;
+          }
+          pollError ??= `Check on ${gone.tinyId ?? gone.id} failed: ${e instanceof Error ? e.message : String(e)}`;
+        }
+      }
+    }
+
+    if (!baselineAt) repos.settings.set('opsgenie_baseline_at', String(now));
+    this.state = {
+      ...this.state,
+      health: 'ok',
+      detail: `${seen.mine.size} open alert${seen.mine.size === 1 ? '' : 's'} of mine`,
+      lastPollAt: now,
+      lastPollError: pollError,
+    };
+    for (const e of events) this.deps.onEvent(e);
+  }
+
+  private async fetchDetail(provider: OnCallProvider, id: string): Promise<void> {
+    const { repos } = this.deps;
+    const d = await provider.getAlert(id);
+    if (!d) return;
+    repos.alerts.setDetail(id, { description: d.description, details: d.details, entity: d.entity, acknowledgedBy: d.acknowledgedBy }, this.now());
+    repos.alertNotes.replace(id, await provider.getNotes(id));
+    repos.alertLogs.replace(id, await provider.getLogs(id));
+  }
+
+  /** Re-reads one alert now (after a write from Brian): state, notes, logs, and its events. */
+  async refresh(id: string): Promise<void> {
+    const { repos } = this.deps;
+    const provider = this.reader();
+    const prev = repos.alerts.get(id);
+    if (!provider || !prev) return;
+    const d = await provider.getAlert(id);
+    const now = this.now();
+    if (d) {
+      repos.alerts.upsert({ ...d.alert, scope: prev.scope }, now);
+      await this.fetchDetail(provider, id);
+    }
+    const events: BrianEvent[] = [];
+    const baselineAt = Number(repos.settings.get('opsgenie_baseline_at') || 0) || null;
+    if (!d) this.closed(prev, now, events, baselineAt);
+    else this.diff(prev, repos.alerts.get(id)!, now, baselineAt, this.settings(), events);
+    this.deps.onChanged();
+    for (const e of events) this.deps.onEvent(e);
+  }
+
+  /** What changed between Brian's last copy of an alert and now → bus events, metrics, banners. */
+  private diff(prev: Alert | null, cur: Alert, now: number, baselineAt: number | null, s: OnCallSettings, events: BrianEvent[]): void {
+    if (cur.status === 'closed') {
+      if (prev && prev.status === 'open') this.closed(cur, now, events, baselineAt);
+      return;
+    }
+    // Off call: alerts are kept up to date, but nothing acts on them.
+    if (!baselineAt || cur.scope !== 'mine' || !this.onCall.onCall) return;
+    if (!prev || prev.scope !== 'mine' || prev.status === 'closed') {
+      events.push(alertBusEvent('alert.opened', cur, { marker: String(cur.createdAt) }, now));
+      this.flag(cur, s);
+    } else if (priorityRank(cur.priority) < priorityRank(prev.priority)) {
+      events.push(alertBusEvent('alert.escalated', cur, { previousPriority: prev.priority, marker: cur.priority }, now));
+      this.flag(cur, s);
+    } else if (cur.acknowledged && !prev.acknowledged) {
+      events.push(alertBusEvent('alert.acked', cur, { marker: String(cur.updatedAt) }, now));
+    } else if (cur.updatedAt > prev.updatedAt) {
+      events.push(alertBusEvent('alert.updated', cur, { marker: String(cur.updatedAt) }, now));
+    }
+  }
+
+  private closed(a: Alert, now: number, events: BrianEvent[], baselineAt: number | null): void {
+    const { repos } = this.deps;
+    repos.alerts.markClosed(a.id, now);
+    if (baselineAt && a.scope === 'mine' && this.onCall.onCall) events.push(alertBusEvent('alert.closed', { ...a, status: 'closed' }, {}, now));
+  }
+
+  /** Schedule mode asks OpsGenie; manual mode (or a schedule error) uses the switch. */
+  async checkOnCall(provider: OnCallProvider, s: OnCallSettings): Promise<OnCallState> {
+    const at = this.now();
+    if (s.onCallMode === 'manual') {
+      this.onCall = { onCall: s.manualOnCall, source: 'manual', until: null, schedules: [], detail: null, checkedAt: at };
+      return this.onCall;
+    }
+    try {
+      if (!provider.onCall) throw new Error('This on-call provider has no schedules');
+      if (!s.username) throw new Error('Set your OpsGenie username');
+      const r = await provider.onCall(s.username, s.schedules);
+      this.onCall = {
+        onCall: r.onCall,
+        source: 'schedule',
+        until: r.until,
+        schedules: r.schedules.map((x) => ({ name: x.name, onCall: x.onCall })),
+        detail: r.schedules.length ? null : 'You are in no OpsGenie schedule',
+        checkedAt: at,
+      };
+    } catch (e) {
+      const err = e instanceof OnCallError ? e : null;
+      const why = err?.kind === 'auth' ? "The OpsGenie key can't read schedules (it needs configuration access)" : e instanceof Error ? e.message : String(e);
+      // Keep the last schedule answer through a brief outage; otherwise use the switch.
+      const recent = this.onCall.source === 'schedule' && this.onCall.checkedAt !== null && at - this.onCall.checkedAt < 10 * 60_000;
+      this.onCall = recent
+        ? { ...this.onCall, detail: `${why}; using the last answer` }
+        : { onCall: s.manualOnCall, source: 'fallback', until: null, schedules: [], detail: `${why}; using the manual switch`, checkedAt: at };
+    }
+    return this.onCall;
+  }
+
+  /** A new (or escalated) alert of mine: metrics and, for attention P1/P2, a banner. */
+  private flag(a: Alert, s: OnCallSettings): void {
+    const tier = alertTier(a);
+    this.deps.tracker?.track('alert_flagged', { refKind: 'alert', refId: a.id, meta: { priority: a.priority, tier, alias: a.alias } });
+    if (tier === 'attention') {
+      this.deps.banner({
+        title: `${a.priority} alert ${alertRef(a)}`,
+        body: a.message,
+        target: { view: 'oncall', alertId: a.id },
+        bypassQuiet: s.bannerBypassQuiet && priorityRank(a.priority) <= 1,
+      });
+    }
+  }
+
+  private failed(e: unknown): void {
+    const err = e instanceof OnCallError ? e : null;
+    const msg = e instanceof Error ? e.message : String(e);
+    if (err?.kind === 'throttled') this.backoffUntil = this.now() + (err.retryAfterMs ?? 60_000);
+    this.state = {
+      ...this.state,
+      health: err?.kind === 'auth' ? 'needs_login' : 'error',
+      detail: err?.kind === 'auth' ? 'OpsGenie refused the API key' : err?.kind === 'throttled' ? 'Throttled by OpsGenie; backing off' : msg,
+      lastPollAt: this.now(),
+      lastPollError: msg,
+    };
+  }
+}

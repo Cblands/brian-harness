@@ -19,6 +19,9 @@ import type { Inbox } from '../../inbox/inbox';
 import type { Jobs } from '../../jobs/jobs';
 import type { McpClients } from '../../mcp/client';
 import type { Tracker } from '../../metrics/metrics';
+import type { OnCallWrites } from '../../oncall/actions';
+import type { OnCallMonitor } from '../../oncall/monitor';
+import type { OnCall } from '../../oncall/oncall';
 import type { PipelineEngine } from '../../pipeline/engine';
 import type { AccountsService } from '../../providers/accounts';
 import type { ModelCatalog } from '../../providers/catalog';
@@ -67,6 +70,10 @@ export interface HandlerDeps {
   /** File dialogs; resolve null when cancelled. */
   pickSavePath(defaultName: string): Promise<string | null>;
   pickOpenPath(): Promise<string | null>;
+  /** On-call. */
+  oncall: OnCall;
+  onCallMonitor: OnCallMonitor;
+  onCallWrites: OnCallWrites;
 }
 
 type Req<C extends InvokeChannel> = z.output<(typeof requestSchemas)[C]>;

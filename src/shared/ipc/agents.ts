@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AGENT_EVENTS, type Agent, type AgentRun } from '../agents';
+import { ALERT_PRIORITIES } from '../oncall';
 import { id, modelId, providerId } from './common';
 
 const agentTrigger = z.discriminatedUnion('kind', [
@@ -12,6 +13,7 @@ const agentTrigger = z.discriminatedUnion('kind', [
         repos: z.array(z.string().min(1).max(200)).max(50),
         authors: z.array(z.string().min(1).max(39)).max(100),
         labels: z.array(z.string().min(1).max(100)).max(50),
+        maxPriority: z.enum(ALERT_PRIORITIES),
       })
       .partial(),
   }),

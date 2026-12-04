@@ -1,6 +1,9 @@
+import { priorityRank, type AlertPriority } from './oncall';
+
 /**
  * Agents: a prompt plus persona, account/model, tools and skills, run on a
- * cron schedule, on an event, or by hand. Events come from the GitHub monitor.
+ * cron schedule, on an event, or by hand. Events come from the GitHub monitor and the on-call
+ * monitor.
  */
 export const AGENT_EVENTS = [
   { event: 'pr.review_requested', label: 'My review was requested on a PR' },
@@ -14,6 +17,11 @@ export const AGENT_EVENTS = [
   { event: 'pr.closed', label: 'My PR was closed' },
   { event: 'pr.opened_by_me', label: 'I opened a PR (not a draft)' },
   { event: 'pr.ready_for_review', label: 'My draft PR was marked ready for review' },
+  { event: 'alert.opened', label: 'An OpsGenie alert of mine opened' },
+  { event: 'alert.updated', label: 'An alert of mine changed' },
+  { event: 'alert.acked', label: 'An alert of mine was acknowledged' },
+  { event: 'alert.closed', label: 'An alert of mine was closed' },
+  { event: 'alert.escalated', label: 'An alert of mine was raised to a higher priority' },
 ] as const;
 
 export type AgentEventName = (typeof AGENT_EVENTS)[number]['event'];
@@ -25,6 +33,8 @@ export interface AgentEventFilter {
   authors?: string[];
   /** Any of these labels (empty = any). */
   labels?: string[];
+  /** Alert events: only this priority or higher (e.g. "P3" = P1–P3). */
+  maxPriority?: AlertPriority;
 }
 
 export type AgentTrigger =
@@ -81,6 +91,15 @@ export interface BrianEvent {
     actors?: string[];
     direct?: boolean;
     detail?: string;
+    /** Alert events. */
+    alertId?: string;
+    tinyId?: string | null;
+    alias?: string | null;
+    priority?: AlertPriority;
+    previousPriority?: AlertPriority;
+    tags?: string[];
+    source?: string | null;
+    acknowledgedBy?: string | null;
   };
 }
 
@@ -107,6 +126,7 @@ export function triggerSummary(t: AgentTrigger): string {
   if (t.kind === 'cron') return `Cron ${t.expr}${t.tz ? ` (${t.tz})` : ''}`;
   const label = AGENT_EVENTS.find((e) => e.event === t.event)?.label ?? t.event;
   const parts = [
+    t.filter.maxPriority ? `${t.filter.maxPriority} or higher` : '',
     t.filter.repos?.length ? `repos ${t.filter.repos.join(', ')}` : '',
     t.filter.authors?.length ? `authors ${t.filter.authors.join(', ')}` : '',
     t.filter.labels?.length ? `labels ${t.filter.labels.join(', ')}` : '',
@@ -132,5 +152,6 @@ export function filterMatches(f: AgentEventFilter, e: BrianEvent): boolean {
   if (f.repos?.length && !(p.repo && f.repos.some((g) => globMatch(g.trim(), p.repo!)))) return false;
   if (f.authors?.length && !(p.author && f.authors.some((a) => a.trim().toLowerCase() === p.author!.toLowerCase()))) return false;
   if (f.labels?.length && !(p.labels ?? []).some((l) => f.labels!.some((x) => x.trim().toLowerCase() === l.toLowerCase()))) return false;
+  if (f.maxPriority && !(p.priority && priorityRank(p.priority) <= priorityRank(f.maxPriority))) return false;
   return true;
 }

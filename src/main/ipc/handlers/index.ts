@@ -13,6 +13,7 @@ import { mcpHandlers } from './mcp';
 import { metricsHandlers } from './metrics';
 import { modelsHandlers } from './models';
 import { notesHandlers } from './notes';
+import { oncallHandlers } from './oncall';
 import { pipelinesHandlers } from './pipelines';
 import { processesHandlers } from './processes';
 import { profileHandlers } from './profile';
@@ -45,6 +46,7 @@ export function createHandlers(d: HandlerDeps): Handlers {
     ...metricsHandlers(d),
     ...modelsHandlers(d),
     ...notesHandlers(d),
+    ...oncallHandlers(d),
     ...pipelinesHandlers(d),
     ...processesHandlers(d),
     ...profileHandlers(d),

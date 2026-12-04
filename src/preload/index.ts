@@ -19,6 +19,7 @@ const PUSH_CHANNEL_SET: Record<PushChannel, true> = {
   'pipelines:changed': true,
   'mcp:changed': true,
   'skills:changed': true,
+  'oncall:changed': true,
 };
 const PUSH_CHANNELS = Object.keys(PUSH_CHANNEL_SET) as PushChannel[];
 

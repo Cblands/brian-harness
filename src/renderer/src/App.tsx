@@ -19,12 +19,14 @@ import { ProcessesView } from './views/Processes';
 import { PrReviewView } from './views/PrReview';
 import { PrsView } from './views/Prs';
 import { UsageView } from './views/Usage';
+import { OnCallView } from './views/OnCall';
 
 const NAV: { view: NavTarget['view']; label: string }[] = [
   { view: 'inbox', label: 'Inbox' },
   { view: 'chat', label: 'Chat' },
   { view: 'agents', label: 'Agents' },
   { view: 'prs', label: 'PRs' },
+  { view: 'oncall', label: 'On-call' },
   { view: 'processes', label: 'Processes' },
   { view: 'search', label: 'Search' },
   { view: 'usage', label: 'Usage' },
@@ -48,7 +50,7 @@ export function App() {
 }
 
 function Shell() {
-  const { view, navigate, inboxCount, toast, clearToast, jobs } = useData();
+  const { view, navigate, inboxCount, oncallCount, toast, clearToast, jobs } = useData();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -99,6 +101,7 @@ function Shell() {
           >
             {n.label}
             {n.view === 'inbox' && inboxCount > 0 && <span className="badge">{inboxCount}</span>}
+            {n.view === 'oncall' && oncallCount > 0 && <span className="badge">{oncallCount}</span>}
             {n.view === 'processes' && jobs.length > 0 && (
               <span
                 className="badge busy"
@@ -134,6 +137,7 @@ function Shell() {
         {view.view === 'settings' && <SettingsView tab={view.tab} accountId={view.accountId} modelsAddedSince={view.modelsAddedSince} />}
         {view.view === 'personas' && <PersonasView />}
         {view.view === 'agents' && <AgentsView focusId={view.agentId} />}
+        {view.view === 'oncall' && <OnCallView focusId={view.alertId} />}
       </main>
       {statusbar}
       {toastEl}
