@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { app } from 'electron';
+import { wireCore } from './app/core';
 import { wireShutdown } from './app/lifecycle';
 import { installTestHooks } from './app/testHooks';
 import { rendererPaths } from './app/tray';
@@ -22,6 +23,8 @@ app.whenReady().then(() => {
   // Packaged builds get the crane from the bundle's .icns; dev runs borrow the source PNG.
   if (!app.isPackaged) app.dock?.setIcon(join(__dirname, '../../build/icon.png'));
 
+  // ---- Core ----
+  const core = wireCore();
   const windows = mainWindowController({ paths, rendererUrl, isQuitting: () => quitting });
 
   // ---- Window ----
@@ -33,6 +36,7 @@ app.whenReady().then(() => {
   app.on('activate', () => windows.openMain());
   app.on('second-instance', () => windows.openMain());
   wireShutdown({
+    core,
     setQuitting: () => (quitting = true),
   });
 });

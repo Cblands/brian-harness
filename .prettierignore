@@ -8,3 +8,5 @@ coverage/
 package-lock.json
 # Prose is wrapped by hand at 100 columns; the design briefs are kept as written.
 *.md
+# Shipped migrations are pinned by hash.
+src/main/db/migrations/

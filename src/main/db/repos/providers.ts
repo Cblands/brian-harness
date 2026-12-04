@@ -1,0 +1,42 @@
+import type { ModelInfo, Provider } from '@shared/types';
+import type { DB } from '../db';
+import { num, type Row } from './row';
+
+function toModel(r: Row): ModelInfo {
+  return {
+    id: String(r.id),
+    provider: r.provider as Provider,
+    displayName: String(r.display_name),
+    inPrice: num(r.in_price),
+    outPrice: num(r.out_price),
+    cacheReadPrice: num(r.cache_price),
+    cacheWritePrice: num(r.cache_write_price),
+    contextWindow: num(r.context_window),
+    source: r.source as ModelInfo['source'],
+  };
+}
+
+export function createProvidersRepo(db: DB) {
+  type PriceFields = Pick<ModelInfo, 'inPrice' | 'outPrice' | 'cacheReadPrice' | 'cacheWritePrice'>;
+  const models = {
+    get(provider: Provider, id: string): ModelInfo | null {
+      const r = db.prepare('SELECT * FROM models WHERE provider = ? AND id = ?').get(provider, id) as Row | undefined;
+      return r ? toModel(r) : null;
+    },
+    /**
+     * Any edit marks the row 'user' so startup seeding no longer overwrites it. Prices are
+     * per million tokens; null means unknown (turns are recorded as 'unpriced').
+     */
+    update(provider: Provider, id: string, patch: Partial<PriceFields & Pick<ModelInfo, 'displayName' | 'contextWindow'>>): ModelInfo {
+      const cur = this.get(provider, id);
+      if (!cur) throw new Error(`Unknown model ${provider}/${id}`);
+      const next = { ...cur, ...patch };
+      db.prepare(
+        `UPDATE models SET display_name = ?, in_price = ?, out_price = ?, cache_price = ?, cache_write_price = ?, context_window = ?,
+           source = 'user' WHERE provider = ? AND id = ?`,
+      ).run(next.displayName, next.inPrice, next.outPrice, next.cacheReadPrice, next.cacheWritePrice, next.contextWindow, provider, id);
+      return this.get(provider, id)!;
+    },
+  };
+  return { models };
+}

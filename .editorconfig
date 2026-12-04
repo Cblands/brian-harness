@@ -12,3 +12,8 @@ max_line_length = 160
 [*.md]
 max_line_length = 100
 trim_trailing_whitespace = false
+
+[*.sql]
+# Shipped migrations are pinned by hash; an editor must not rewrite them.
+trim_trailing_whitespace = false
+insert_final_newline = unset

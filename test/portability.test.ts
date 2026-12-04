@@ -55,6 +55,10 @@ describe('portability', () => {
     ...identity.map((s): [string, RegExp] => ['machine identity', new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')]),
   ];
 
+  it('scans a meaningful set of files', () => {
+    expect(SCAN.flatMap(files).length).toBeGreaterThan(20);
+  });
+
   it('has no personal paths or identity in shipped files', () => {
     const hits: string[] = [];
     for (const f of SCAN.flatMap(files)) {
