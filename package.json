@@ -19,6 +19,7 @@
     "format": "prettier --write .",
     "knip": "knip",
     "test": "ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run",
+    "smoke": "npm run build && node e2e/smoke.mjs out-smoke",
     "rebuild": "electron-rebuild -f -w better-sqlite3",
     "postinstall": "npm run rebuild"
   },
@@ -53,6 +54,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
     "knip": "^6.51.0",
+    "playwright-core": "^1.63.0",
     "prettier": "^3.10.2",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
