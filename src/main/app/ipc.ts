@@ -20,7 +20,7 @@ export interface IpcDeps {
 
 /** Assembles the handler deps (adding the dialogs, the theme switch and a few adapters) and registers every channel. */
 export function wireIpc(d: IpcDeps): void {
-  const { db, repos, registry, secrets, ctx, push, changed } = d.core;
+  const { db, repos, registry, secrets, ctx, tracker, push, changed } = d.core;
   const { openMain } = d.windows;
   const { inbox, accounts, orchestrator } = d;
 
@@ -36,6 +36,7 @@ export function wireIpc(d: IpcDeps): void {
       openMain,
       hidePopover: () => d.hidePopover(),
       db,
+      tracker,
       openPath: async (path) => {
         const err = await shell.openPath(path);
         if (err) throw new Error(err);

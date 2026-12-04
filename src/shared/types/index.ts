@@ -11,4 +11,5 @@ export * from './inbox';
 export * from './search';
 export * from './app';
 export * from './configExport';
+export * from './metrics';
 export * from './tools';

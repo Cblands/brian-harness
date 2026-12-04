@@ -3,6 +3,7 @@ export type NavTarget =
   | { view: 'chat'; conversationId?: string; messageId?: string }
   | { view: 'settings'; tab?: SettingsTab; accountId?: string }
   | { view: 'usage'; accountId?: string }
+  | { view: 'metrics' }
   | { view: 'personas' }
   | { view: 'search'; q?: string };
 

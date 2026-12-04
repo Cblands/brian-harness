@@ -2,12 +2,13 @@ import Database from 'better-sqlite3';
 import { ulid } from 'ulid';
 import m001 from './migrations/001_core.sql?raw';
 import m002 from './migrations/002_providers.sql?raw';
+import m003 from './migrations/003_app_events.sql?raw';
 import { DEFAULT_PERSONAS, DEFAULT_SETTINGS, SEED_MODELS } from './seed';
 
 export type DB = Database.Database;
 
 /** Ordered migrations; index + 1 is the PRAGMA user_version after applying. Append only. */
-export const MIGRATIONS: string[] = [m001, m002];
+export const MIGRATIONS: string[] = [m001, m002, m003];
 
 export function openDatabase(path: string): DB {
   const db = new Database(path);

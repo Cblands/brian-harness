@@ -4,6 +4,7 @@ import type { Repos } from '../db/repos/index';
 import type { BackendRegistry } from '../backends/registry';
 import type { ChatBackend, TurnRequest } from '../backends/types';
 import { budgetLevel, computeCost, formatUsd, periodStart, resolveModel } from '../usage/usage';
+import type { Tracker } from '../metrics/metrics';
 import { orderCandidates } from './accountPolicy';
 import { buildSystemPrompt } from './systemPrompt';
 import { buildHistory, resumableSession } from './transcript';
@@ -37,6 +38,8 @@ export interface OrchestratorDeps {
   emit(turnId: string, conversationId: string, messageId: string, event: TurnEvent): void;
   /** Called after every finished turn (usage, accounts, conversations may have changed). */
   onTurnFinished?(message: Message): void;
+  /** App activity log (Metrics). Optional so tests can omit it. */
+  tracker?: Pick<Tracker, 'track' | 'last'>;
   now?(): number;
 }
 
@@ -107,6 +110,10 @@ export class Orchestrator {
           errorText: err instanceof Error ? err.message : String(err),
         }),
       )
+      .then((message) => {
+        this.trackTurn(input, message);
+        return message;
+      })
       .finally(() => this.active.delete(turnId));
     return { turnId, userMessage, assistantMessage, done };
   }
@@ -341,6 +348,50 @@ export class Orchestrator {
     });
     this.checkBudget(account);
     return costUsd;
+  }
+
+  /**
+   * Metrics for a finished turn: chat_turn always; model_switch when provider/model differ
+   * from this conversation's previous turn; account_failover once when the turn wasn't served
+   * by the account the user picked, or any account failed before one succeeded.
+   */
+  private trackTurn(input: SendInput, message: Message): void {
+    const tracker = this.deps.tracker;
+    if (!tracker) return;
+    const providerId = message.meta.providerId ?? null;
+    const prev = tracker.last('chat_turn', 'conversation', message.conversationId);
+    tracker.track('chat_turn', {
+      refKind: 'conversation',
+      refId: message.conversationId,
+      accountId: message.accountId,
+      modelId: message.modelId,
+      meta: { providerId, status: message.status },
+    });
+    if (prev && providerId && (prev.meta.providerId !== providerId || prev.modelId !== message.modelId)) {
+      tracker.track('model_switch', {
+        refKind: 'conversation',
+        refId: message.conversationId,
+        accountId: message.accountId,
+        modelId: message.modelId,
+        meta: { from: { providerId: prev.meta.providerId, modelId: prev.modelId }, to: { providerId, modelId: message.modelId } },
+      });
+    }
+    const failed = (message.meta.attempts ?? []).filter((a) => a.outcome !== 'ok' && a.outcome !== 'aborted');
+    const pickedSkipped = !!input.accountId && message.status === 'complete' && message.accountId !== input.accountId;
+    if (failed.length || pickedSkipped) {
+      tracker.track('account_failover', {
+        refKind: 'message',
+        refId: message.id,
+        accountId: message.accountId,
+        modelId: message.modelId,
+        meta: {
+          providerId,
+          from: input.accountId ?? failed[0]?.accountId ?? null,
+          reasons: [...(message.meta.skipped ?? []).filter((s) => s.accountId === input.accountId).map((s) => s.reason), ...failed.map((a) => a.outcome)],
+          served: message.status === 'complete',
+        },
+      });
+    }
   }
 
   /** Raises the 80% (configurable) and 100% budget notifications once per account per period. */

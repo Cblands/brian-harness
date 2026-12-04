@@ -6,13 +6,14 @@ import { BackendRegistry } from '../backends/registry';
 import type { BackendContext } from '../backends/types';
 import { openDatabase } from '../db/db';
 import { createRepos } from '../db/repos/index';
+import { Tracker } from '../metrics/metrics';
 import type { ProcessRegistry } from '../platform/procs';
 import { PushBus } from '../platform/push';
 import { resolveShellPath } from '../platform/shellEnv';
 import { KeychainSecrets } from '../providers/secrets';
 import type { Changed, Core } from './context';
 
-/** The data folder, the database and its repos, the theme, the push bus, backends, secrets. */
+/** The data folder, the database and its repos, the theme, the push bus, metrics, backends, secrets. */
 export function wireCore(d: { procs: ProcessRegistry }): Core {
   const { procs } = d;
   const userDataDir = app.getPath('userData');
@@ -27,6 +28,7 @@ export function wireCore(d: { procs: ProcessRegistry }): Core {
   nativeTheme.themeSource = (repos.settings.get('theme') as ThemePref | null) ?? 'system';
 
   const push = new PushBus();
+  const tracker = new Tracker(db);
   const ctx: BackendContext = {
     userDataDir,
     cliWorkDir,
@@ -40,5 +42,5 @@ export function wireCore(d: { procs: ProcessRegistry }): Core {
 
   const changed: Changed = (what) => push.send(`${what}:changed`, undefined);
 
-  return { userDataDir, db, repos, push, ctx, registry, secrets, procs, changed };
+  return { userDataDir, db, repos, push, tracker, ctx, registry, secrets, procs, changed };
 }

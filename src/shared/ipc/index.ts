@@ -3,6 +3,7 @@ import { accountsRequests, type AccountsPushes, type AccountsResponses } from '.
 import { appRequests, type AppPushes, type AppResponses } from './app';
 import { chatRequests, type ChatPushes, type ChatResponses } from './chat';
 import { inboxRequests, type InboxPushes, type InboxResponses } from './inbox';
+import { metricsRequests, type MetricsResponses } from './metrics';
 import { modelsRequests, type ModelsPushes, type ModelsResponses } from './models';
 import { settingsRequests, type SettingsPushes, type SettingsResponses } from './settings';
 import { setupRequests, type SetupResponses } from './setup';
@@ -17,6 +18,7 @@ export const requestSchemas = {
   ...appRequests,
   ...chatRequests,
   ...inboxRequests,
+  ...metricsRequests,
   ...modelsRequests,
   ...settingsRequests,
   ...setupRequests,
@@ -27,7 +29,16 @@ export type InvokeChannel = keyof typeof requestSchemas;
 export type InvokeRequest<C extends InvokeChannel> = z.input<(typeof requestSchemas)[C]>;
 
 export interface InvokeResponses
-  extends AccountsResponses, AppResponses, ChatResponses, InboxResponses, ModelsResponses, SettingsResponses, SetupResponses, UsageResponses {}
+  extends
+    AccountsResponses,
+    AppResponses,
+    ChatResponses,
+    InboxResponses,
+    MetricsResponses,
+    ModelsResponses,
+    SettingsResponses,
+    SetupResponses,
+    UsageResponses {}
 
 export type InvokeResponse<C extends InvokeChannel> = InvokeResponses[C];
 
@@ -49,6 +60,7 @@ type _ContractChecks = Distinct<
       Area<typeof appRequests, AppResponses>,
       Area<typeof chatRequests, ChatResponses>,
       Area<typeof inboxRequests, InboxResponses>,
+      Area<typeof metricsRequests, MetricsResponses>,
       Area<typeof modelsRequests, ModelsResponses>,
       Area<typeof settingsRequests, SettingsResponses>,
       Area<typeof setupRequests, SetupResponses>,

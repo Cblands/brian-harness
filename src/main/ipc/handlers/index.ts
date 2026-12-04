@@ -4,6 +4,7 @@ import { chatHandlers } from './chat';
 import type { HandlerDeps, Handlers } from './deps';
 import { createHelpers } from './helpers';
 import { inboxHandlers } from './inbox';
+import { metricsHandlers } from './metrics';
 import { modelsHandlers } from './models';
 import { settingsHandlers } from './settings';
 import { setupHandlers } from './setup';
@@ -22,6 +23,7 @@ export function createHandlers(d: HandlerDeps): Handlers {
     ...appHandlers(d),
     ...chatHandlers(d),
     ...inboxHandlers(d),
+    ...metricsHandlers(d),
     ...modelsHandlers(d),
     ...settingsHandlers(d),
     ...setupHandlers(d, h),

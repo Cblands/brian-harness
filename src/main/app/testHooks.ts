@@ -1,9 +1,10 @@
+import type { Tracker } from '../metrics/metrics';
 import type { Core } from './context';
 import type { HarnessTray } from './tray';
 
 /** Test builds only (BRIAN_TEST=1): `globalThis.__harnessTest`, read by the end-to-end smoke suite. */
 export function installTestHooks(d: { core: Core; tray: HarnessTray; paths: { preload: string; rendererFile: string } }): void {
-  const { procs } = d.core;
+  const { db, tracker, procs } = d.core;
   const { tray, paths } = d;
 
   if (process.env.BRIAN_TEST === '1') {
@@ -11,6 +12,13 @@ export function installTestHooks(d: { core: Core; tray: HarnessTray; paths: { pr
     (globalThis as Record<string, unknown>).__harnessTest = {
       trayTitle: () => tray.title(),
       liveProcesses: () => procs.pids(),
+      trackAt: (kind: Parameters<Tracker['track']>[0], at: number) => tracker.track(kind, { at, meta: { test: true } }),
+      eventCount: (kind: string) => (db.prepare('SELECT COUNT(*) AS n FROM app_events WHERE kind = ?').get(kind) as { n: number }).n,
+      lastEventMeta: (kind: string) =>
+        (
+          db.prepare('SELECT meta_json FROM app_events WHERE kind = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').get(kind) as
+            { meta_json: string } | undefined
+        )?.meta_json ?? null,
       paths,
     };
   }

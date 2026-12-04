@@ -11,7 +11,7 @@ export function wireInbox(d: {
   /** The tray is made after everything else; the count reaches it through this. */
   setTrayCount(count: number): void;
 }) {
-  const { repos, push } = d.core;
+  const { repos, push, tracker } = d.core;
   const { openMain } = d;
 
   const inbox = new Inbox([new NotificationsSource(repos)], (count) => {
@@ -20,7 +20,8 @@ export function wireInbox(d: {
     push.send('inbox:changed', { count });
   });
   const notifier = new NotificationCenter(repos, {
-    onCreated: () => {
+    onCreated: (n) => {
+      if (n.sourceKind === 'budget') tracker.track('budget_alert', { refKind: 'account', refId: n.sourceId, meta: { title: n.title } });
       inbox.changed();
     },
     onClick: (target) => openMain(target ?? { view: 'inbox' }),

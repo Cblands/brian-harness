@@ -14,7 +14,7 @@ export function wireAccounts(d: { core: Core }) {
 
 /** The chat orchestrator: every turn runs through it. */
 export function wireOrchestrator(d: { core: Core; notifier: NotificationCenter }): Orchestrator {
-  const { repos, registry, secrets, push, changed } = d.core;
+  const { repos, registry, secrets, push, tracker, changed } = d.core;
   const { notifier } = d;
 
   const orchestrator = new Orchestrator({
@@ -23,6 +23,7 @@ export function wireOrchestrator(d: { core: Core; notifier: NotificationCenter }
     secrets,
     notifier,
     emit: (turnId, conversationId, messageId, event) => push.chatEvent(turnId, conversationId, messageId, event),
+    tracker,
     onTurnFinished: () => {
       changed('usage');
       changed('accounts');

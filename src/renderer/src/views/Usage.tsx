@@ -124,6 +124,10 @@ export function UsageView({ focusId }: { focusId?: string }) {
         <button className="link" onClick={() => navigate({ view: 'settings', tab: 'models' })}>
           Edit prices → Settings › Models
         </button>
+        {' · '}
+        <button className="link" onClick={() => navigate({ view: 'metrics' })}>
+          Activity → Metrics
+        </button>
       </p>
     </div>
   );

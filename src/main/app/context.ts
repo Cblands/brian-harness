@@ -2,6 +2,7 @@ import type { BackendRegistry } from '../backends/registry';
 import type { BackendContext } from '../backends/types';
 import type { DB } from '../db/db';
 import type { Repos } from '../db/repos/index';
+import type { Tracker } from '../metrics/metrics';
 import type { ProcessRegistry } from '../platform/procs';
 import type { PushBus } from '../platform/push';
 import type { KeychainSecrets } from '../providers/secrets';
@@ -10,7 +11,7 @@ import type { KeychainSecrets } from '../providers/secrets';
 export type Changed = (what: 'accounts' | 'conversations' | 'usage' | 'providers' | 'models') => void;
 
 /**
- * What nearly every wiring stage needs: storage, the push bus to the renderers, the
+ * What nearly every wiring stage needs: storage, the push bus to the renderers, metrics, the
  * backends and the secret stores. Built once by wireCore (core.ts) and never mutated.
  */
 export interface Core {
@@ -18,6 +19,7 @@ export interface Core {
   db: DB;
   repos: Repos;
   push: PushBus;
+  tracker: Tracker;
   /** The context every backend gets (called `ctx` in the handler deps). */
   ctx: BackendContext;
   registry: BackendRegistry;

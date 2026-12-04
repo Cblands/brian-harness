@@ -3,6 +3,11 @@ import type { AreaHandlers, HandlerDeps } from './deps';
 
 export function chatHandlers(d: HandlerDeps) {
   const { repos } = d;
+  /** persona_used: a persona with actual instructions attached to a conversation. */
+  const trackPersona = (conversationId: string, personaId: string | null) => {
+    const p = personaId ? repos.personas.get(personaId) : null;
+    if (p?.systemPrompt.trim()) d.tracker.track('persona_used', { refKind: 'conversation', refId: conversationId, meta: { personaId: p.id } });
+  };
 
   return {
     'personas:list': () => repos.personas.list(),
@@ -17,11 +22,15 @@ export function chatHandlers(d: HandlerDeps) {
     },
     'conversations:create': (r) => {
       const c = repos.conversations.create({ personaId: r?.personaId, accountId: r?.accountId, providerId: r?.providerId, modelId: r?.modelId });
+      d.tracker.track('conversation_created', { refKind: 'conversation', refId: c.id });
+      trackPersona(c.id, c.personaId);
       d.changed('conversations');
       return c;
     },
     'conversations:update': (r) => {
+      const before = repos.conversations.get(r.id);
       const c = repos.conversations.update(r.id, r.patch);
+      if (r.patch.personaId !== undefined && r.patch.personaId !== before?.personaId) trackPersona(c.id, c.personaId);
       d.changed('conversations');
       return c;
     },
@@ -43,6 +52,10 @@ export function chatHandlers(d: HandlerDeps) {
     },
     'chat:abort': (r) => d.orchestrator.abort(r.turnId),
     'chat:activeTurns': () => d.orchestrator.activeTurns(),
-    'search:query': (r) => repos.search.query(r.q, r.limit),
+    'search:query': (r) => {
+      const hits = repos.search.query(r.q, r.limit);
+      d.tracker.trackSearch(r.q.trim());
+      return hits;
+    },
   } satisfies AreaHandlers<typeof chatRequests>;
 }
