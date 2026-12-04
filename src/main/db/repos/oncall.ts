@@ -115,6 +115,10 @@ export function createOnCallRepo(db: DB) {
           .all(now - 86_400_000) as Row[]
       ).map((r) => toAlert(r, urlOf));
     },
+    /** Newest alerts of any status (runbook tests). */
+    recentAll(limit = 50): Alert[] {
+      return (db.prepare('SELECT * FROM alerts ORDER BY created_at DESC LIMIT ?').all(limit) as Row[]).map((r) => toAlert(r, urlOf));
+    },
     /** Open alerts in a scope that the latest poll didn't return. */
     missing(scope: 'mine' | 'team', seenIds: Set<string>): Alert[] {
       return (db.prepare("SELECT * FROM alerts WHERE status = 'open' AND scope = ?").all(scope) as Row[])

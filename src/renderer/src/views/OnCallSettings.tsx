@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { DEFAULT_ALERT_QUERY, type OnCallSettings } from '@shared/oncall';
+import { DEFAULT_ALERT_QUERY, type OnCallSettings, type OnCallStatus } from '@shared/oncall';
 import { api, formatRelative } from '../api';
 import { HowTo } from '../components/HowTo';
 import { useIpcQuery } from '../hooks/useIpcQuery';
 import { useSettings } from '../hooks/useSettings';
 import { useData } from '../stores/data';
-import { HEALTH_LABEL, SecretRow, TextField } from './oncall/shared';
+import { AWS_REGIONS, HEALTH_LABEL, NewRelicAccountIdsField, SecretRow, TextField, type OnCallPatch } from './oncall/shared';
+import { RunbooksCard } from './Runbooks';
 
-/** Settings › On-call: OpsGenie. */
+/** Settings › On-call: OpsGenie, log sources, runbooks. */
 export function OnCallPanel() {
   const { showError, navigate } = useData();
   // Optimistic: controls reflect the change immediately; the saved result replaces it.
@@ -178,6 +179,173 @@ export function OnCallPanel() {
             Open On-call
           </button>
         </div>
+      </div>
+      <AwsCard s={s} save={save} status={status} onStatus={setStatus} />
+      <NewRelicCard s={s} save={save} status={status} onSettings={setS} onStatus={setStatus} />
+      <RunbooksCard envs={s.aws} />
+    </div>
+  );
+}
+
+function AwsCard({
+  s,
+  save,
+  status,
+  onStatus,
+}: {
+  s: OnCallSettings;
+  save(p: OnCallPatch): Promise<void>;
+  status: OnCallStatus | null;
+  onStatus(st: OnCallStatus): void;
+}) {
+  const { showError } = useData();
+  const [profiles, setProfiles] = useState<string[]>([]);
+  const [draft, setDraft] = useState({ label: '', profile: '', region: 'us-east-1' });
+  useEffect(() => {
+    api.invoke('oncall:awsProfiles').then(setProfiles).catch(showError);
+  }, [showError]);
+  const health = (label: string) => status?.aws.find((e) => e.label === label);
+  return (
+    <div className="card stack" data-testid="oncall-aws">
+      <strong>AWS (CloudWatch logs and metrics)</strong>
+      <span className="muted small">
+        One row per environment. Profiles come from your <code>~/.aws/config</code> (SSO sessions work: Brian uses the same login as the AWS CLI). Brian only
+        reads: log groups, log events, Logs Insights queries and metrics.
+      </span>
+      {s.aws.length > 0 && (
+        <table className="small">
+          <thead>
+            <tr>
+              <th>Label</th>
+              <th>Profile</th>
+              <th>Region</th>
+              <th>Status</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {s.aws.map((e) => {
+              const h = health(e.label);
+              return (
+                <tr key={e.label}>
+                  <td>{e.label}</td>
+                  <td>
+                    <code>{e.profile}</code>
+                    {profiles.length > 0 && !profiles.includes(e.profile) && <span className="chip warn">not in ~/.aws</span>}
+                  </td>
+                  <td>{e.region}</td>
+                  <td title={h?.detail ?? undefined}>
+                    {h ? (
+                      <span className={`chip${h.health === 'ok' ? '' : ' warn'}`}>
+                        {h.detail === 'not checked yet' ? 'not checked' : HEALTH_LABEL[h.health]}
+                      </span>
+                    ) : null}
+                    {h?.health === 'needs_login' && (
+                      <button className="link" onClick={() => api.invoke('oncall:awsLogin', { profile: e.profile }).catch(showError)}>
+                        Run in Terminal
+                      </button>
+                    )}
+                  </td>
+                  <td>
+                    <button className="link" onClick={() => void save({ aws: s.aws.filter((x) => x.label !== e.label) })}>
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      <div className="row wrap small">
+        <input
+          aria-label="Environment label"
+          placeholder="label, e.g. prod"
+          value={draft.label}
+          onChange={(e) => setDraft({ ...draft, label: e.target.value })}
+          style={{ width: 120 }}
+        />
+        <select aria-label="AWS profile" value={draft.profile} onChange={(e) => setDraft({ ...draft, profile: e.target.value })}>
+          <option value="">{profiles.length ? 'Profile…' : 'No profiles in ~/.aws/config'}</option>
+          {profiles.map((p) => (
+            <option key={p} value={p}>
+              {p}
+            </option>
+          ))}
+        </select>
+        <select aria-label="AWS region" value={draft.region} onChange={(e) => setDraft({ ...draft, region: e.target.value })}>
+          {[...new Set([draft.region, ...AWS_REGIONS])].map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </select>
+        <button
+          disabled={!draft.label.trim() || !draft.profile}
+          onClick={() =>
+            void save({ aws: [...s.aws, { label: draft.label.trim(), profile: draft.profile, region: draft.region }] }).then(() =>
+              setDraft({ label: '', profile: '', region: draft.region }),
+            )
+          }
+        >
+          Add environment
+        </button>
+        <button onClick={() => api.invoke('oncall:checkSources').then(onStatus).catch(showError)} disabled={!s.aws.length}>
+          Check
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function NewRelicCard({
+  s,
+  save,
+  status,
+  onSettings,
+  onStatus,
+}: {
+  s: OnCallSettings;
+  save(p: OnCallPatch): Promise<void>;
+  status: OnCallStatus | null;
+  onSettings(x: OnCallSettings): void;
+  onStatus(st: OnCallStatus): void;
+}) {
+  const { showError } = useData();
+  const nr = status?.newRelic;
+  return (
+    <div className="card stack" data-testid="oncall-newrelic">
+      <div className="row">
+        <strong>New Relic</strong>
+        <span className="spacer" />
+        {nr && (
+          <span className={`chip${nr.health === 'ok' ? '' : ' warn'}`} title={nr.detail ?? undefined}>
+            {HEALTH_LABEL[nr.health]}
+          </span>
+        )}
+      </div>
+      <span className="muted small">NRQL, entity search and recent incidents through NerdGraph, limited to the account ids below.</span>
+      <SecretRow
+        label="User API key"
+        hint="A User key (NRAK-…) from New Relic › API keys. Its permissions are yours; Brian only runs read queries."
+        has={s.newRelic.hasKey}
+        onSave={(v) => api.invoke('oncall:setSecret', { name: 'newrelic', value: v }).then(onSettings).catch(showError)}
+      />
+      <div className="row wrap small">
+        <label className="row">
+          Region
+          <select value={s.newRelic.region} onChange={(e) => void save({ newRelic: { ...s.newRelic, region: e.target.value as 'us' | 'eu' } })}>
+            <option value="us">US (api.newrelic.com)</option>
+            <option value="eu">EU (api.eu.newrelic.com)</option>
+          </select>
+        </label>
+        <label className="row" style={{ flex: 1 }}>
+          Account ids
+          <NewRelicAccountIdsField s={s} save={save} />
+        </label>
+        <button onClick={() => api.invoke('oncall:checkSources').then(onStatus).catch(showError)} disabled={!s.newRelic.hasKey}>
+          Check
+        </button>
       </div>
     </div>
   );

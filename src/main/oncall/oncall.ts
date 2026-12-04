@@ -3,18 +3,34 @@ import type { InvokeRequest } from '@shared/ipc';
 import type { Repos } from '../db/repos/index';
 import type { KeyedSecrets } from '../providers/secrets';
 import type { OnCallMonitor } from './monitor';
-import { OPSGENIE_READ_KEY, OPSGENIE_WRITE_KEY, alertTier, readOnCallSettings } from './monitor';
+import { NEWRELIC_KEY, OPSGENIE_READ_KEY, OPSGENIE_WRITE_KEY, alertTier, readOnCallSettings } from './monitor';
+
+/** Health of the other sources (AWS envs, New Relic). */
+export interface LogSourceHealth {
+  aws(): OnCallStatus['aws'];
+  awsCli(): OnCallStatus['awsCli'];
+  newRelic(): OnCallStatus['newRelic'];
+}
+
+/** Which runbook an alert would use. */
+export interface AlertDecorations {
+  runbookFor(alertId: string): { id: string; name: string } | null;
+}
 
 const SECRET_KEYS = {
   opsgenie_read: OPSGENIE_READ_KEY,
   opsgenie_write: OPSGENIE_WRITE_KEY,
+  newrelic: NEWRELIC_KEY,
 } as const;
 
 /**
  * Settings › On-call and the On-call view's data: settings in `settings`,
- * keys encrypted with the Keychain, and the OpsGenie monitor.
+ * keys encrypted with the Keychain, the OpsGenie monitor, and per-alert decorations.
  */
 export class OnCall {
+  logSources: LogSourceHealth | null = null;
+  decorations: AlertDecorations | null = null;
+
   constructor(
     private readonly deps: {
       repos: Repos;
@@ -44,6 +60,15 @@ export class OnCall {
     if (p.query !== undefined) set('opsgenie_query', p.query.trim());
     if (p.teamQuery !== undefined) set('opsgenie_team_query', p.teamQuery.trim());
     if (p.bannerBypassQuiet !== undefined) set('oncall_banner_bypass_quiet', p.bannerBypassQuiet ? '1' : '0');
+    if (p.aws !== undefined) {
+      const labels = p.aws.map((e) => e.label.toLowerCase());
+      if (new Set(labels).size !== labels.length) throw new Error('Each AWS environment needs its own label');
+      set('oncall_aws_envs', JSON.stringify(p.aws));
+    }
+    if (p.newRelic !== undefined) {
+      set('newrelic_region', p.newRelic.region);
+      set('newrelic_account_ids', JSON.stringify([...new Set(p.newRelic.accountIds)]));
+    }
     // Anything that changes what a poll sees (or whether I'm on call) polls again now.
     if (
       [p.enabled, p.pollSeconds, p.offCallPollMinutes, p.query, p.teamQuery, p.username, p.region, p.onCallMode, p.manualOnCall, p.schedules].some(
@@ -59,7 +84,7 @@ export class OnCall {
     const key = SECRET_KEYS[name];
     if (value === null) this.deps.secrets.delete(key);
     else this.deps.secrets.set(key, value.trim());
-    this.deps.reschedule();
+    if (name !== 'newrelic') this.deps.reschedule();
     this.deps.onChanged();
     return this.settings();
   }
@@ -86,6 +111,9 @@ export class OnCall {
       attention: this.attention(),
       onCall: this.deps.monitor.onCall,
       opsgenie: this.deps.monitor.state,
+      aws: this.logSources?.aws() ?? [],
+      awsCli: this.logSources?.awsCli() ?? { found: false, version: null },
+      newRelic: this.logSources?.newRelic() ?? { health: 'not_configured', detail: null },
     };
   }
 
@@ -95,6 +123,7 @@ export class OnCall {
     if (!a) return null;
     return {
       ...a,
+      runbook: this.decorations?.runbookFor(a.id) ?? null,
       proposals: proposals.get(a.id) ?? [],
     };
   }

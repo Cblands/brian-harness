@@ -1,9 +1,37 @@
 import { useEffect, useState } from 'react';
-import type { SourceHealth } from '@shared/oncall';
+import type { InvokeRequest } from '@shared/ipc';
+import type { OnCallSettings, SourceHealth } from '@shared/oncall';
 
 // On-call connection pieces shared by Settings › On-call.
 
 export const HEALTH_LABEL: Record<SourceHealth, string> = { ok: 'ok', needs_login: 'needs login', error: 'error', not_configured: 'not set up' };
+
+export type OnCallPatch = NonNullable<InvokeRequest<'oncall:setSettings'>>;
+
+export const AWS_REGIONS = [
+  'us-east-1',
+  'us-east-2',
+  'us-west-1',
+  'us-west-2',
+  'ca-central-1',
+  'eu-west-1',
+  'eu-west-2',
+  'eu-central-1',
+  'eu-north-1',
+  'ap-southeast-1',
+  'ap-southeast-2',
+  'ap-northeast-1',
+  'ap-south-1',
+  'sa-east-1',
+];
+
+/** "1234567, 7654321" (commas or spaces) → the positive integers in it. */
+export const parseNewRelicAccountIds = (v: string): number[] =>
+  v
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n > 0);
 
 export function SecretRow({ label, hint, has, onSave }: { label: string; hint: string; has: boolean; onSave(v: string | null): Promise<unknown> }) {
   const [v, setV] = useState('');
@@ -45,6 +73,17 @@ export function TextField({ value, placeholder, onSave, mono }: { value: string;
       onBlur={() => v !== value && onSave(v)}
       onKeyDown={(e) => e.key === 'Enter' && v !== value && onSave(v)}
       style={mono ? { fontFamily: 'var(--mono)' } : undefined}
+    />
+  );
+}
+
+/** New Relic account ids as one comma-separated text field. */
+export function NewRelicAccountIdsField({ s, save }: { s: OnCallSettings; save(p: OnCallPatch): Promise<void> }) {
+  return (
+    <TextField
+      value={s.newRelic.accountIds.join(', ')}
+      placeholder="1234567, 7654321"
+      onSave={(v) => void save({ newRelic: { ...s.newRelic, accountIds: parseNewRelicAccountIds(v) } })}
     />
   );
 }

@@ -18,6 +18,7 @@ import { processesRequests, type ProcessesPushes, type ProcessesResponses } from
 import { profileRequests, type ProfileResponses } from './profile';
 import { prsRequests, type PrsPushes, type PrsResponses } from './prs';
 import { reposRequests, type ReposResponses } from './repos';
+import { runbooksRequests, type RunbooksResponses } from './runbooks';
 import { settingsRequests, type SettingsPushes, type SettingsResponses } from './settings';
 import { setupRequests, type SetupResponses } from './setup';
 import { skillsRequests, type SkillsPushes, type SkillsResponses } from './skills';
@@ -47,6 +48,7 @@ export const requestSchemas = {
   ...profileRequests,
   ...prsRequests,
   ...reposRequests,
+  ...runbooksRequests,
   ...settingsRequests,
   ...setupRequests,
   ...skillsRequests,
@@ -77,6 +79,7 @@ export interface InvokeResponses
     ProfileResponses,
     PrsResponses,
     ReposResponses,
+    RunbooksResponses,
     SettingsResponses,
     SetupResponses,
     SkillsResponses,
@@ -117,6 +120,7 @@ type _ContractChecks = Distinct<
       Area<typeof profileRequests, ProfileResponses>,
       Area<typeof prsRequests, PrsResponses>,
       Area<typeof reposRequests, ReposResponses>,
+      Area<typeof runbooksRequests, RunbooksResponses>,
       Area<typeof settingsRequests, SettingsResponses>,
       Area<typeof setupRequests, SetupResponses>,
       Area<typeof skillsRequests, SkillsResponses>,

@@ -7,6 +7,7 @@ import { createSkillsRepo } from './skills';
 import { createPipelinesRepo } from './pipelines';
 import { createProfileRepo } from './profile';
 import { createOnCallRepo } from './oncall';
+import { createRunbooksRepo } from './runbooks';
 import { createProvidersRepo } from './providers';
 import { createAccountsRepo } from './accounts';
 import { createPersonasRepo } from './personas';
@@ -54,6 +55,7 @@ export function createRepos(db: DB) {
     ...createPipelinesRepo(db),
     ...createProfileRepo(db),
     ...createOnCallRepo(db),
+    ...createRunbooksRepo(db),
     providers,
     accounts,
     secrets,

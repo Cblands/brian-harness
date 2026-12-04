@@ -19,6 +19,7 @@ import { processesHandlers } from './processes';
 import { profileHandlers } from './profile';
 import { prsHandlers } from './prs';
 import { reposHandlers } from './repos';
+import { runbooksHandlers } from './runbooks';
 import { settingsHandlers } from './settings';
 import { setupHandlers } from './setup';
 import { skillsHandlers } from './skills';
@@ -52,6 +53,7 @@ export function createHandlers(d: HandlerDeps): Handlers {
     ...profileHandlers(d),
     ...prsHandlers(d, h),
     ...reposHandlers(d),
+    ...runbooksHandlers(d),
     ...settingsHandlers(d),
     ...setupHandlers(d, h),
     ...skillsHandlers(d),

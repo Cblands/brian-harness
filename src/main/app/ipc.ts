@@ -52,7 +52,7 @@ export function wireIpc(d: IpcDeps): void {
   const { inbox, accounts, usageSync, orchestrator, jobs, tools, mcp, skills, catalog, gh, proposals, githubWrites, rescheduleGitHub, pipeline } = d;
   const { github, reviewer, commentReviewer, conflictResolver } = d.prs;
   const { agentRunner, agentScheduler, agentsChanged } = d.agents;
-  const { oncall, onCallMonitor, onCallWrites } = d.oncall;
+  const { oncall, onCallMonitor, onCallWrites, oncallExtras, runbooks } = d.oncall;
 
   registerIpc(
     createHandlers({
@@ -110,6 +110,12 @@ export function wireIpc(d: IpcDeps): void {
       oncall,
       onCallMonitor,
       onCallWrites,
+      oncallExtras,
+      runbooks,
+      pickFiles: async (filters) => {
+        const r = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters });
+        return r.canceled ? [] : r.filePaths;
+      },
       setTheme: (theme) => {
         nativeTheme.themeSource = theme;
         push.send('theme:changed', theme);

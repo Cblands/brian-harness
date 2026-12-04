@@ -1,5 +1,6 @@
 /**
- * On-call: OpsGenie alerts. Shared between main and renderer.
+ * On-call: OpsGenie alerts, log sources (CloudWatch, New Relic, OpsGenie
+ * notes/logs) and runbooks. Shared between main and renderer.
  */
 
 export const ALERT_PRIORITIES = ['P1', 'P2', 'P3', 'P4', 'P5'] as const;
@@ -72,6 +73,15 @@ export interface AlertLogEntry {
 
 export type OpsGenieRegion = 'us' | 'eu';
 
+/** One AWS environment Brian may read logs and metrics from (Settings › On-call › AWS). */
+export interface AwsEnv {
+  /** What the agent and runbooks call it, e.g. "prod". */
+  label: string;
+  /** A profile from ~/.aws/config. */
+  profile: string;
+  region: string;
+}
+
 export interface OnCallSettings {
   enabled: boolean;
   /** How Brian knows I'm on call: my OpsGenie schedules, or the manual switch. */
@@ -95,6 +105,8 @@ export interface OnCallSettings {
   bannerBypassQuiet: boolean;
   hasReadKey: boolean;
   hasWriteKey: boolean;
+  aws: AwsEnv[];
+  newRelic: { region: 'us' | 'eu'; accountIds: number[]; hasKey: boolean };
 }
 
 /** OpsGenie has no `responders` search field; `recipients` is the documented one. */
@@ -118,9 +130,14 @@ export interface OnCallStatus {
   /** On-call nav badge: my open alerts that need me (unacked P1–P3) plus waiting alert proposals. */
   attention: number;
   opsgenie: { health: SourceHealth; detail: string | null; lastPollAt: number | null; lastPollError: string | null; polling: boolean };
+  aws: { label: string; profile: string; health: SourceHealth; detail: string | null }[];
+  /** The AWS CLI investigations use first (null version = not found: the SDK tools are used instead). */
+  awsCli: { found: boolean; version: string | null };
+  newRelic: { health: SourceHealth; detail: string | null };
 }
 
 export interface AlertListItem extends Alert {
+  runbook: { id: string; name: string } | null;
   /** Undecided opsgenie.* proposals for this alert (approve them in On-call). */
   proposals: { id: string; taskKind: string; title: string; preview: string }[];
 }

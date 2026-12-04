@@ -1,5 +1,5 @@
 import type { BrianEvent } from '@shared/agents';
-import { DEFAULT_ALERT_QUERY, alertRef, priorityRank, type Alert, type OnCallSettings, type OnCallState, type OnCallStatus } from '@shared/oncall';
+import { DEFAULT_ALERT_QUERY, alertRef, priorityRank, type Alert, type AwsEnv, type OnCallSettings, type OnCallState, type OnCallStatus } from '@shared/oncall';
 import type { NavTarget } from '@shared/types';
 import type { Repos } from '../db/repos/index';
 import { readJsonSetting } from '../lib/jsonSetting';
@@ -10,11 +10,19 @@ import { OnCallError, type OnCallProvider, type ProviderAlert } from './provider
 
 export const OPSGENIE_READ_KEY = 'oncall:opsgenie:read';
 export const OPSGENIE_WRITE_KEY = 'oncall:opsgenie:write';
+export const NEWRELIC_KEY = 'oncall:newrelic';
 
 function list<T>(repos: Pick<Repos, 'settings'>, key: string, ok: (v: unknown) => v is T): T[] {
   const v = readJsonSetting<unknown>(repos.settings, key, []);
   return Array.isArray(v) ? v.filter(ok) : [];
 }
+
+const isEnv = (v: unknown): v is AwsEnv =>
+  !!v &&
+  typeof v === 'object' &&
+  typeof (v as AwsEnv).label === 'string' &&
+  typeof (v as AwsEnv).profile === 'string' &&
+  typeof (v as AwsEnv).region === 'string';
 
 /** Settings › On-call (the GitHub settings pattern: plain keys in `settings`, secrets apart). */
 export function readOnCallSettings(repos: Pick<Repos, 'settings'>, secrets: Pick<KeyedSecrets, 'get'> | null): OnCallSettings {
@@ -44,6 +52,12 @@ export function readOnCallSettings(repos: Pick<Repos, 'settings'>, secrets: Pick
     bannerBypassQuiet: repos.settings.get('oncall_banner_bypass_quiet') !== '0',
     hasReadKey: has(OPSGENIE_READ_KEY),
     hasWriteKey: has(OPSGENIE_WRITE_KEY),
+    aws: list(repos, 'oncall_aws_envs', isEnv),
+    newRelic: {
+      region: repos.settings.get('newrelic_region') === 'eu' ? 'eu' : 'us',
+      accountIds: list(repos, 'newrelic_account_ids', (v): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0),
+      hasKey: has(NEWRELIC_KEY),
+    },
   };
 }
 

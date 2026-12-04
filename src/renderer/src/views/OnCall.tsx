@@ -57,7 +57,7 @@ export function OnCallView({ focusId }: { focusId?: string }) {
           {status?.opsgenie.polling ? 'Polling…' : 'Poll now'}
         </button>
       </div>
-      <HealthStrip status={status} />
+      <HealthStrip status={status} onStatus={setStatus} />
       <div className="row wrap" style={{ margin: '12px 0' }}>
         <div className="seg" role="radiogroup" aria-label="Alerts">
           {(['mine', 'team', 'all'] as const).map((s) => {
@@ -133,6 +133,9 @@ export function OnCallView({ focusId }: { focusId?: string }) {
                   <td className="message-cell">
                     <span className="muted small">{alertRef(a)} </span>
                     {a.message}
+                    <div className="muted small" data-testid="alert-runbook">
+                      runbook {a.runbook?.name ?? '—'}
+                    </div>
                   </td>
                   <td onClick={(e) => e.stopPropagation()}>
                     <div className="row nowrap" style={{ gap: 4, flexWrap: 'nowrap' }}>
@@ -187,8 +190,8 @@ function OnCallPill({ status, onChanged }: { status: OnCallStatus | null; onChan
   );
 }
 
-function HealthStrip({ status }: { status: OnCallStatus | null }) {
-  const { navigate } = useData();
+function HealthStrip({ status, onStatus }: { status: OnCallStatus | null; onStatus(s: OnCallStatus): void }) {
+  const { showError, navigate } = useData();
   if (!status) return null;
   const chip = (label: string, h: SourceHealth, detail: string | null, extra?: ReactNode) => (
     <span className="row small" key={label} style={{ gap: 4 }} title={detail ?? undefined} data-source={label}>
@@ -201,7 +204,37 @@ function HealthStrip({ status }: { status: OnCallStatus | null }) {
   return (
     <div className="card row wrap" data-testid="oncall-health" style={{ gap: 16 }}>
       {chip('OpsGenie', og.health, og.lastPollError ?? og.detail, og.lastPollAt ? <span className="muted">polled {formatRelative(og.lastPollAt)}</span> : null)}
+      {status.aws.length === 0
+        ? chip('AWS', 'not_configured', null)
+        : status.aws.map((e) =>
+            chip(
+              `AWS ${e.label}`,
+              e.health,
+              e.detail,
+              e.health === 'needs_login' ? (
+                <button className="link" onClick={() => api.invoke('oncall:awsLogin', { profile: e.profile }).catch(showError)}>
+                  Run in Terminal
+                </button>
+              ) : null,
+            ),
+          )}
+      {status.aws.length > 0 && (
+        <span
+          className="row small"
+          style={{ gap: 4 }}
+          title={status.awsCli.found ? 'Investigations read AWS through the AWS CLI first' : 'Install AWS CLI v2; until then investigations use the SDK tools'}
+        >
+          <strong>AWS CLI</strong>
+          <span className={`chip${status.awsCli.found ? ' ok' : ' warn'}`}>
+            {status.awsCli.found ? (status.awsCli.version ?? 'found') : 'not found (SDK fallback)'}
+          </span>
+        </span>
+      )}
+      {chip('New Relic', status.newRelic.health, status.newRelic.detail)}
       <span className="spacer" />
+      <button className="link small" onClick={() => api.invoke('oncall:checkSources').then(onStatus).catch(showError)}>
+        Check sources
+      </button>
       <button className="link small" onClick={() => navigate({ view: 'settings', tab: 'oncall' })}>
         Settings
       </button>
@@ -271,6 +304,7 @@ function AlertDrawer({ id, onClose }: { id: string; onClose(): void }) {
           a.alias ? `alias ${a.alias}` : null,
           a.owner ? `owner ${a.owner}` : null,
           a.tags.length ? `tags ${a.tags.join(', ')}` : null,
+          a.runbook ? `runbook ${a.runbook.name}` : null,
         ]
           .filter(Boolean)
           .join(' · ')}

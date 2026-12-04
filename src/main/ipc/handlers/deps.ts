@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type { InvokeChannel, InvokeResponse, requestSchemas } from '@shared/ipc';
+import type { OnCallStatus } from '@shared/oncall';
 import type { NavTarget, ThemePref } from '@shared/types';
 import type { AgentRunner } from '../../agents/runner';
 import type { AgentScheduler } from '../../agents/scheduler';
@@ -22,6 +23,7 @@ import type { Tracker } from '../../metrics/metrics';
 import type { OnCallWrites } from '../../oncall/actions';
 import type { OnCallMonitor } from '../../oncall/monitor';
 import type { OnCall } from '../../oncall/oncall';
+import type { Runbooks } from '../../oncall/runbooks';
 import type { PipelineEngine } from '../../pipeline/engine';
 import type { AccountsService } from '../../providers/accounts';
 import type { ModelCatalog } from '../../providers/catalog';
@@ -74,6 +76,9 @@ export interface HandlerDeps {
   oncall: OnCall;
   onCallMonitor: OnCallMonitor;
   onCallWrites: OnCallWrites;
+  runbooks: Runbooks;
+  pickFiles(filters: { name: string; extensions: string[] }[]): Promise<string[]>;
+  oncallExtras: { awsProfiles(): string[]; checkSources(): Promise<OnCallStatus>; awsLogin(profile: string): Promise<void>; changed(): void };
 }
 
 type Req<C extends InvokeChannel> = z.output<(typeof requestSchemas)[C]>;

@@ -12,6 +12,9 @@ export function oncallHandlers(d: HandlerDeps) {
       await d.onCallMonitor.poll(true);
       return d.oncall.status();
     },
+    'oncall:awsProfiles': () => d.oncallExtras.awsProfiles(),
+    'oncall:checkSources': () => d.oncallExtras.checkSources(),
+    'oncall:awsLogin': (r) => d.oncallExtras.awsLogin(r.profile),
     'alerts:list': () => d.oncall.list(),
     'alerts:get': (r) => d.oncall.detail(r.id),
     // The On-call view's Ack / Add note / Close buttons: the user clicked and confirmed.

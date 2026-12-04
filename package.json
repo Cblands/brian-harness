@@ -24,6 +24,9 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.128.0",
+    "@aws-sdk/client-cloudwatch": "^3.1147.0",
+    "@aws-sdk/client-cloudwatch-logs": "^3.1147.0",
+    "@aws-sdk/credential-providers": "^3.1147.0",
     "@modelcontextprotocol/sdk": "^1.31.0",
     "@mozilla/readability": "^0.6.0",
     "better-sqlite3": "^13.0.3",

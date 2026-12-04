@@ -19,16 +19,32 @@ export const oncallRequests = {
       query: z.string().min(1).max(2000),
       teamQuery: z.string().max(2000),
       bannerBypassQuiet: z.boolean(),
+      aws: z
+        .array(
+          z.object({
+            label: z.string().regex(/^[A-Za-z0-9._-]{1,40}$/, 'letters, digits, . _ - (max 40)'),
+            profile: z.string().min(1).max(200),
+            region: z.string().regex(/^[a-z]{2}(-[a-z]+)+-\d$/, 'an AWS region like us-east-1'),
+          }),
+        )
+        .max(20),
+      newRelic: z.object({ region: z.enum(['us', 'eu']), accountIds: z.array(z.number().int().positive()).max(20) }),
     })
     .partial(),
   /** value null = forget the key. */
   'oncall:setSecret': z.object({
-    name: z.enum(['opsgenie_read', 'opsgenie_write']),
+    name: z.enum(['opsgenie_read', 'opsgenie_write', 'newrelic']),
     value: z.string().min(1).max(500).nullable(),
   }),
   'oncall:testQuery': z.object({ query: z.string().min(1).max(2000), team: z.boolean().optional() }),
   'oncall:status': z.void(),
   'oncall:pollNow': z.void(),
+  /** Profiles found in ~/.aws/config and ~/.aws/credentials. */
+  'oncall:awsProfiles': z.void(),
+  /** One cheap call per AWS environment and New Relic. */
+  'oncall:checkSources': z.void(),
+  /** Opens Terminal running `aws sso login --profile <profile>` (configured profiles only). */
+  'oncall:awsLogin': z.object({ profile: z.string().min(1).max(200) }),
   'alerts:list': z.void(),
   'alerts:get': z.object({ id }),
   'alerts:propose': z.object({ id, kind: z.enum(['opsgenie.ack', 'opsgenie.note', 'opsgenie.close']), note: z.string().max(25_000).optional() }),
@@ -41,6 +57,9 @@ export interface OncallResponses {
   'oncall:testQuery': { count: number; sample: string[] };
   'oncall:status': OnCallStatus;
   'oncall:pollNow': OnCallStatus;
+  'oncall:awsProfiles': string[];
+  'oncall:checkSources': OnCallStatus;
+  'oncall:awsLogin': void;
   'alerts:list': AlertListItem[];
   'alerts:get': AlertDetail;
   'alerts:propose': { proposal: ActionProposal; executed: boolean };

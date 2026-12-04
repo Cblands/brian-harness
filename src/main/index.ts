@@ -99,6 +99,7 @@ app.whenReady().then(() => {
     core,
     bus,
     monitors,
+    tools,
     proposals,
     notifier,
     inbox,
