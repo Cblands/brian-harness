@@ -57,6 +57,12 @@ export interface GhPrStub {
   isBot: boolean;
 }
 
+export interface PrChecks {
+  headSha: string | null;
+  state: 'pass' | 'fail' | 'pending' | 'none';
+  failing: { name: string; url: string | null; runId: string | null }[];
+}
+
 export interface GhComment {
   id: string;
   createdAt: number;

@@ -12,6 +12,7 @@ const AREA_LABEL: Record<string, string> = {
   brain: 'Brain',
   comms: 'Slack & email',
   oncall: 'On-call',
+  pipelines: 'Pipelines',
   code: 'Code',
 };
 
@@ -41,6 +42,11 @@ export function MetricsView() {
         m.derived.draftAcceptanceRate !== null && ['Draft acceptance (sent unedited)', pct(m.derived.draftAcceptanceRate)],
         m.derived.medianTimeToFirstFindingMs !== null && ['Median time to first finding', formatDuration(m.derived.medianTimeToFirstFindingMs)],
         m.derived.proposals && ['Proposals approved / rejected', `${m.derived.proposals.approved} / ${m.derived.proposals.rejected}`],
+        m.derived.reviewPrecision !== null && ['Review precision (validator confirmed / judged)', pct(m.derived.reviewPrecision)],
+        m.derived.pipelines && [
+          'Pipelines converged / gave up (fix cycles)',
+          `${m.derived.pipelines.converged} / ${m.derived.pipelines.gaveUp} (${m.derived.pipelines.fixCycles})`,
+        ],
       ].filter((x): x is [string, string] => !!x)
     : [];
 

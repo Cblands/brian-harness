@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Account, StreamEvent, UsageReport } from '@shared/types';
@@ -7,6 +8,7 @@ import type { Repos } from '../db/repos/index';
 import { git } from '../platform/git';
 import type { ExecCtx } from '../autonomy/proposals';
 import { JobCancelled, type JobHandle } from '../jobs/jobs';
+import { cliBaseEnv } from '../platform/shellEnv';
 import { ensureRepoClone } from '../github/workspace';
 import { toolSummary } from '../github/jobLog';
 import type { GhClient } from '../github/client';
@@ -21,6 +23,8 @@ export interface WorktreeAgentDeps {
   codex?: Pick<CodexCliBackend, 'agent'> | null;
   /** Records the run's usage against the account; returns its cost when known. */
   recordUsage(account: Account, modelId: string | null, servedModel: string | undefined, usage: UsageReport): number | void;
+  /** The subscription's limit windows as the CLI reports them on the way (failover reads them). */
+  recordWindow?(account: Account, w: { kind: string; label?: string | null; resetsAt: number | null; remaining?: number | null; status: string | null }): void;
 }
 
 export interface BranchWorktree {
@@ -40,6 +44,8 @@ export interface AgentRunOptions {
   allowedTools: string[];
   /** Claude Code tools offered at all (default: file edit tools plus Bash). */
   tools?: string[];
+  /** Extra Claude Code allow rules that may contain spaces (passed in --settings). */
+  settingsAllow?: string[];
   effort?: string | null;
   /** Codex sandbox: workspace-write lets it edit the worktree (and run commands there). */
   writable: boolean;
@@ -72,9 +78,9 @@ export function agentKind(account: Pick<Account, 'kind' | 'family'>): 'claude' |
 /**
  * A coding agent in a throwaway git worktree: Brian's clone of the
  * repo (or the user's mapped checkout's objects), a worktree per job under the data folder (the
- * user's checkout is never touched), a Claude Code or Codex run with tools in it, a local commit
- * by Brian, and a plain push that only a `github.push` proposal executor calls. Used by conflict
- * resolution.
+ * user's checkout is never touched), a Claude Code or Codex run with tools in it, verification
+ * commands, a local commit by Brian, and a plain push that only a `github.push` proposal
+ * executor calls. Used by conflict resolution and the pipeline's apply/CI stages.
  */
 export class WorktreeAgent {
   constructor(private readonly deps: WorktreeAgentDeps) {}
@@ -146,6 +152,7 @@ export class WorktreeAgent {
               appendSystem: opts.system,
               allowedTools: opts.allowedTools,
               tools: opts.tools,
+              settingsAllow: opts.settingsAllow,
               effort: opts.effort ?? null,
             },
             signal,
@@ -174,7 +181,8 @@ export class WorktreeAgent {
           job.log(
             `Usage: ${ev.usage.input + ev.usage.cacheRead + ev.usage.cacheWrite} input / ${ev.usage.output} output tokens${ev.usage.reportedCostUsd !== undefined ? ` ($${ev.usage.reportedCostUsd.toFixed(3)} API-equivalent)` : ''}`,
           );
-        } else if (ev.type === 'done') served = ev.servedModel ?? served;
+        } else if (ev.type === 'rate_limit_window') this.deps.recordWindow?.(account, ev);
+        else if (ev.type === 'done') served = ev.servedModel ?? served;
         else if (ev.type === 'rate_limited') {
           flush();
           return { ok: false, error: `${account.label} hit its usage limit: ${ev.message}`, retryable: true, costUsd };
@@ -194,6 +202,57 @@ export class WorktreeAgent {
     flush();
     job.log(`Agent finished after ${tools} tool call${tools === 1 ? '' : 's'}`);
     return { ok: true, text, final: final.trim(), servedModel: served, toolCalls: tools, costUsd };
+  }
+
+  /**
+   * Runs a repo command (test, lint, setup) in the worktree through the login shell's PATH.
+   * Output is capped (the tail is kept: that's where test runners put failures).
+   */
+  async runCommand(
+    cwd: string,
+    command: string,
+    opts: { timeoutMs: number; signal?: AbortSignal; maxChars?: number },
+  ): Promise<{ code: number; output: string; timedOut: boolean }> {
+    const path = await this.deps.shellPath();
+    const max = opts.maxChars ?? 30_000;
+    return new Promise((resolve) => {
+      const child = execFile(
+        '/bin/sh',
+        ['-c', command],
+        { cwd, env: { ...cliBaseEnv(path), CI: '1' }, timeout: opts.timeoutMs, maxBuffer: 64 * 1024 * 1024, signal: opts.signal },
+        (err, stdout, stderr) => {
+          const all = `${stdout}${stderr ? `\n${stderr}` : ''}`.trim();
+          const output = all.length > max ? `… (${all.length - max} earlier characters)\n${all.slice(-max)}` : all;
+          const e = err as (NodeJS.ErrnoException & { code?: unknown; killed?: boolean }) | null;
+          const code = !e ? 0 : typeof e.code === 'number' ? e.code : 1;
+          resolve({ code, output, timedOut: !!e?.killed && !opts.signal?.aborted });
+        },
+      );
+      child.stdin?.end();
+    });
+  }
+
+  /** Paths with uncommitted changes in the worktree (tracked and untracked). */
+  async changedFiles(cwd: string): Promise<string[]> {
+    const path = await this.deps.shellPath();
+    const out = (await git(cwd, ['status', '--porcelain', '--untracked-files=all'], { path })).stdout;
+    return out
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => l.slice(3).replace(/^.* -> /, ''));
+  }
+
+  /**
+   * Stages everything and commits as the user's git identity (hooks skipped); null when there
+   * was nothing to commit.
+   */
+  async commitAll(cwd: string, message: string[]): Promise<string | null> {
+    const path = await this.deps.shellPath();
+    await git(cwd, ['add', '-A'], { path });
+    const staged = await git(cwd, ['diff', '--cached', '--quiet'], { path, allowFail: true });
+    if (staged.code === 0) return null;
+    await git(cwd, ['commit', '--no-verify', ...message.flatMap((m) => ['-m', m])], { path });
+    return (await git(cwd, ['rev-parse', 'HEAD'], { path })).stdout.trim();
   }
 
   /** Commits only an in-progress merge (conflict resolution), keeping the user's git identity. */

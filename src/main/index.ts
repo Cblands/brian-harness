@@ -3,6 +3,7 @@ import { app } from 'electron';
 import { EventBus } from './agents/events';
 import type { Proposals } from './autonomy/proposals';
 import { GhClient } from './github/client';
+import type { PipelineEngine } from './pipeline/engine';
 import { MonitorScheduler } from './platform/monitors';
 import { ProcessRegistry } from './platform/procs';
 import { resolveShellPath } from './platform/shellEnv';
@@ -17,6 +18,7 @@ import { wireIpc } from './app/ipc';
 import { wireJobs } from './app/jobs';
 import { wireShutdown } from './app/lifecycle';
 import { wireMcpBridge, wireMcpClients } from './app/mcp';
+import { wirePipelineTools, wirePipelines, wireWorktreeAgent } from './app/pipelines';
 import { wireSkills } from './app/skills';
 import { installTestHooks } from './app/testHooks';
 import { wireBuiltinTools, wireToolRegistry } from './app/tools';
@@ -47,7 +49,9 @@ app.whenReady().then(() => {
   const windows = mainWindowController({ paths, rendererUrl, push: core.push, hidePopover: () => tray.hidePopover(), isQuitting: () => quitting });
   // The inbox and proposals need each other (rows list proposals; proposals recount the inbox).
   const proposalsRef: Ref<Proposals> = { current: null };
-  const { inbox, notifier } = wireInbox({ core, proposalsRef, openMain: windows.openMain, setTrayCount: (count) => tray.setCount(count) });
+  // Pipelines need the proposals queue, and proposals tell pipelines when a push is decided.
+  const pipelineRef: Ref<PipelineEngine> = { current: null };
+  const { inbox, notifier } = wireInbox({ core, proposalsRef, pipelineRef, openMain: windows.openMain, setTrayCount: (count) => tray.setCount(count) });
   const { accounts, usageSync } = wireAccounts({ core });
   const tools = wireToolRegistry({ core });
   const mcpBridge = wireMcpBridge({ core, tools, mainDir: __dirname });
@@ -57,18 +61,35 @@ app.whenReady().then(() => {
 
   // ---- GitHub, proposals, tools ----
   const gh = new GhClient(resolveShellPath);
-  // Monitors publish what they see here; agents subscribe.
+  // Monitors publish what they see here; agents and pipelines subscribe.
   const bus = new EventBus();
-  const prs = wireGitHub({ core, gh, bus, notifier, orchestrator, jobs });
-  const proposals = wireProposals({ core, jobs, notifier, inbox, proposalsRef });
-  const githubWrites = wireGitHubWrites({ core, prs, proposals });
+  const prs = wireGitHub({ core, gh, bus, notifier, orchestrator, jobs, pipelineRef });
+  const proposals = wireProposals({ core, jobs, notifier, inbox, proposalsRef, pipelineRef });
+  const githubWrites = wireGitHubWrites({ core, prs, proposals, pipelineRef });
   wireBuiltinTools({ core, tools, proposals, gh });
+  const worktreeAgent = wireWorktreeAgent({ core, gh, orchestrator });
+  wirePipelineTools({ tools, worktreeAgent, pipelineRef });
   const mcp = wireMcpClients({ core, tools, notifier, inbox });
   const expiryTimer = scheduleProposalExpiry({ proposals });
 
-  // ---- Agents ----
+  // ---- Agents, pipelines ----
   seedBuiltinAgents({ core });
   const agents = wireAgents({ core, bus, orchestrator, jobs, inbox, reviewer: prs.reviewer });
+  const pipeline = wirePipelines({
+    core,
+    gh,
+    bus,
+    orchestrator,
+    worktreeAgent,
+    commentReviewer: prs.commentReviewer,
+    prActions: prs.prActions,
+    github: prs.github,
+    proposals,
+    jobs,
+    notifier,
+    inbox,
+    pipelineRef,
+  });
   const monitors = new MonitorScheduler();
   const { rescheduleGitHub } = wireGitHubPolling({ core, monitors, github: prs.github });
   const catalog = wireModelCatalog({ core, notifier });
@@ -99,6 +120,7 @@ app.whenReady().then(() => {
     githubWrites,
     rescheduleGitHub,
     agents,
+    pipeline,
   });
 
   windows.create();
@@ -119,6 +141,7 @@ app.whenReady().then(() => {
     usageSync,
     expiryTimer,
     agentScheduler: agents.agentScheduler,
+    pipeline,
     mcpBridge,
     mcp,
     monitors,

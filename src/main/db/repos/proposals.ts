@@ -1,4 +1,5 @@
 import { ulid } from 'ulid';
+import { isAutonomyLevel } from '@shared/autonomy';
 import type { ActionProposal, ProposalStatus } from '@shared/types';
 import type { DB } from '../db';
 import { num, str, type Row } from './row';
@@ -22,18 +23,21 @@ function toProposal(r: Row): ActionProposal {
     decidedAt: num(r.decided_at),
     executedAt: num(r.executed_at),
     expiresAt: num(r.expires_at),
+    cap: isAutonomyLevel(r.cap) ? r.cap : null,
   };
 }
 
 export function createProposalsRepo(db: DB) {
   return {
     create(
-      p: Pick<ActionProposal, 'taskKind' | 'integration' | 'title' | 'action' | 'previewMd' | 'sourceKind' | 'sourceId' | 'agentId' | 'actor' | 'expiresAt'>,
+      p: Pick<ActionProposal, 'taskKind' | 'integration' | 'title' | 'action' | 'previewMd' | 'sourceKind' | 'sourceId' | 'agentId' | 'actor' | 'expiresAt'> & {
+        cap?: ActionProposal['cap'];
+      },
     ): ActionProposal {
       const id = ulid();
       db.prepare(
-        `INSERT INTO action_proposals (id, task_kind, integration, title, action_json, preview_md, source_kind, source_id, agent_id, actor, status, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?)`,
+        `INSERT INTO action_proposals (id, task_kind, integration, title, action_json, preview_md, source_kind, source_id, agent_id, actor, status, created_at, expires_at, cap)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?, ?)`,
       ).run(
         id,
         p.taskKind,
@@ -47,6 +51,7 @@ export function createProposalsRepo(db: DB) {
         p.actor,
         Date.now(),
         p.expiresAt,
+        p.cap ?? null,
       );
       return this.get(id)!;
     },

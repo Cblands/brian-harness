@@ -139,6 +139,10 @@ export function createPrsRepo(db: DB) {
     setFinalState(id: string, state: 'merged' | 'closed'): void {
       db.prepare('UPDATE prs SET final_state = ? WHERE id = ?').run(state, id);
     },
+    finalState(id: string): 'merged' | 'closed' | null {
+      const r = db.prepare('SELECT final_state FROM prs WHERE id = ?').get(id) as Row | undefined;
+      return r?.final_state === 'merged' || r?.final_state === 'closed' ? r.final_state : null;
+    },
     listOpen(): PrRow[] {
       return (db.prepare('SELECT * FROM prs WHERE closed_at IS NULL ORDER BY updated_at DESC').all() as Row[]).map(toPr);
     },

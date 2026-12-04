@@ -5,6 +5,8 @@ import { AccountsPanel } from './Accounts';
 import { AutonomyPanel } from './Autonomy';
 import { McpServersPanel } from './McpServers';
 import { SkillsPanel } from './Skills';
+import { ReposPanel } from './Repos';
+import { PipelinesPanel } from './Pipelines';
 import { GeneralPanel } from './settings/GeneralPanel';
 import { GitHubPanel } from './settings/GitHubPanel';
 import { ModelsPanel } from './settings/ModelsPanel';
@@ -15,6 +17,8 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'providers', label: 'Providers' },
   { id: 'models', label: 'Models' },
   { id: 'github', label: 'GitHub' },
+  { id: 'repos', label: 'Repos' },
+  { id: 'pipelines', label: 'Pipelines' },
   { id: 'tools', label: 'Tools & skills' },
   { id: 'autonomy', label: 'Autonomy' },
   { id: 'general', label: 'General' },
@@ -50,6 +54,8 @@ export function SettingsView({ tab: asked = 'accounts', accountId, modelsAddedSi
       {tab === 'providers' && <ProvidersPanel />}
       {tab === 'models' && <ModelsPanel addedSince={modelsAddedSince} />}
       {tab === 'github' && <GitHubPanel />}
+      {tab === 'repos' && <ReposPanel />}
+      {tab === 'pipelines' && <PipelinesPanel />}
       {tab === 'tools' && (
         <div className="stack" style={{ gap: 24 }}>
           <section id="section-mcp" className="stack">

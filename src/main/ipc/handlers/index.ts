@@ -13,8 +13,10 @@ import { mcpHandlers } from './mcp';
 import { metricsHandlers } from './metrics';
 import { modelsHandlers } from './models';
 import { notesHandlers } from './notes';
+import { pipelinesHandlers } from './pipelines';
 import { processesHandlers } from './processes';
 import { prsHandlers } from './prs';
+import { reposHandlers } from './repos';
 import { settingsHandlers } from './settings';
 import { setupHandlers } from './setup';
 import { skillsHandlers } from './skills';
@@ -42,8 +44,10 @@ export function createHandlers(d: HandlerDeps): Handlers {
     ...metricsHandlers(d),
     ...modelsHandlers(d),
     ...notesHandlers(d),
+    ...pipelinesHandlers(d),
     ...processesHandlers(d),
     ...prsHandlers(d, h),
+    ...reposHandlers(d),
     ...settingsHandlers(d),
     ...setupHandlers(d, h),
     ...skillsHandlers(d),

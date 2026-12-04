@@ -128,7 +128,7 @@ export class Orchestrator {
       meta: { origin: input.origin ?? { kind: 'user' } },
     });
     // Review prompts carry whole diffs; the review itself is indexed as a brain note instead.
-    const searchable = input.origin?.kind !== 'pr_review';
+    const searchable = input.origin?.kind !== 'pr_review' && input.origin?.kind !== 'pipeline';
     if (searchable) repos.messages.index(userMessage);
     const assistantMessage = repos.messages.append({
       conversationId: conv.id,
@@ -626,7 +626,7 @@ export class Orchestrator {
   ): Message {
     const { repos } = this.deps;
     const message = repos.messages.update(messageId, patch);
-    if (message.meta.origin?.kind !== 'pr_review') repos.messages.index(message);
+    if (message.meta.origin?.kind !== 'pr_review' && message.meta.origin?.kind !== 'pipeline') repos.messages.index(message);
     repos.conversations.touch(message.conversationId);
     this.deps.emit(turnId, message.conversationId, message.id, { type: 'final', message });
     this.deps.onTurnFinished?.(message);

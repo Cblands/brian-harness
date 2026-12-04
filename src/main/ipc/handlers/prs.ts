@@ -1,3 +1,4 @@
+import { stageTitle, type PipelineRowInfo, type PipelineRun } from '@shared/pipelines';
 import type { PrListItem } from '@shared/types';
 import type { prsRequests } from '@shared/ipc/prs';
 import type { AreaHandlers, HandlerDeps } from './deps';
@@ -6,11 +7,32 @@ import type { Helpers } from './helpers';
 export function prsHandlers(d: HandlerDeps, h: Helpers) {
   const { repos } = d;
   const { openProposal } = h;
+  const pipelineRow = (run: PipelineRun | undefined): PipelineRowInfo | null => {
+    if (!run) return null;
+    const stage = run.pipeline.stages[run.currentStage];
+    const running = run.status === 'running' ? (repos.stageRuns.forRun(run.id).find((s) => s.status === 'running') ?? null) : null;
+    return {
+      runId: run.id,
+      status: run.status,
+      pipelineName: run.pipeline.name,
+      stageIndex: run.currentStage,
+      stageCount: run.pipeline.stages.length,
+      stageTitle: stage ? stageTitle(stage) : null,
+      cycle: run.cycle,
+      waitReason: run.waitReason,
+      waitingOn: run.state.waitingOn,
+      costUsd: run.costUsd,
+      summary: run.summary,
+      runningStageRunId: running?.id ?? null,
+      finishedAt: run.finishedAt,
+    };
+  };
 
   return {
     'prs:list': () => {
       const unseen = repos.notifications.openCountsBySource('pr_', Date.now());
       const threadCounts = repos.prs.threadCounts();
+      const runs = repos.pipelineRuns.latestByPr();
       return repos.prs.listOpen().map((pr): PrListItem => {
         const reviews = repos.prReviews.forPr(pr.id);
         const latestDone = reviews.find((r) => r.status === 'done') ?? null;
@@ -29,6 +51,7 @@ export function prsHandlers(d: HandlerDeps, h: Helpers) {
             const c = pr.isMine ? repos.conflicts.latestForPr(pr.id) : null;
             return c ? { id: c.id, status: c.status, createdAt: c.createdAt, errorText: c.errorText, progress: c.progress } : null;
           })(),
+          pipeline: pr.isMine ? pipelineRow(runs.get(pr.id)) : null,
         };
       });
     },

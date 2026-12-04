@@ -8,7 +8,7 @@ export type NavTarget =
   | { view: 'prReview'; reviewId: string }
   | { view: 'prCommentReview'; id: string }
   | { view: 'conflictResolution'; id: string }
-  /** A brain note. */
+  /** A brain note (pipeline reports, validations…). */
   | { view: 'note'; id: string }
   | { view: 'personas' }
   | { view: 'agents'; agentId?: string }
@@ -16,4 +16,4 @@ export type NavTarget =
   | { view: 'search'; q?: string };
 
 /** 'mcp' and 'skills' are sections of the 'tools' tab (kept so older links still land there). */
-export type SettingsTab = 'accounts' | 'providers' | 'models' | 'github' | 'tools' | 'mcp' | 'skills' | 'autonomy' | 'general';
+export type SettingsTab = 'accounts' | 'providers' | 'models' | 'github' | 'repos' | 'pipelines' | 'tools' | 'mcp' | 'skills' | 'autonomy' | 'general';

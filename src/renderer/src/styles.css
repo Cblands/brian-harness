@@ -794,6 +794,9 @@ button.small-btn {
   padding: 2px 8px;
   font-size: 12px;
 }
+button.small-btn.danger {
+  color: var(--danger);
+}
 .actions {
   display: flex;
   flex-direction: column;
@@ -1355,6 +1358,30 @@ details.howto .howto-body ul {
 }
 details.howto .howto-body code {
   font-size: 11px;
+}
+
+/* Pipeline timeline drawer: a panel on the right of the window, under the title bar. */
+.drawer {
+  position: fixed;
+  top: 38px;
+  right: 0;
+  bottom: 0;
+  width: min(580px, 94vw);
+  z-index: 35;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  background: var(--bg-elev);
+  border-left: 1px solid var(--border);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.2);
+}
+.drawer .timeline li {
+  margin: 4px 0;
+}
+.drawer .timeline .row {
+  margin: 2px 0 0;
 }
 
 .nowrap > button,

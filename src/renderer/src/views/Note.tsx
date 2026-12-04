@@ -6,11 +6,14 @@ import { useData } from '../stores/data';
 
 const KIND_LABEL: Record<string, string> = {
   review: 'Review',
+  validation: 'Validation',
+  apply_report: 'Fix report',
+  ci_failure: 'CI failure',
   comment_review: 'Comment review',
   conflict_resolution: 'Conflict resolution',
 };
 
-/** One brain note, read-only. */
+/** One brain note (pipeline reviews, validations, fix reports…), read-only. */
 export function NoteView({ id }: { id: string }) {
   const { showError, navigate } = useData();
   const [note, setNote] = useState<BrainNote | null>(null);

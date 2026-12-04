@@ -12,6 +12,8 @@ export const AGENT_EVENTS = [
   { event: 'pr.merge_conflict', label: 'My PR has a merge conflict' },
   { event: 'pr.merged', label: 'My PR was merged' },
   { event: 'pr.closed', label: 'My PR was closed' },
+  { event: 'pr.opened_by_me', label: 'I opened a PR (not a draft)' },
+  { event: 'pr.ready_for_review', label: 'My draft PR was marked ready for review' },
 ] as const;
 
 export type AgentEventName = (typeof AGENT_EVENTS)[number]['event'];

@@ -42,6 +42,18 @@ export function createUsageRepo(db: DB) {
       ).run(id, e.messageId, e.accountId, e.modelId, e.input, e.output, e.cacheRead, e.cacheWrite, e.costUsd, e.costSource, e.createdAt ?? Date.now());
       return id;
     },
+    /** Cost of one orchestrated turn (its assistant message). */
+    costForMessage(messageId: string): number {
+      return (db.prepare('SELECT COALESCE(SUM(cost_usd), 0) AS c FROM usage_events WHERE message_id = ?').get(messageId) as { c: number }).c;
+    },
+    /** Cost of every turn in a conversation (e.g. a comment review's hidden one). */
+    costForConversation(conversationId: string): number {
+      return (
+        db
+          .prepare('SELECT COALESCE(SUM(u.cost_usd), 0) AS c FROM usage_events u JOIN messages m ON m.id = u.message_id WHERE m.conversation_id = ?')
+          .get(conversationId) as { c: number }
+      ).c;
+    },
     spendSince(accountId: string, since: number): number {
       return (
         db.prepare('SELECT COALESCE(SUM(cost_usd), 0) AS c FROM usage_events WHERE account_id = ? AND created_at >= ?').get(accountId, since) as {

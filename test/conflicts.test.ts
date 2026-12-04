@@ -99,7 +99,7 @@ function setup(localRepos: Record<string, string> = {}) {
   const notes: string[] = [];
   const usage: number[] = [];
   const acct = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max', config: { configDir: null } });
-  repos.settings.set('github_local_repos', JSON.stringify(localRepos));
+  repos.codeRepos.setLocalPaths(localRepos);
   const resolver = new ConflictResolver({
     repos,
     gh,

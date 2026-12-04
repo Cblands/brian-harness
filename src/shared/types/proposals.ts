@@ -1,3 +1,5 @@
+import type { AutonomyLevel } from '../autonomy';
+
 // ---------------------------------------------------------------- Proposals
 
 export type ProposalStatus = 'proposed' | 'approved' | 'executing' | 'executed' | 'rejected' | 'failed' | 'expired';
@@ -20,4 +22,6 @@ export interface ActionProposal {
   decidedAt: number | null;
   executedAt: number | null;
   expiresAt: number | null;
+  /** The level cap it was proposed under (a pipeline stage); approving can't exceed it. */
+  cap: AutonomyLevel | null;
 }

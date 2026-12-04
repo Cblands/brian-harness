@@ -5,6 +5,7 @@ import type { CommentReviewer } from './commentReviews';
 import type { ConflictResolver } from './conflicts';
 import type { PrActions } from './prActions';
 import type { PrReviewer } from './reviews';
+import type { PipelineEngine } from '../pipeline/engine';
 import type { ProposeResult, Proposals } from '../autonomy/proposals';
 import { OBSERVE_MESSAGE } from '../autonomy/autonomy';
 
@@ -20,7 +21,7 @@ const commentActions = z.object({
     z.object({ threadId: z.string().min(1), kind: z.enum(['reply', 'reply_and_resolve', 'resolve', 'change_code', 'none']), reply: z.string() }),
   ),
 });
-const push = z.object({ conflictId: z.string().min(1) });
+const push = z.union([z.object({ conflictId: z.string().min(1) }), z.object({ stageRunId: z.string().min(1) })]);
 const prOnly = z.object({ prId: z.string().min(1) });
 
 export interface GitHubWriteDeps {
@@ -29,6 +30,8 @@ export interface GitHubWriteDeps {
   commentReviewer: Pick<CommentReviewer, 'validatePerform' | 'perform'>;
   conflictResolver: Pick<ConflictResolver, 'validatePush' | 'push'>;
   prActions: Pick<PrActions, 'ownPr' | 'merge' | 'close'>;
+  /** Pipeline fix commits are pushed by the same github.push kind. */
+  pipeline?: Pick<PipelineEngine, 'push'> & { prIdOfStageRun(id: string): string | null };
 }
 
 const quote = (s: string) =>
@@ -70,10 +73,19 @@ export function registerGitHubExecutors(p: Proposals, d: GitHubWriteDeps): void 
     taskKind: 'github.push',
     integration: 'github',
     schema: push,
-    prId: (a) => d.repos.conflicts.get(a.conflictId)?.prId ?? null,
-    target: (a) => ({ view: 'conflictResolution', id: a.conflictId }),
-    run: (a, ctx) => d.conflictResolver.push(a.conflictId, ctx),
-    describe: (_a, r) => `Pushed the conflict resolution to ${(r as { branch?: string } | null)?.branch ?? 'the PR branch'}`,
+    prId: (a) => ('conflictId' in a ? (d.repos.conflicts.get(a.conflictId)?.prId ?? null) : (d.pipeline?.prIdOfStageRun(a.stageRunId) ?? null)),
+    target: (a) => {
+      if ('conflictId' in a) return { view: 'conflictResolution', id: a.conflictId };
+      const prId = d.pipeline?.prIdOfStageRun(a.stageRunId);
+      return prId ? { view: 'prs', prId } : null;
+    },
+    run: (a, ctx) => {
+      if ('conflictId' in a) return d.conflictResolver.push(a.conflictId, ctx);
+      if (!d.pipeline) throw new Error('Pipelines are not available here');
+      return d.pipeline.push(a.stageRunId, ctx);
+    },
+    describe: (a, r) =>
+      `Pushed ${'conflictId' in a ? 'the conflict resolution' : 'the pipeline fixes'} to ${(r as { branch?: string } | null)?.branch ?? 'the PR branch'}`,
   });
   p.register({
     taskKind: 'github.merge',

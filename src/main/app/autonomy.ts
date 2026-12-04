@@ -2,6 +2,7 @@ import { Proposals } from '../autonomy/proposals';
 import type { Inbox } from '../inbox/inbox';
 import type { NotificationCenter } from '../inbox/notifications';
 import type { Jobs } from '../jobs/jobs';
+import type { PipelineEngine } from '../pipeline/engine';
 import type { Core, Ref } from './context';
 
 /**
@@ -15,9 +16,11 @@ export function wireProposals(d: {
   inbox: Inbox;
   /** The inbox and proposals need each other (rows list proposals; proposals recount the inbox). */
   proposalsRef: Ref<Proposals>;
+  /** Pipelines need the proposals queue, and proposals tell pipelines when a push is decided. */
+  pipelineRef: Ref<PipelineEngine>;
 }): Proposals {
   const { repos, tracker, changed } = d.core;
-  const { jobs, notifier, inbox, proposalsRef } = d;
+  const { jobs, notifier, inbox, proposalsRef, pipelineRef } = d;
 
   repos.proposals.recoverInterrupted();
   const proposals = (proposalsRef.current = new Proposals({
@@ -29,6 +32,7 @@ export function wireProposals(d: {
       inbox.changed(true);
       changed('prs');
     },
+    onDecided: (p) => pipelineRef.current?.onProposalDecided(p),
   }));
 
   return proposals;

@@ -19,6 +19,7 @@ import type { Inbox } from '../../inbox/inbox';
 import type { Jobs } from '../../jobs/jobs';
 import type { McpClients } from '../../mcp/client';
 import type { Tracker } from '../../metrics/metrics';
+import type { PipelineEngine } from '../../pipeline/engine';
 import type { AccountsService } from '../../providers/accounts';
 import type { ModelCatalog } from '../../providers/catalog';
 import type { KeychainSecrets } from '../../providers/secrets';
@@ -50,6 +51,7 @@ export interface HandlerDeps {
   proposals: Proposals;
   githubWrites: GitHubWrites;
   agentRunner: AgentRunner;
+  pipeline: PipelineEngine;
   agentScheduler: AgentScheduler;
   agentsChanged(): void;
   tools: ToolRegistry;

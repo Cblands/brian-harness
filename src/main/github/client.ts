@@ -2,6 +2,7 @@ import type { ReviewThread, PrReviewers } from '@shared/types';
 import { mapLimit } from '../lib/mapLimit';
 import { GhError, runGh, type Exec, type GhExecOpts } from './client/exec';
 import {
+  checksOf,
   toActivity,
   toRequestInfo,
   toReviewers,
@@ -9,6 +10,7 @@ import {
   toStub,
   toThread,
   type RawActivity,
+  type RawCheck,
   type RawPr,
   type RawRequest,
   type RawReviewers,
@@ -27,13 +29,13 @@ import {
   THREADS_QUERY,
   THREAD_COUNT_QUERY,
 } from './client/queries';
-import type { GhPrActivity, GhPrDetails, GhPrStub, GhReviewPayload, GhSearchPr, ReviewRequestInfo } from './client/types';
+import type { GhPrActivity, GhPrDetails, GhPrStub, GhReviewPayload, GhSearchPr, PrChecks, ReviewRequestInfo } from './client/types';
 
 // The pieces live in ./client/ (running gh and its errors, GraphQL queries, API-node mappers, types); importers use this file.
 export { mapLimit };
 export { GhError, describeGhCall, ghFailureMessage } from './client/exec';
-export { ciStateOf } from './client/mappers';
-export type { GhPrActivity, GhPrDetails, GhPrStub, GhReviewPayload, GhSearchPr, ReviewRequestInfo } from './client/types';
+export { checksOf, ciStateOf } from './client/mappers';
+export type { GhPrActivity, GhPrDetails, GhPrStub, GhReviewPayload, GhSearchPr, PrChecks, ReviewRequestInfo } from './client/types';
 
 /** `gh` as a subprocess, using the user's own gh login (no tokens stored by Brian). */
 export class GhClient {
@@ -323,5 +325,25 @@ export class GhClient {
 
   async prDiff(url: string): Promise<string> {
     return this.exec(['pr', 'diff', url, '--color', 'never'], { maxBuffer: 200 * 1024 * 1024 });
+  }
+
+  /** The repo's default branch (owner/repo). */
+  async defaultBranch(repo: string): Promise<string | null> {
+    return (await this.exec(['repo', 'view', repo, '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name'])).trim() || null;
+  }
+
+  /** The PR head and its checks: pending until every check finished; failing ones with their Actions run id. */
+  async prChecks(url: string): Promise<PrChecks> {
+    const raw = JSON.parse(await this.exec(['pr', 'view', url, '--json', 'headRefOid,statusCheckRollup'])) as {
+      headRefOid?: string;
+      statusCheckRollup?: RawCheck[] | null;
+    };
+    return checksOf(raw.headRefOid ?? null, raw.statusCheckRollup ?? []);
+  }
+
+  /** Logs of the failed steps of an Actions run (`gh run view --log-failed`), tail-capped. */
+  async failedRunLog(repo: string, runId: string, maxChars = 20_000): Promise<string> {
+    const out = await this.exec(['run', 'view', runId, '--repo', repo, '--log-failed'], { maxBuffer: 100 * 1024 * 1024 });
+    return out.length > maxChars ? `… (${out.length - maxChars} earlier characters)\n${out.slice(-maxChars)}` : out;
   }
 }

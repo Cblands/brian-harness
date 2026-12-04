@@ -20,6 +20,11 @@ export function isAutonomyLevel(v: unknown): v is AutonomyLevel {
   return typeof v === 'string' && (AUTONOMY_LEVELS as readonly string[]).includes(v);
 }
 
+/** The lower of two levels (agents and pipeline stages may only lower a task kind's level). */
+export function minLevel(a: AutonomyLevel, b: AutonomyLevel): AutonomyLevel {
+  return autonomyRank(a) <= autonomyRank(b) ? a : b;
+}
+
 /**
  * Every write-capable task kind. Kinds for integrations Brian does not have yet (Slack, Gmail,
  * Jira) are seeded at observe so the Autonomy page is complete; `placeholder` marks them.
@@ -30,7 +35,7 @@ export const TASK_KINDS = [
   { kind: 'github.comment_actions', integration: 'github', label: 'Reply to and resolve review threads on my PR', def: 'observe' },
   { kind: 'github.merge', integration: 'github', label: 'Merge my PR', def: 'observe' },
   { kind: 'github.close', integration: 'github', label: 'Close my PR', def: 'observe' },
-  { kind: 'github.push', integration: 'github', label: 'Push a local commit (conflict resolution) to my PR branch', def: 'observe' },
+  { kind: 'github.push', integration: 'github', label: 'Push a local commit (conflict resolution, pipeline fixes) to my PR branch', def: 'observe' },
   { kind: 'brain.write', integration: 'brain', label: 'Save a note to the brain (local only)', def: 'act_and_report' },
   {
     kind: 'skills.use',

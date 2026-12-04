@@ -11,14 +11,15 @@ import { PrActions } from '../github/prActions';
 import { PrReviewer } from '../github/reviews';
 import type { NotificationCenter } from '../inbox/notifications';
 import type { Jobs } from '../jobs/jobs';
+import type { PipelineEngine } from '../pipeline/engine';
 import type { MonitorScheduler } from '../platform/monitors';
 import { resolveShellPath } from '../platform/shellEnv';
-import type { Core } from './context';
+import type { Core, Ref } from './context';
 
 /** The PR monitor behind the PRs tab. */
-function wirePrMonitor(d: { core: Core; gh: GhClient; bus: EventBus; notifier: NotificationCenter }) {
+function wirePrMonitor(d: { core: Core; gh: GhClient; bus: EventBus; notifier: NotificationCenter; pipelineRef: Ref<PipelineEngine> }) {
   const { repos, tracker, changed } = d.core;
-  const { gh, bus, notifier } = d;
+  const { gh, bus, notifier, pipelineRef } = d;
 
   const github = new GitHubPrMonitor({
     repos,
@@ -31,7 +32,10 @@ function wirePrMonitor(d: { core: Core; gh: GhClient; bus: EventBus; notifier: N
         body: `${detail}. Install gh (brew install gh) and run: gh auth login`,
         target: { view: 'prs' },
       }),
-    onChanged: () => changed('prs'),
+    onChanged: () => {
+      changed('prs');
+      void pipelineRef.current?.sweepClosed();
+    },
     notifier,
     tracker,
     onEvent: (e) => {
@@ -109,23 +113,34 @@ function wireConflictResolver(d: {
 }
 
 /** The writes a user makes on a PR from the app (merge, close, …). */
-function wirePrActions(d: { core: Core; gh: GhClient; github: GitHubPrMonitor }): PrActions {
+function wirePrActions(d: { core: Core; gh: GhClient; github: GitHubPrMonitor; pipelineRef: Ref<PipelineEngine> }): PrActions {
   const { repos, tracker, changed } = d.core;
-  const { gh, github } = d;
+  const { gh, github, pipelineRef } = d;
 
   const prActions = new PrActions({
     repos,
     gh,
     tracker,
     afterWrite: () => github.poll({ manual: true }),
-    onChanged: () => changed('prs'),
+    onChanged: () => {
+      changed('prs');
+      void pipelineRef.current?.sweepClosed();
+    },
   });
 
   return prActions;
 }
 
 /** GitHub: the PR monitor, reviews, conflict resolution and PR actions, in that order. */
-export function wireGitHub(d: { core: Core; gh: GhClient; bus: EventBus; notifier: NotificationCenter; orchestrator: Orchestrator; jobs: Jobs }) {
+export function wireGitHub(d: {
+  core: Core;
+  gh: GhClient;
+  bus: EventBus;
+  notifier: NotificationCenter;
+  orchestrator: Orchestrator;
+  jobs: Jobs;
+  pipelineRef: Ref<PipelineEngine>;
+}) {
   const { github } = wirePrMonitor(d);
   const { reviewer, commentReviewer } = wireReviews({ ...d, github });
   const conflictResolver = wireConflictResolver({ ...d, github });
@@ -137,10 +152,10 @@ export function wireGitHub(d: { core: Core; gh: GhClient; bus: EventBus; notifie
 export type GitHubWiring = ReturnType<typeof wireGitHub>;
 
 /** The proposal executors for GitHub writes, and the writes service that goes through them. */
-export function wireGitHubWrites(d: { core: Core; prs: GitHubWiring; proposals: Proposals }): GitHubWrites {
+export function wireGitHubWrites(d: { core: Core; prs: GitHubWiring; proposals: Proposals; pipelineRef: Ref<PipelineEngine> }): GitHubWrites {
   const { repos } = d.core;
   const { reviewer, commentReviewer, conflictResolver, prActions } = d.prs;
-  const { proposals } = d;
+  const { proposals, pipelineRef } = d;
 
   const githubDeps = {
     repos,
@@ -148,6 +163,10 @@ export function wireGitHubWrites(d: { core: Core; prs: GitHubWiring; proposals: 
     commentReviewer,
     conflictResolver,
     prActions,
+    pipeline: {
+      push: (id: string, ctx: Parameters<PipelineEngine['push']>[1]) => pipelineRef.current!.push(id, ctx),
+      prIdOfStageRun: (id: string) => pipelineRef.current?.prIdOfStageRun(id) ?? null,
+    },
   };
   registerGitHubExecutors(proposals, githubDeps);
   const githubWrites = new GitHubWrites(proposals, githubDeps);

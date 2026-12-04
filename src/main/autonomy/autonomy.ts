@@ -1,4 +1,4 @@
-import { AUTONOMY_LEVELS, TASK_KINDS, autonomyRank, isAutonomyLevel, type AutonomyLevel, type TaskTypeInfo } from '@shared/autonomy';
+import { AUTONOMY_LEVELS, TASK_KINDS, autonomyRank, isAutonomyLevel, minLevel, type AutonomyLevel, type TaskTypeInfo } from '@shared/autonomy';
 import type { DB } from '../db/db';
 
 /**
@@ -8,7 +8,7 @@ import type { DB } from '../db/db';
  * - act_with_approval: executes once approved (a user's confirm on a button is the approval;
  *   a trusted agent skips the approval click);
  * - act_and_report: executes immediately, with an inbox item afterwards.
- * Agents may never raise a kind's level.
+ * Agents (and later pipeline stages) may only lower a kind's level, never raise it.
  */
 export type AutonomyDecision = 'blocked' | 'propose_only' | 'await_approval' | 'execute';
 
@@ -76,10 +76,11 @@ export class Autonomy {
   /**
    * What happens to an action of `kind` right now. `confirmed`: the user explicitly confirmed
    * this very action (the button's confirm dialog). `agent`: the action comes from an agent;
-   * `trusted` skips the approval click only.
+   * `cap` lowers the level (never raises it); `trusted` skips the approval click only.
    */
-  decide(kind: string, opts: { confirmed?: boolean; agent?: { trusted: boolean } | null } = {}): AutonomyDecision {
-    return decideLevel(this.level(kind), opts);
+  decide(kind: string, opts: { confirmed?: boolean; agent?: { trusted: boolean } | null; cap?: AutonomyLevel | null } = {}): AutonomyDecision {
+    const level = opts.cap ? minLevel(this.level(kind), opts.cap) : this.level(kind);
+    return decideLevel(level, opts);
   }
 }
 

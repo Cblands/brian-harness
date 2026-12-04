@@ -12,8 +12,10 @@ import { mcpRequests, type McpPushes, type McpResponses } from './mcp';
 import { metricsRequests, type MetricsResponses } from './metrics';
 import { modelsRequests, type ModelsPushes, type ModelsResponses } from './models';
 import { notesRequests, type NotesResponses } from './notes';
+import { pipelinesRequests, type PipelinesPushes, type PipelinesResponses } from './pipelines';
 import { processesRequests, type ProcessesPushes, type ProcessesResponses } from './processes';
 import { prsRequests, type PrsPushes, type PrsResponses } from './prs';
+import { reposRequests, type ReposResponses } from './repos';
 import { settingsRequests, type SettingsPushes, type SettingsResponses } from './settings';
 import { setupRequests, type SetupResponses } from './setup';
 import { skillsRequests, type SkillsPushes, type SkillsResponses } from './skills';
@@ -37,8 +39,10 @@ export const requestSchemas = {
   ...metricsRequests,
   ...modelsRequests,
   ...notesRequests,
+  ...pipelinesRequests,
   ...processesRequests,
   ...prsRequests,
+  ...reposRequests,
   ...settingsRequests,
   ...setupRequests,
   ...skillsRequests,
@@ -63,8 +67,10 @@ export interface InvokeResponses
     MetricsResponses,
     ModelsResponses,
     NotesResponses,
+    PipelinesResponses,
     ProcessesResponses,
     PrsResponses,
+    ReposResponses,
     SettingsResponses,
     SetupResponses,
     SkillsResponses,
@@ -99,8 +105,10 @@ type _ContractChecks = Distinct<
       Area<typeof metricsRequests, MetricsResponses>,
       Area<typeof modelsRequests, ModelsResponses>,
       Area<typeof notesRequests, NotesResponses>,
+      Area<typeof pipelinesRequests, PipelinesResponses>,
       Area<typeof processesRequests, ProcessesResponses>,
       Area<typeof prsRequests, PrsResponses>,
+      Area<typeof reposRequests, ReposResponses>,
       Area<typeof settingsRequests, SettingsResponses>,
       Area<typeof setupRequests, SetupResponses>,
       Area<typeof skillsRequests, SkillsResponses>,
@@ -120,6 +128,7 @@ export interface PushPayloads
     InboxPushes,
     McpPushes,
     ModelsPushes,
+    PipelinesPushes,
     ProcessesPushes,
     PrsPushes,
     SettingsPushes,

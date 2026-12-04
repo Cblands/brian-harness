@@ -53,7 +53,7 @@ class FakeCli {
 function setup(localRepos: Record<string, string>) {
   // In-memory profile with GitHub settings pointing at the local checkout.
   const { repos } = testDb();
-  repos.settings.set('github_local_repos', JSON.stringify(localRepos));
+  repos.codeRepos.setLocalPaths(localRepos);
   const claude = new FakeCli();
   const codex = new FakeCli();
   const wa = new WorktreeAgent({
@@ -80,14 +80,14 @@ function setup(localRepos: Record<string, string>) {
 }
 
 describe('WorktreeAgent', () => {
-  it('runs an agent in a branch worktree and pushes plainly', async () => {
+  it('runs an agent in a branch worktree, verifies with a command, commits and pushes plainly', async () => {
     const { origin, checkout } = makeOrigin('happy');
     const { repos, wa, jobs, claude, codex, accounts } = setup({ 'o/r': checkout });
     expect(agentKind(accounts.claude)).toBe('claude');
     expect(agentKind(accounts.codex)).toBe('codex');
     expect(agentKind(accounts.api)).toBeNull();
 
-    const job = jobs.start({ id: 'j1', kind: 'conflict_resolution', prId: 'o/r#1', title: 't', detail: null, target: null });
+    const job = jobs.start({ id: 'j1', kind: 'pipeline_stage', prId: 'o/r#1', title: 't', detail: null, target: null });
     const wt = await wa.branchWorktree({ repo: 'o/r', number: 1, headRef: 'feature', baseRef: 'main' }, 'x1', () => {});
     expect(wt.head).toBe(sh(origin, 'rev-parse', 'feature').trim());
     const opts = {
@@ -96,23 +96,28 @@ describe('WorktreeAgent', () => {
       model: null,
       system: 'sys',
       allowedTools: ['Read'],
+      settingsAllow: ['Bash(sh test.sh)'],
       writable: true,
       timeoutMs: 60_000,
       label: 'agent',
     };
     const r = await wa.run(accounts.claude, opts, job);
     expect(r).toMatchObject({ ok: true, final: 'Done: fixed a.txt', toolCalls: 1, costUsd: 0.04 });
-    expect(claude.calls[0]).toMatchObject({ appendSystem: 'sys' });
+    expect(claude.calls[0]).toMatchObject({ appendSystem: 'sys', settingsAllow: ['Bash(sh test.sh)'] });
     // Codex gets the same request in its own shape; API accounts can't run an agent.
     await wa.run(accounts.codex, opts, job);
     expect(codex.calls[0]).toMatchObject({ system: 'sys', writable: true });
     expect(await wa.run(accounts.api, opts, job)).toMatchObject({ ok: false, retryable: true });
 
-    sh(wt.worktree, 'commit', '-qam', 'Fix a.txt');
-    const sha = sh(wt.worktree, 'rev-parse', 'HEAD').trim();
+    expect(await wa.changedFiles(wt.worktree)).toEqual(['a.txt']);
+    expect(await wa.runCommand(wt.worktree, 'grep -q fixed a.txt && echo ok', { timeoutMs: 10_000 })).toMatchObject({ code: 0, output: 'ok' });
+    expect((await wa.runCommand(wt.worktree, 'echo bad >&2; exit 3', { timeoutMs: 10_000 })).code).toBe(3);
+    const sha = await wa.commitAll(wt.worktree, ['Fix a.txt']);
+    expect(sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(await wa.commitAll(wt.worktree, ['Nothing'])).toBeNull();
 
     const pushJob = jobs.start({ id: 'p1', kind: 'proposal', prId: null, title: 'push', detail: null, target: null, queued: false });
-    await wa.push(wt.worktree, 'feature', { proposalId: 'prop1', actor: 'user', job: pushJob }, { conflictId: 'c1' });
+    await wa.push(wt.worktree, 'feature', { proposalId: 'prop1', actor: 'user', job: pushJob }, { stageRunId: 's1' });
     expect(sh(origin, 'rev-parse', 'feature').trim()).toBe(sha);
     const audit = repos.audit.recent(5);
     expect(audit[0]).toMatchObject({ taskKind: 'github.push', result: 'ok', proposalId: 'prop1' });

@@ -13,6 +13,7 @@ const KIND_LABEL: Record<JobKind, string> = {
   conflict_resolution: 'Conflict resolution',
   proposal: 'Approved action',
   agent_run: 'Agent run',
+  pipeline_stage: 'Pipeline stage',
 };
 
 const FINISHED_SHOWN = 50;

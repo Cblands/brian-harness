@@ -163,7 +163,7 @@ function setup(opts: { withAgent?: boolean } = {}) {
           },
         }),
   });
-  repos.settings.set('github_local_repos', JSON.stringify({ 'o/r': repo.checkout }));
+  repos.codeRepos.setLocalPaths({ 'o/r': repo.checkout });
   const a = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max A', config: { configDir: null } });
   const b = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max B', config: { configDir: null } });
   repos.prs.upsert(

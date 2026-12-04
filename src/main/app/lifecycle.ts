@@ -4,6 +4,7 @@ import type { Orchestrator } from '../chat/orchestrator';
 import type { Jobs } from '../jobs/jobs';
 import type { McpBridge } from '../mcp/bridge';
 import type { McpClients } from '../mcp/client';
+import type { PipelineEngine } from '../pipeline/engine';
 import type { MonitorScheduler } from '../platform/monitors';
 import type { UsageSync } from '../usage/usageSync';
 import type { Core } from './context';
@@ -18,6 +19,7 @@ export function wireShutdown(d: {
   usageSync: UsageSync;
   expiryTimer: Interval;
   agentScheduler: AgentScheduler;
+  pipeline: PipelineEngine;
   mcpBridge: McpBridge;
   mcp: McpClients;
   monitors: MonitorScheduler;
@@ -25,13 +27,15 @@ export function wireShutdown(d: {
   orchestrator: Orchestrator;
 }): void {
   const { db, procs } = d.core;
-  const { usageSync, expiryTimer, agentScheduler, mcpBridge, mcp, monitors, jobs, orchestrator } = d;
+  const { usageSync, expiryTimer, agentScheduler, pipeline, mcpBridge, mcp, monitors, jobs, orchestrator } = d;
 
   app.on('before-quit', (e) => {
     d.setQuitting();
     usageSync.stop();
     clearInterval(expiryTimer);
     agentScheduler.stop();
+    // Before jobs are cancelled: interrupted pipeline runs resume on the next launch.
+    pipeline.shutdown();
     mcpBridge.stop();
     void mcp.stopAll();
     monitors.stopAll();

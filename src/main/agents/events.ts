@@ -38,6 +38,8 @@ const PR_EVENT_NAMES: Partial<Record<PrEventKind, AgentEventName>> = {
   pr_merge_conflict: 'pr.merge_conflict',
   pr_merged: 'pr.merged',
   pr_closed: 'pr.closed',
+  pr_opened_by_me: 'pr.opened_by_me',
+  pr_ready_for_review: 'pr.ready_for_review',
 };
 
 /** A GitHub monitor event as a bus event (null for kinds agents can't subscribe to). */

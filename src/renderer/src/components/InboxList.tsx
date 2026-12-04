@@ -5,6 +5,7 @@ import { useIpcQuery } from '../hooks/useIpcQuery';
 import { useData } from '../stores/data';
 import { approveProposal } from '../views/Autonomy';
 import { Markdown } from './Markdown';
+import { RunControls } from './PipelineDrawer';
 
 /** Shared by the Inbox view and the tray popover. */
 type SourceFilter = 'all' | 'prs' | 'proposals' | 'agents' | 'other';
@@ -16,7 +17,13 @@ const FILTERS: { id: SourceFilter; label: string }[] = [
   { id: 'other', label: 'Other' },
 ];
 const sourceOf = (it: InboxItem): SourceFilter =>
-  it.id.startsWith('proposal:') ? 'proposals' : it.id.startsWith('agent_run:') ? 'agents' : it.sourceKind.startsWith('pr_') ? 'prs' : 'other';
+  it.id.startsWith('proposal:')
+    ? 'proposals'
+    : it.id.startsWith('agent_run:')
+      ? 'agents'
+      : it.sourceKind.startsWith('pr_') || it.id.startsWith('pipeline:')
+        ? 'prs'
+        : 'other';
 
 export function InboxList({ compact = false, limit, onOpen }: { compact?: boolean; limit?: number; onOpen(target: NavTarget): void }) {
   const { showError, notify } = useData();
@@ -150,6 +157,17 @@ function Row({ it, compact, onOpen, act }: { it: InboxItem; compact: boolean; on
           >
             Approve
           </button>
+        )}
+        {it.pipeline && (
+          <RunControls
+            run={{
+              id: it.pipeline.runId,
+              status: it.pipeline.status as 'running' | 'waiting_approval' | 'paused',
+              waitingOn: it.pipeline.waitingOn as 'stage' | 'gate' | 'proposal' | 'user' | null,
+              lastGate: it.pipeline.lastGate,
+            }}
+            compact
+          />
         )}
         {it.actions.includes('review_comments') && prId && (
           <button

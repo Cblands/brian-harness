@@ -1,5 +1,37 @@
 import type { CiState, PrReviewer, PrReviewers, ReviewDecision, ReviewThread } from '@shared/types';
-import type { GhPrActivity, GhPrStub, GhSearchPr, ReviewRequestInfo } from './types';
+import type { GhPrActivity, GhPrStub, GhSearchPr, PrChecks, ReviewRequestInfo } from './types';
+
+export interface RawCheck {
+  __typename?: string;
+  name?: string;
+  context?: string;
+  status?: string;
+  conclusion?: string | null;
+  state?: string;
+  detailsUrl?: string | null;
+  targetUrl?: string | null;
+}
+
+const FAILED = new Set(['FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE', 'ERROR']);
+
+/** Rolls up check runs and commit statuses the way GitHub's PR page does. */
+export function checksOf(headSha: string | null, checks: RawCheck[]): PrChecks {
+  let pending = false;
+  const failing: PrChecks['failing'] = [];
+  for (const c of checks) {
+    const url = c.detailsUrl ?? c.targetUrl ?? null;
+    if (c.__typename === 'StatusContext' || (c.state && !c.status)) {
+      const s = (c.state ?? '').toUpperCase();
+      if (s === 'PENDING' || s === 'EXPECTED') pending = true;
+      else if (FAILED.has(s)) failing.push({ name: c.context ?? 'status', url, runId: null });
+      continue;
+    }
+    if ((c.status ?? '').toUpperCase() !== 'COMPLETED') pending = true;
+    else if (FAILED.has((c.conclusion ?? '').toUpperCase()))
+      failing.push({ name: c.name ?? 'check', url, runId: /\/actions\/runs\/(\d+)/.exec(url ?? '')?.[1] ?? null });
+  }
+  return { headSha, state: pending ? 'pending' : failing.length ? 'fail' : checks.length ? 'pass' : 'none', failing };
+}
 
 export interface RawPr {
   id: string;

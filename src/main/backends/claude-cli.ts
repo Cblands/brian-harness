@@ -327,6 +327,8 @@ export class ClaudeCliBackend implements ChatBackend {
       allowedTools: string[];
       /** Tools offered at all (default: file edit tools plus Bash). */
       tools?: string[];
+      /** Allow rules that may contain spaces (e.g. `Bash(npm test)`), passed in --settings. */
+      settingsAllow?: string[];
       effort?: string | null;
     },
     signal: AbortSignal,
@@ -352,6 +354,7 @@ export class ClaudeCliBackend implements ChatBackend {
       (opts.tools ?? ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash']).join(','),
       '--allowedTools',
       opts.allowedTools.join(','),
+      ...(opts.settingsAllow?.length ? ['--settings', JSON.stringify({ permissions: { allow: opts.settingsAllow } })] : []),
       '--append-system-prompt',
       opts.appendSystem,
       '--no-session-persistence',

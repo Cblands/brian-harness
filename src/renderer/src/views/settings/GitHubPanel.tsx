@@ -75,6 +75,16 @@ export function GitHubPanel() {
       </div>
       <GitHubWrites />
       <div className="card stack">
+        <strong>Local checkouts</strong>
+        <span className="muted small">
+          Repos, their local clones and their test commands moved to{' '}
+          <button className="link" onClick={() => navigate({ view: 'settings', tab: 'repos' })}>
+            Settings › Repos
+          </button>
+          {Object.keys(g.localRepos).length ? ` (${Object.keys(g.localRepos).length} mapped).` : '.'}
+        </span>
+      </div>
+      <div className="card stack">
         <strong>Inbox notifications</strong>
         <span className="muted small">
           <b>Attention</b> counts toward the badge and shows a banner; <b>Activity</b> goes to a collapsed section of the Inbox; <b>Off</b> creates nothing.

@@ -43,7 +43,7 @@ describe('autonomy dial', () => {
     expect(none.repos.autonomy.level('github.push')).toBe('observe');
   });
 
-  it('decides per level; trusted agents only skip the approval click', () => {
+  it('decides per level; trusted agents only skip the approval click; caps only lower', () => {
     expect(decideLevel('observe', { confirmed: true })).toBe('blocked');
     expect(decideLevel('propose', { confirmed: true })).toBe('propose_only');
     expect(decideLevel('act_with_approval')).toBe('await_approval');
@@ -51,6 +51,11 @@ describe('autonomy dial', () => {
     expect(decideLevel('act_with_approval', { agent: { trusted: true } })).toBe('execute');
     expect(decideLevel('act_with_approval', { agent: { trusted: false } })).toBe('await_approval');
     expect(decideLevel('act_and_report')).toBe('execute');
+    const { repos } = testDb();
+    repos.autonomy.set('github.merge', 'act_and_report');
+    expect(repos.autonomy.decide('github.merge', { cap: 'propose' })).toBe('propose_only');
+    repos.autonomy.set('github.close', 'propose');
+    expect(repos.autonomy.decide('github.close', { cap: 'act_and_report' })).toBe('propose_only');
   });
 
   it('the panic button sets everything to observe', () => {

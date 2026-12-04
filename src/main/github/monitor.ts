@@ -29,7 +29,8 @@ export function readGitHubSettings(repos: Repos): GitHubSettings {
       ? repos.settings.get('github_review_effort')
       : 'high') as ReviewEffort,
     includeBots: repos.settings.get('github_include_bots') === '1',
-    localRepos: readJsonSetting<Record<string, string> | null>(repos.settings, 'github_local_repos', null) ?? {},
+    // Settings › Repos is the home of local checkouts.
+    localRepos: repos.codeRepos.localPaths(),
     autoTeammates: repos.settings.get('github_auto_teammates') !== '0',
     starred: list('github_starred'),
     inboxTiers: readInboxTiers(repos),
@@ -163,7 +164,14 @@ export type PrEventKind =
   | 'pr_review_requested'
   | 'pr_review_requested_team'
   | 'pr_new_team_pr'
-  | 'pr_ready_to_merge';
+  | 'pr_ready_to_merge'
+  /** My PR seen for the first time (opened since the last poll), not a draft: pipelines' auto-start. Never an Inbox item. */
+  | 'pr_opened_by_me'
+  /** My draft PR was marked ready for review: pipelines' auto-start. Never an Inbox item. */
+  | 'pr_ready_for_review';
+
+/** Events only for subscribers (agents, pipelines); they never become Inbox items. */
+const BUS_ONLY: ReadonlySet<PrEventKind> = new Set(['pr_opened_by_me', 'pr_ready_for_review']);
 
 /**
  * One change on a PR. Every event goes to `onEvent` (agents subscribe there); the
@@ -274,8 +282,13 @@ export function diffPr(args: {
     return out;
   }
 
-  // My PR. Nothing on first sight: that poll records the baseline.
-  if (!prev) return out;
+  // My PR. On first sight only "opened" (for pipelines' auto-start), and only when it was
+  // opened since the last poll; that poll records the baseline.
+  if (!prev) {
+    if (!cur.isDraft && lastPollAt !== null && cur.createdAt >= lastPollAt - 60_000) out.push(ev('pr_opened_by_me', 'opened', `Opened: ${ref}`));
+    return out;
+  }
+  if (prev.isDraft && !cur.isDraft) out.push(ev('pr_ready_for_review', `ready@${cur.updatedAt}`, `Ready for review: ${ref}`));
   if (cur.ciState === 'fail' && prev.ciState !== 'fail') out.push(ev('pr_ci_failed', cur.headSha, `CI failed: ${ref}`));
   if (cur.mergeable === 'CONFLICTING' && prev.mergeable !== 'CONFLICTING') out.push(ev('pr_merge_conflict', cur.headSha, `Merge conflict: ${ref}`));
 
@@ -680,7 +693,7 @@ export class GitHubPrMonitor implements Monitor {
   private raise(e: PrEvent, now: number, s: GitHubSettings): void {
     this.deps.onEvent?.(e);
     const { repos, notifier } = this.deps;
-    if (!notifier) return;
+    if (!notifier || BUS_ONLY.has(e.kind)) return;
     if (e.bot && e.kind === 'pr_new_comment') return this.botComments(e, s);
     if (e.bot && (e.kind === 'pr_approved' || e.kind === 'pr_changes_requested')) return this.botReview(e, s);
     const tier = tierFor(s.inboxTiers, e.kind, { starred: e.starred, starredAttention: s.starredAttention, bot: e.bot });

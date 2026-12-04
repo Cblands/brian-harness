@@ -1,10 +1,12 @@
 import type { InboxItem, NavTarget } from '@shared/types';
 import type { NotificationRow, Repos } from '../db/repos/index';
 import type { Proposals } from '../autonomy/proposals';
+import { stageTitle } from '@shared/pipelines';
+import { minLevel } from '@shared/autonomy';
 
 /**
  * A producer of attention items: stored notifications, proposals awaiting a decision, and the
- * agent runs that need the user.
+ * agent runs and pipeline runs that need the user.
  */
 export interface InboxSource {
   readonly kind: string;
@@ -151,7 +153,7 @@ export class ProposalsSource implements InboxSource {
         id: `${this.kind}:${p.id}`,
         sourceKind: 'proposal',
         title: p.title,
-        body: `${p.actor === 'agent' ? 'Proposed by an agent' : 'Proposed by you'} · ${p.taskKind}`,
+        body: `${p.agentId?.startsWith('pipeline:') ? 'Proposed by a pipeline' : p.actor === 'agent' ? 'Proposed by an agent' : 'Proposed by you'} · ${p.taskKind}`,
         createdAt: p.createdAt,
         updatedAt: null,
         actions: target ? ['approve', 'open'] : ['approve'],
@@ -163,7 +165,7 @@ export class ProposalsSource implements InboxSource {
         proposal: {
           id: p.id,
           taskKind: p.taskKind,
-          level: this.repos.autonomy.level(p.taskKind),
+          level: p.cap ? minLevel(this.repos.autonomy.level(p.taskKind), p.cap) : this.repos.autonomy.level(p.taskKind),
           preview: p.previewMd,
           expiresAt: p.expiresAt,
         },
@@ -218,6 +220,60 @@ export class AgentRunsSource implements InboxSource {
   }
   resolve(localId: string) {
     this.repos.agentRuns.update(localId, { seenAt: Date.now() });
+  }
+  nextChangeAt() {
+    return null;
+  }
+}
+
+/**
+ * Pipeline runs that need the user: a stage waiting to be approved, a gate
+ * ("Ready to merge?"), or a paused run (gave up, budget, failure). Runs waiting on a proposal
+ * are not listed: the proposal's own row is the action.
+ */
+export class PipelineRunsSource implements InboxSource {
+  readonly kind = 'pipeline';
+  constructor(
+    private readonly repos: Repos,
+    private readonly engine: { markSeen(runId: string): void },
+  ) {}
+
+  list(): InboxItem[] {
+    return this.repos.pipelineRuns
+      .listNeedsUser()
+      .filter((r) => r.state.waitingOn !== 'proposal' || r.status === 'paused')
+      .map((r): InboxItem => {
+        const pr = this.repos.prs.get(r.prId);
+        const ref = pr ? `${pr.repo}#${pr.number}` : r.prId;
+        const stage = r.pipeline.stages[r.currentStage];
+        const lastGate = r.state.waitingOn === 'gate' && r.currentStage === r.pipeline.stages.length - 1;
+        const paused = r.status === 'paused';
+        return {
+          id: `${this.kind}:${r.id}`,
+          sourceKind: paused ? 'pipeline_paused' : lastGate ? 'pipeline_ready_to_merge' : 'pipeline_waiting',
+          title: lastGate ? `Ready to merge: ${ref}` : paused ? `Pipeline paused: ${ref}` : `Pipeline waiting: ${ref}`,
+          body: [r.waitReason, stage ? `${r.pipeline.name} · ${stageTitle(stage)}${r.cycle ? ` · fix cycle ${r.cycle + 1}` : ''}` : r.pipeline.name]
+            .filter(Boolean)
+            .join(' · '),
+          createdAt: r.startedAt,
+          updatedAt: null,
+          actions: ['open'],
+          target: { view: 'prs', prId: r.prId },
+          priority: 'normal',
+          tier: 'attention',
+          openResolves: false,
+          resolveLabel: 'Ack',
+          prId: r.prId,
+          ...(pr ? { externalUrl: pr.url } : {}),
+          pipeline: { runId: r.id, status: r.status, waitingOn: r.state.waitingOn, lastGate },
+        };
+      });
+  }
+  count(): number {
+    return this.list().length;
+  }
+  resolve(localId: string) {
+    this.engine.markSeen(localId);
   }
   nextChangeAt() {
     return null;

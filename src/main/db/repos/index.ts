@@ -4,6 +4,7 @@ import { createProposalsRepo } from './proposals';
 import { createAgentsRepo } from './agents';
 import { createMcpRepo } from './mcp';
 import { createSkillsRepo } from './skills';
+import { createPipelinesRepo } from './pipelines';
 import { createProvidersRepo } from './providers';
 import { createAccountsRepo } from './accounts';
 import { createPersonasRepo } from './personas';
@@ -48,6 +49,7 @@ export function createRepos(db: DB) {
     ...createAgentsRepo(db),
     ...createMcpRepo(db),
     ...createSkillsRepo(db),
+    ...createPipelinesRepo(db),
     providers,
     accounts,
     secrets,

@@ -23,7 +23,9 @@ describe('metrics', () => {
   it('renders a complete zero state', () => {
     const { db } = setup();
     const m = metricsSummary(db, { from: null, to: Date.now() }, labels);
-    expect(m.tiles.map((t) => t.value)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(m.tiles.map((t) => t.value)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(m.tiles.find((t) => t.key === 'review_precision')!.display).toBe('—');
+    expect(m.derived.reviewPrecision).toBeNull();
     expect(m.kinds).toHaveLength(ALL_APP_EVENT_KINDS.length);
     expect(m.kinds.every((k) => k.count === 0 && k.buckets.length === 12)).toBe(true);
     expect(m.derived).toEqual({
@@ -31,7 +33,22 @@ describe('metrics', () => {
       draftAcceptanceRate: null,
       medianTimeToFirstFindingMs: null,
       proposals: null,
+      reviewPrecision: null,
+      pipelines: null,
     });
+  });
+
+  it('derives review precision and pipeline outcomes from pipeline events', () => {
+    const { db, tracker } = setup();
+    for (let i = 0; i < 2; i++) tracker.track('finding_confirmed');
+    tracker.track('finding_dismissed');
+    tracker.track('pipeline_converged');
+    tracker.track('fix_cycle');
+    const m = metricsSummary(db, { from: null, to: Date.now() + 1 }, labels);
+    const tile = m.tiles.find((t) => t.key === 'review_precision')!;
+    expect(tile).toMatchObject({ value: 67, display: '67%', label: 'Review precision' });
+    expect(m.derived.reviewPrecision).toBeCloseTo(2 / 3);
+    expect(m.derived.pipelines).toEqual({ converged: 1, gaveUp: 0, fixCycles: 1 });
   });
 
   it('three turns with one model switch and one failover', async () => {

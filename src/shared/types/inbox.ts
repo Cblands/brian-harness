@@ -4,7 +4,7 @@ import type { NavTarget } from './nav';
 
 export type InboxAction = 'open' | 'review_comments' | 'approve';
 
-/** One row in the attention inbox, from one of its sources: notifications, proposals, agent runs. */
+/** One row in the attention inbox, from one of its sources: notifications, proposals, agent runs, pipeline runs. */
 export interface InboxItem {
   id: string;
   sourceKind: string;
@@ -33,6 +33,8 @@ export interface InboxItem {
   mute?: { prId: string; repo: string; author: string | null };
   /** Proposal rows: what Approve would run, and whether the kind's level lets it run now. */
   proposal?: { id: string; taskKind: string; level: AutonomyLevel; preview: string; expiresAt: number | null };
+  /** Pipeline rows: Continue / Resume / Stop act on the run. */
+  pipeline?: { runId: string; status: string; waitingOn: string | null; lastGate: boolean };
 }
 
 export interface MuteInfo {

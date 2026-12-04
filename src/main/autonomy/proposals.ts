@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { AUTONOMY_LABELS } from '@shared/autonomy';
+import { AUTONOMY_LABELS, type AutonomyLevel } from '@shared/autonomy';
 import type { ActionProposal, JobKind, NavTarget } from '@shared/types';
 import { OBSERVE_MESSAGE, type AutonomyDecision } from './autonomy';
 import type { Notifier } from '../chat/orchestrator';
@@ -45,6 +45,8 @@ export interface ProposeInput {
   agent?: { id: string; trusted: boolean } | null;
   /** The user explicitly confirmed this very action (a button and its confirm dialog). */
   confirmed?: boolean;
+  /** Lowers the kind's level for this proposal (never raises it). */
+  cap?: AutonomyLevel | null;
   expiresInMs?: number;
 }
 
@@ -63,6 +65,8 @@ export interface ProposalsDeps {
   notifier?: Notifier;
   /** Inbox recount (proposal rows appeared, changed or went away). */
   onChanged(): void;
+  /** A proposal was executed, failed or rejected (pipelines resume on their pushes and merges). */
+  onDecided?(p: ActionProposal): void;
   now?(): number;
 }
 
@@ -109,7 +113,7 @@ export class Proposals {
     const { repos, tracker } = this.deps;
     const exec = this.executor(input.taskKind);
     const action = exec.schema.parse(input.action);
-    const decision = repos.autonomy.decide(input.taskKind, { confirmed: input.confirmed, agent: input.agent });
+    const decision = repos.autonomy.decide(input.taskKind, { confirmed: input.confirmed, agent: input.agent, cap: input.cap });
     if (decision === 'blocked') throw new Error(OBSERVE_MESSAGE(input.taskKind));
     // A newer proposal for the same thing replaces an undecided older one.
     for (const old of repos.proposals.list({ status: 'proposed', sourceKind: input.source.kind, sourceId: input.source.id ?? undefined })) {
@@ -127,6 +131,7 @@ export class Proposals {
       agentId: input.agent?.id ?? null,
       actor: input.agent ? 'agent' : 'user',
       expiresAt: this.now() + (input.expiresInMs ?? PROPOSAL_TTL_MS),
+      cap: input.cap ?? null,
     });
     tracker?.track('proposal_created', {
       refKind: 'proposal',
@@ -160,6 +165,12 @@ export class Proposals {
     if (!p) throw new Error('Unknown proposal');
     if (p.status !== 'proposed') throw new Error(`This proposal is already ${p.status}`);
     const exec = this.executor(p.taskKind);
+    // A pipeline stage that capped this proposal at Propose (or Observe) keeps it from running here.
+    if (p.cap === 'observe' || p.cap === 'propose') {
+      throw new Error(
+        `This proposal comes from a pipeline stage limited to ${AUTONOMY_LABELS[p.cap].label}, so it can't run from the app. Change the stage's autonomy in the pipeline, or do it yourself on GitHub.`,
+      );
+    }
     const level = repos.autonomy.level(p.taskKind);
     if (level === 'observe' || level === 'propose') {
       if (!opts.raise)
@@ -181,13 +192,21 @@ export class Proposals {
     if (!repos.proposals.transition(id, ['proposed'], 'rejected', { decidedAt: this.now() })) throw new Error(`This proposal is already ${p.status}`);
     tracker?.track('proposal_rejected', { refKind: 'proposal', refId: id, meta: { taskKind: p.taskKind } });
     this.deps.onChanged();
-    return repos.proposals.get(id)!;
+    const rejected = repos.proposals.get(id)!;
+    this.decided(rejected);
+    return rejected;
   }
 
   /** Marks undecided proposals past their expiry as expired. */
   expire(): number {
-    const n = this.deps.repos.proposals.expireDue(this.now());
+    const now = this.now();
+    const due = this.deps.repos.proposals.list({ status: 'proposed', limit: 1000 }).filter((p) => p.expiresAt !== null && p.expiresAt <= now);
+    const n = this.deps.repos.proposals.expireDue(now);
     if (n) this.deps.onChanged();
+    for (const p of due) {
+      const after = this.deps.repos.proposals.get(p.id);
+      if (after?.status === 'expired') this.decided(after);
+    }
     return n;
   }
 
@@ -240,6 +259,16 @@ export class Proposals {
       throw e;
     } finally {
       this.deps.onChanged();
+      const after = repos.proposals.get(p.id);
+      if (after) this.decided(after);
+    }
+  }
+
+  private decided(p: ActionProposal): void {
+    try {
+      this.deps.onDecided?.(p);
+    } catch {
+      /* a listener's failure must not fail the write */
     }
   }
 }

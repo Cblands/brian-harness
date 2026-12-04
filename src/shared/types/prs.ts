@@ -54,6 +54,8 @@ export interface PrListItem extends PrRow {
   unresolvedThreads: number | null;
   latestCommentReview: Pick<PrCommentReview, 'id' | 'status' | 'createdAt' | 'errorText'> | null;
   latestConflictResolution: Pick<ConflictResolution, 'id' | 'status' | 'createdAt' | 'errorText' | 'progress'> | null;
+  /** My PRs: the latest pipeline run. */
+  pipeline: import('../pipelines').PipelineRowInfo | null;
 }
 
 export interface GitHubSettings {

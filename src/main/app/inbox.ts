@@ -1,26 +1,29 @@
 import { app } from 'electron';
 import type { NavTarget } from '@shared/types';
 import type { Proposals } from '../autonomy/proposals';
-import { AgentRunsSource, Inbox, NotificationsSource, ProposalsSource } from '../inbox/inbox';
+import { AgentRunsSource, Inbox, NotificationsSource, PipelineRunsSource, ProposalsSource } from '../inbox/inbox';
 import { NotificationCenter } from '../inbox/notifications';
+import type { PipelineEngine } from '../pipeline/engine';
 import type { Core, Ref } from './context';
 
 /** The attention inbox (its count drives the tray and the dock badge) and the notification centre. */
 export function wireInbox(d: {
   core: Core;
   proposalsRef: Ref<Proposals>;
+  pipelineRef: Ref<PipelineEngine>;
   openMain(target?: NavTarget): void;
   /** The tray is made after everything else; the count reaches it through this. */
   setTrayCount(count: number): void;
 }) {
   const { repos, push, tracker } = d.core;
-  const { proposalsRef, openMain } = d;
+  const { proposalsRef, pipelineRef, openMain } = d;
 
   const inbox = new Inbox(
     [
       new NotificationsSource(repos),
       new ProposalsSource(repos, { targetOf: (p) => proposalsRef.current!.targetOf(p), reject: (id) => proposalsRef.current!.reject(id) }),
       new AgentRunsSource(repos),
+      new PipelineRunsSource(repos, { markSeen: (id) => pipelineRef.current?.markSeen(id) }),
     ],
     (count) => {
       d.setTrayCount(count);

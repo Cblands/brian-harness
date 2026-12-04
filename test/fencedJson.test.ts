@@ -1,14 +1,29 @@
 import { describe, expect, it } from 'vitest';
+import type { Finding } from '@shared/pipelines';
 import type { ReviewThread } from '@shared/types';
 import { parseAgentTail } from '../src/main/agents/runner';
 import { parseCommentReview } from '../src/main/github/commentReviews';
 import { parseReviewDraft } from '../src/main/github/reviews';
 import { lastFencedJson, splitFencedJson } from '../src/main/lib/fencedJson';
+import { parseApply, parseValidation } from '../src/main/pipeline/findings';
 
 const FENCE = '```';
 /** A Markdown string with a fenced code sample, as models put into JSON fields. */
 const SAMPLE = `Use this:\n${FENCE}ts\nconst a = 1;\n${FENCE}\nThen run it.`;
 const block = (tag: string, value: unknown) => `${FENCE}${tag}\n${JSON.stringify(value)}\n${FENCE}`;
+
+const finding = (id: string): Finding => ({
+  id,
+  severity: 'should fix',
+  path: 'a.ts',
+  line: 1,
+  body: 'b',
+  verdict: 'unvalidated',
+  reason: null,
+  proposedFix: null,
+  isNew: false,
+  source: 'review',
+});
 
 describe('splitFencedJson', () => {
   it('splits a reply at its last block', () => {
@@ -66,6 +81,63 @@ describe('brian-agent tail', () => {
   });
 });
 
+describe('brian-validation block', () => {
+  it('reads a normal tail block', () => {
+    const v = parseValidation(
+      `Checked.\n\n${block('brian-validation', { verdicts: [{ id: 'F1', verdict: 'confirmed', reason: 'Real' }] })}`,
+      [finding('F1')],
+      2,
+    );
+    expect(v).toMatchObject({ doc: 'Checked.', parseError: null, findings: [{ id: 'F1', verdict: 'confirmed', reason: 'Real' }], added: [] });
+  });
+
+  it('says so when there is no block', () => {
+    const v = parseValidation('Checked, nothing to report.', [finding('F1')], 2);
+    expect(v).toMatchObject({
+      doc: 'Checked, nothing to report.',
+      parseError: 'The validator did not include a brian-validation block',
+      findings: [{ id: 'F1', verdict: 'unvalidated' }],
+      added: [],
+    });
+  });
+
+  it('reads a block whose JSON contains a fenced code sample', () => {
+    const v = parseValidation(
+      `Checked.\n${block('brian-validation', { verdicts: [{ id: 'F1', verdict: 'modified', reason: 'Partly', fix: SAMPLE }] })}`,
+      [finding('F1')],
+      2,
+    );
+    expect(v).toMatchObject({ doc: 'Checked.', parseError: null, findings: [{ id: 'F1', verdict: 'modified', proposedFix: SAMPLE }] });
+  });
+});
+
+describe('brian-apply block', () => {
+  it('reads a normal tail block', () => {
+    const a = parseApply(`**Summary** done\n\n${block('brian-apply', { fixed: ['F1'], skipped: [{ id: 'F2', reason: 'Out of scope' }] })}`, [
+      finding('F1'),
+      finding('F2'),
+    ]);
+    expect(a).toEqual({ doc: '**Summary** done', fixed: ['F1'], skipped: [{ id: 'F2', reason: 'Out of scope' }], parseError: null });
+  });
+
+  it('says so when there is no block', () => {
+    const a = parseApply('I changed things.', [finding('F1')]);
+    expect(a).toEqual({
+      doc: 'I changed things.',
+      fixed: [],
+      skipped: [{ id: 'F1', reason: 'The agent did not say (no brian-apply block)' }],
+      parseError: 'The agent did not include a brian-apply block',
+    });
+  });
+
+  it('reads a block whose JSON contains a fenced code sample', () => {
+    const a = parseApply(`Done.\n${block('brian-apply', { fixed: ['F1'], skipped: [{ id: 'F2', reason: SAMPLE }] })}`, [finding('F1'), finding('F2')]);
+    expect(a).toEqual({ doc: 'Done.', fixed: ['F1'], skipped: [{ id: 'F2', reason: SAMPLE }], parseError: null });
+  });
+});
+
+// These two keep their own parser: the first block wins there (not the last), and a closing
+// fence must end its line, which already reads JSON with fenced code samples in its strings.
 describe('brian-review and brian-actions blocks (own parser)', () => {
   it('read a block whose JSON contains a fenced code sample', () => {
     const draft = parseReviewDraft(`Review\n\n${block('brian-review', { event: 'COMMENT', body: SAMPLE, comments: [] })}\n`, new Map(), []);

@@ -76,7 +76,11 @@ export interface Message {
 }
 
 /** Who initiated a turn. Agents reuse the orchestrator with their own origin. */
-export type TurnOrigin = { kind: 'user' } | { kind: 'agent'; agentId: string; runId: string } | { kind: 'pr_review'; prId: string; reviewId: string };
+export type TurnOrigin =
+  | { kind: 'user' }
+  | { kind: 'agent'; agentId: string; runId: string }
+  | { kind: 'pr_review'; prId: string; reviewId: string }
+  | { kind: 'pipeline'; prId: string; runId: string; stageRunId: string };
 
 export type ErrorKind = 'rate_limit' | 'auth' | 'unavailable' | 'overloaded' | 'aborted' | 'other';
 

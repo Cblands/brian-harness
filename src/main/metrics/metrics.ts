@@ -166,6 +166,7 @@ export function metricsSummary(
     { key: 'prs_opened', label: 'PRs opened', value: count('pr_opened') },
     { key: 'prs_reviewed', label: 'PRs reviewed', value: count('pr_review_posted') },
     { key: 'alerts_investigated', label: 'Alerts investigated', value: count('alert_investigated') },
+    reviewPrecisionTile(count('finding_confirmed'), count('finding_dismissed')),
   ];
 
   const kinds: MetricsKindRow[] = ALL_APP_EVENT_KINDS.map((kind) => ({
@@ -203,12 +204,33 @@ export function metricsSummary(
       draftAcceptanceRate: unedited + edited ? unedited / (unedited + edited) : null,
       medianTimeToFirstFindingMs: durations.length ? median(durations) : null,
       proposals: approved + rejected ? { approved, rejected } : null,
+      reviewPrecision: precision(count('finding_confirmed'), count('finding_dismissed')),
+      pipelines:
+        count('pipeline_converged') + count('pipeline_gave_up') + count('fix_cycle')
+          ? { converged: count('pipeline_converged'), gaveUp: count('pipeline_gave_up'), fixCycles: count('fix_cycle') }
+          : null,
     },
     breakdowns: {
       provider: breakdown(`json_extract(meta_json, '$.providerId')`, labels.provider),
       account: breakdown('account_id', labels.account),
       model: breakdown('model_id', (k) => k),
     },
+  };
+}
+
+/** Of the findings validators judged, the share they confirmed (null before any verdict). */
+export function precision(confirmed: number, dismissed: number): number | null {
+  return confirmed + dismissed ? confirmed / (confirmed + dismissed) : null;
+}
+
+function reviewPrecisionTile(confirmed: number, dismissed: number): MetricsTile {
+  const p = precision(confirmed, dismissed);
+  return {
+    key: 'review_precision',
+    label: 'Review precision',
+    value: p === null ? 0 : Math.round(p * 100),
+    display: p === null ? '—' : `${Math.round(p * 100)}%`,
+    hint: `Findings that pipeline validators confirmed, of those they judged: ${confirmed} confirmed / ${confirmed + dismissed}`,
   };
 }
 

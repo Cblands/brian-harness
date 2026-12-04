@@ -32,6 +32,10 @@ export interface ToolDef<I = unknown> {
   run(input: I, ctx: ToolCtx): Promise<string>;
   /** Write tools: title and Markdown preview for the proposal. */
   describeWrite?(input: I): { title: string; preview: string };
+  /** Not offered in the chat and agent pickers (e.g. pipeline-only tools bound to a stage's checkout). */
+  hidden?: boolean;
+  /** Overrides the 60 s call timeout (e.g. running a repo's tests). */
+  timeoutMs?: number;
 }
 
 export const TOOL_TIMEOUT_MS = 60_000;
@@ -84,6 +88,7 @@ export class ToolRegistry {
 
   list(): BrianToolInfo[] {
     return [...this.tools.values()]
+      .filter((t) => !t.hidden)
       .map((t) => ({ name: t.name, description: t.description, source: t.source, readOnly: t.readOnly, taskKind: t.taskKind ?? null }))
       .sort((a, b) => a.source.localeCompare(b.source) || a.name.localeCompare(b.name));
   }
@@ -113,7 +118,7 @@ export class ToolRegistry {
     if (!parsed.success) return done({ output: `Invalid input for ${name}: ${parsed.error.message}`, isError: true });
     try {
       if (t.taskKind) return done(await this.propose(t, parsed.data, ctx));
-      const output = await withTimeout(t.run(parsed.data, ctx), TOOL_TIMEOUT_MS, ctx.signal, name);
+      const output = await withTimeout(t.run(parsed.data, ctx), t.timeoutMs ?? TOOL_TIMEOUT_MS, ctx.signal, name);
       return done({ output, isError: false });
     } catch (e) {
       return done({ output: e instanceof Error ? e.message : String(e), isError: true });

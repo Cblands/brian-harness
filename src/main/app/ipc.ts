@@ -8,6 +8,7 @@ import { createHandlers } from '../ipc/handlers';
 import { registerIpc } from '../ipc/register';
 import type { Jobs } from '../jobs/jobs';
 import type { McpClients } from '../mcp/client';
+import type { PipelineEngine } from '../pipeline/engine';
 import type { AccountsService } from '../providers/accounts';
 import type { ModelCatalog } from '../providers/catalog';
 import type { SkillsService } from '../skills/service';
@@ -39,13 +40,14 @@ export interface IpcDeps {
   githubWrites: GitHubWrites;
   rescheduleGitHub(): void;
   agents: AgentsWiring;
+  pipeline: PipelineEngine;
 }
 
 /** Assembles the handler deps (adding the dialogs, the theme switch and a few adapters) and registers every channel. */
 export function wireIpc(d: IpcDeps): void {
   const { db, repos, registry, secrets, ctx, tracker, adminKeys, push, changed } = d.core;
   const { openMain } = d.windows;
-  const { inbox, accounts, usageSync, orchestrator, jobs, tools, mcp, skills, catalog, gh, proposals, githubWrites, rescheduleGitHub } = d;
+  const { inbox, accounts, usageSync, orchestrator, jobs, tools, mcp, skills, catalog, gh, proposals, githubWrites, rescheduleGitHub, pipeline } = d;
   const { github, reviewer, commentReviewer, conflictResolver } = d.prs;
   const { agentRunner, agentScheduler, agentsChanged } = d.agents;
 
@@ -73,6 +75,7 @@ export function wireIpc(d: IpcDeps): void {
       proposals,
       githubWrites,
       agentRunner,
+      pipeline,
       agentScheduler,
       agentsChanged,
       tools,
