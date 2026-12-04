@@ -4,6 +4,7 @@ import type { Repos } from '../src/main/db/repos/index';
 import type { TurnRequest } from '../src/main/backends/types';
 import { orderCandidates } from '../src/main/chat/accountPolicy';
 import { DEFAULT_COOLDOWN_MS, Orchestrator } from '../src/main/chat/orchestrator';
+import { periodStart } from '../src/main/usage/usage';
 import { FakeBackend, testRegistry } from './helpers/backends';
 import { testDb } from './helpers/db';
 
@@ -42,6 +43,7 @@ let claudeCli: PerAccount;
 let anthropicApi: PerAccount;
 let codexCli: PerAccount;
 let events: TurnEvent[];
+let notes: { title: string; dedupeKey?: string | null }[];
 let orch: Orchestrator;
 let now: number;
 
@@ -57,12 +59,18 @@ beforeEach(() => {
   codexCli = new PerAccount('codex-cli');
   const registry = testRegistry([claudeCli, anthropicApi, codexCli, new PerAccount('openai-api')]);
   events = [];
+  notes = [];
   now = new Date('2026-09-28T12:00:00').getTime();
   const secretIds = new Set<string>();
   orch = new Orchestrator({
     repos,
     registry,
     secrets: { get: (id) => (secretIds.has(id) ? 'sk-test' : null), has: (id) => secretIds.has(id) },
+    notifier: {
+      notify: (n) => {
+        if (repos.notifications.create(n)) notes.push(n);
+      },
+    },
     emit: (_t, _c, _m, e) => events.push(e),
     now: () => now,
   });
@@ -146,16 +154,17 @@ describe('orchestrator', () => {
     expect(anthropicApi.calls[0]!.secret).toBe('sk-test');
   });
 
-  it('errors with reasons when every account is exhausted', async () => {
+  it('errors with reasons and notifies when every account is exhausted', async () => {
     const max = addAccount('Max 1', 'cli');
     claudeCli.scripts.set(max.id, limited(null));
     const conv = repos.conversations.create({});
     const final = await orch.send({ conversationId: conv.id, text: 'q', accountId: null, modelId: null }).done;
     expect(final.status).toBe('error');
     expect(final.errorText).toContain('Max 1: rate_limited');
+    expect(notes.map((n) => n.title)).toContain('All accounts failed for a chat turn');
   });
 
-  it('skips an account once its budget is exceeded', async () => {
+  it('raises the 80% budget notification exactly once per period, and skips when exceeded', async () => {
     const api = addAccount('API', 'api');
     withKey(api);
     repos.accounts.update(api.id, { budgetUsd: 0.01, budgetPeriod: 'day' });
@@ -163,7 +172,25 @@ describe('orchestrator', () => {
     anthropicApi.scripts.set(api.id, ok('a', { input: 3000, output: 100, cacheRead: 0, cacheWrite: 0 }));
     const conv = repos.conversations.create({});
     await orch.send({ conversationId: conv.id, text: 'q', accountId: api.id, modelId: 'claude-sonnet-5' }).done;
+    expect(notes).toHaveLength(0);
+    repos.usage.insert({
+      messageId: null,
+      accountId: api.id,
+      modelId: 'claude-sonnet-5',
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      costUsd: 0.0012,
+      costSource: 'computed',
+      createdAt: now,
+    });
+    orch.checkBudget(repos.accounts.get(api.id)!);
+    orch.checkBudget(repos.accounts.get(api.id)!);
+    expect(notes.map((n) => n.dedupeKey)).toEqual([`budget-warn:${api.id}:${periodStart('day', now)}`]);
+
     await orch.send({ conversationId: conv.id, text: 'q2', accountId: api.id, modelId: 'claude-sonnet-5' }).done;
+    expect(notes.map((n) => n.dedupeKey?.split(':')[0])).toEqual(['budget-warn', 'budget-exceeded']);
     const blocked = await orch.send({ conversationId: conv.id, text: 'q3', accountId: api.id, modelId: 'claude-sonnet-5' }).done;
     expect(blocked.status).toBe('error');
     expect(blocked.errorText).toContain('over budget');

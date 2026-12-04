@@ -35,3 +35,17 @@ export function computeCost(
     1_000_000;
   return { costUsd: cost, costSource: account.kind === 'api' ? 'computed' : 'estimated' };
 }
+
+export type BudgetLevel = 'ok' | 'warn' | 'exceeded';
+
+export function budgetLevel(spend: number, budget: number | null, threshold: number): BudgetLevel {
+  if (budget === null || budget <= 0) return 'ok';
+  if (spend >= budget) return 'exceeded';
+  if (spend >= budget * threshold) return 'warn';
+  return 'ok';
+}
+
+/** USD for notification text: cents normally, 4 decimals below one cent. */
+export function formatUsd(n: number): string {
+  return Math.abs(n) > 0 && Math.abs(n) < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`;
+}

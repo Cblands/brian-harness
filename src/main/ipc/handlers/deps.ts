@@ -1,10 +1,11 @@
 import type { z } from 'zod';
 import type { InvokeChannel, InvokeResponse, requestSchemas } from '@shared/ipc';
-import type { ThemePref } from '@shared/types';
+import type { NavTarget, ThemePref } from '@shared/types';
 import type { BackendRegistry } from '../../backends/registry';
 import type { BackendContext } from '../../backends/types';
 import type { Orchestrator } from '../../chat/orchestrator';
 import type { Repos } from '../../db/repos/index';
+import type { Inbox } from '../../inbox/inbox';
 import type { AccountsService } from '../../providers/accounts';
 import type { KeychainSecrets } from '../../providers/secrets';
 
@@ -14,7 +15,10 @@ export interface HandlerDeps {
   secrets: KeychainSecrets;
   accounts: AccountsService;
   orchestrator: Orchestrator;
+  inbox: Inbox;
   ctx: BackendContext;
+  openMain(target?: NavTarget): void;
+  hidePopover(): void;
   setTheme(theme: ThemePref): void;
   changed(what: 'accounts' | 'conversations' | 'usage' | 'models'): void;
 }

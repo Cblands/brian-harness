@@ -1,4 +1,5 @@
 import { Orchestrator } from '../chat/orchestrator';
+import type { NotificationCenter } from '../inbox/notifications';
 import { AccountsService } from '../providers/accounts';
 import type { Core } from './context';
 
@@ -12,13 +13,15 @@ export function wireAccounts(d: { core: Core }) {
 }
 
 /** The chat orchestrator: every turn runs through it. */
-export function wireOrchestrator(d: { core: Core }): Orchestrator {
+export function wireOrchestrator(d: { core: Core; notifier: NotificationCenter }): Orchestrator {
   const { repos, registry, secrets, push, changed } = d.core;
+  const { notifier } = d;
 
   const orchestrator = new Orchestrator({
     repos,
     registry,
     secrets,
+    notifier,
     emit: (turnId, conversationId, messageId, event) => push.chatEvent(turnId, conversationId, messageId, event),
     onTurnFinished: () => {
       changed('usage');

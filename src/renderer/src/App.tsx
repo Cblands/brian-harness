@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
 import type { NavTarget } from '@shared/types';
+import { InboxList } from './components/InboxList';
 import { TitleCrane } from './components/CraneMark';
 import { ThemeSwitch } from './components/ThemeSwitch';
+import { Popover } from './popover/Popover';
 import { initChatSync } from './stores/chat';
 import { initDataSync, useData } from './stores/data';
 import { AccountsPanel } from './views/Accounts';
@@ -11,6 +13,7 @@ import { SearchView } from './views/Search';
 import { UsageView } from './views/Usage';
 
 const NAV: { view: NavTarget['view']; label: string }[] = [
+  { view: 'inbox', label: 'Inbox' },
   { view: 'chat', label: 'Chat' },
   { view: 'search', label: 'Search' },
   { view: 'usage', label: 'Usage' },
@@ -18,20 +21,22 @@ const NAV: { view: NavTarget['view']; label: string }[] = [
   { view: 'accounts', label: 'Accounts' },
 ];
 
+const isPopover = window.location.hash === '#popover';
+
 export function App() {
   useEffect(() => {
     const offData = initDataSync();
-    const offChat = initChatSync();
+    const offChat = isPopover ? () => {} : initChatSync();
     return () => {
       offData();
       offChat();
     };
   }, []);
-  return <Shell />;
+  return isPopover ? <Popover /> : <Shell />;
 }
 
 function Shell() {
-  const { view, navigate, toast, clearToast } = useData();
+  const { view, navigate, inboxCount, toast, clearToast } = useData();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -72,12 +77,21 @@ function Shell() {
         {NAV.map((n) => (
           <button key={n.view} className={view.view === n.view ? 'active' : ''} onClick={() => navigate({ view: n.view } as NavTarget)}>
             {n.label}
+            {n.view === 'inbox' && inboxCount > 0 && <span className="badge">{inboxCount}</span>}
           </button>
         ))}
         <span className="spacer" />
         <ThemeSwitch />
       </nav>
       <main className="main">
+        {view.view === 'inbox' && (
+          <div className="page">
+            <h1>Inbox</h1>
+            <div className="card" style={{ padding: 0 }}>
+              <InboxList onOpen={navigate} />
+            </div>
+          </div>
+        )}
         {view.view === 'chat' && <ChatView conversationId={view.conversationId} messageId={view.messageId} />}
         {view.view === 'search' && <SearchView initial={view.q} />}
         {view.view === 'usage' && <UsageView focusId={view.accountId} />}

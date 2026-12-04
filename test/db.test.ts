@@ -49,6 +49,15 @@ describe('database', () => {
     expect(repos.messages.recoverInterrupted()).toBe(1);
   });
 
+  it('dedupes notifications by key', () => {
+    const { repos } = testDb();
+    const n1 = repos.notifications.create({ sourceKind: 'budget', dedupeKey: 'k1', title: 'x' });
+    const n2 = repos.notifications.create({ sourceKind: 'budget', dedupeKey: 'k1', title: 'x' });
+    expect(n1).not.toBeNull();
+    expect(n2).toBeNull();
+    expect(repos.notifications.countOpen()).toBe(1);
+  });
+
   it('builds safe FTS queries', () => {
     expect(toFtsQuery('  ')).toBeNull();
     expect(toFtsQuery('foo "bar')).toBe('"foo" "bar"*');

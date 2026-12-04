@@ -1,9 +1,9 @@
 import { ulid } from 'ulid';
-import type { Account, ContentBlock, Message, MessageMeta, Provider, StreamEvent, TurnAttempt, TurnEvent, UsageReport } from '@shared/types';
+import type { Account, ContentBlock, Message, MessageMeta, NavTarget, Provider, StreamEvent, TurnAttempt, TurnEvent, UsageReport } from '@shared/types';
 import type { Repos } from '../db/repos/index';
 import type { BackendRegistry } from '../backends/registry';
 import type { ChatBackend, TurnRequest } from '../backends/types';
-import { computeCost, periodStart, resolveModel } from '../usage/usage';
+import { budgetLevel, computeCost, formatUsd, periodStart, resolveModel } from '../usage/usage';
 import { orderCandidates } from './accountPolicy';
 import { buildSystemPrompt } from './systemPrompt';
 import { buildHistory, resumableSession } from './transcript';
@@ -16,10 +16,23 @@ export interface SecretStore {
   has(accountId: string): boolean;
 }
 
+export interface Notifier {
+  /** Returns true when a new item was created (false = deduped). */
+  notify(n: {
+    sourceKind: string;
+    sourceId?: string | null;
+    dedupeKey?: string | null;
+    title: string;
+    body?: string;
+    target?: NavTarget | null;
+  }): boolean | void;
+}
+
 export interface OrchestratorDeps {
   repos: Repos;
   registry: BackendRegistry;
   secrets: SecretStore;
+  notifier: Notifier;
   /** Streams turn events to the UI (batched by the caller). */
   emit(turnId: string, conversationId: string, messageId: string, event: TurnEvent): void;
   /** Called after every finished turn (usage, accounts, conversations may have changed). */
@@ -132,6 +145,13 @@ export class Orchestrator {
 
     if (candidates.length === 0) {
       const why = skipped.length ? skipped.map((s) => `${labelOf(allAccounts, s.accountId)}: ${s.reason}`).join('; ') : `no ${provider} accounts configured`;
+      this.deps.notifier.notify({
+        sourceKind: 'chat',
+        sourceId: conv.id,
+        title: 'No account available for chat turn',
+        body: why,
+        target: { view: 'chat', conversationId: conv.id, messageId: placeholder.id },
+      });
       return this.finish(turnId, placeholder.id, { status: 'error', errorText: `No eligible account: ${why}`, meta });
     }
 
@@ -221,6 +241,14 @@ export class Orchestrator {
       }
       if (terminal.kind === 'auth' || terminal.kind === 'unavailable') {
         attempts.push(attemptOf(account, modelId, terminal.kind, terminal.message, this.now()));
+        this.deps.notifier.notify({
+          sourceKind: 'account',
+          sourceId: account.id,
+          dedupeKey: `account-${terminal.kind}:${account.id}:${periodStart('day', this.now())}`,
+          title: `${account.label}: ${terminal.kind === 'auth' ? 'needs login or a valid key' : 'unavailable'}`,
+          body: truncate(terminal.message, 300),
+          target: { view: 'accounts', accountId: account.id },
+        });
         if (i < candidates.length - 1) emit({ type: 'failover', fromAccountId: account.id, reason: `${terminal.kind}: ${terminal.message}` });
         continue;
       }
@@ -235,6 +263,13 @@ export class Orchestrator {
     }
 
     const summary = attempts.map((a) => `${labelOf(allAccounts, a.accountId)}: ${a.outcome}`).join('; ');
+    this.deps.notifier.notify({
+      sourceKind: 'chat',
+      sourceId: conv.id,
+      title: 'All accounts failed for a chat turn',
+      body: summary,
+      target: { view: 'chat', conversationId: conv.id, messageId: placeholder.id },
+    });
     return this.finish(turnId, placeholder.id, { status: 'error', errorText: `All accounts failed: ${summary}`, meta });
   }
 
@@ -302,7 +337,30 @@ export class Orchestrator {
       costUsd,
       costSource,
     });
+    this.checkBudget(account);
     return costUsd;
+  }
+
+  /** Raises the 80% (configurable) and 100% budget notifications once per account per period. */
+  checkBudget(account: Account): void {
+    if (account.budgetUsd === null) return;
+    const threshold = Number(this.deps.repos.settings.get('budget_notify_threshold') ?? '0.8') || 0.8;
+    const start = periodStart(account.budgetPeriod, this.now());
+    const spend = this.deps.repos.usage.spendSince(account.id, start);
+    const level = budgetLevel(spend, account.budgetUsd, threshold);
+    if (level === 'ok') return;
+    const pct = Math.round((spend / account.budgetUsd) * 100);
+    this.deps.notifier.notify({
+      sourceKind: 'budget',
+      sourceId: account.id,
+      dedupeKey: `budget-${level}:${account.id}:${start}`,
+      title:
+        level === 'exceeded'
+          ? `${account.label} is over its ${account.budgetPeriod}ly budget`
+          : `${account.label} at ${pct}% of its ${account.budgetPeriod}ly budget`,
+      body: `${formatUsd(spend)} of ${formatUsd(account.budgetUsd)}${level === 'exceeded' ? ' — skipped by failover until the period resets' : ''}`,
+      target: { view: 'usage', accountId: account.id },
+    });
   }
 
   private periodSpend(account: Account): number {

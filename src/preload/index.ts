@@ -4,10 +4,12 @@ import type { HarnessBridge, InvokeResult, PushChannel } from '@shared/ipc';
 // Record<PushChannel, true> makes the compiler insist every push channel is listed here.
 const PUSH_CHANNEL_SET: Record<PushChannel, true> = {
   'chat:event': true,
+  'inbox:changed': true,
   'usage:changed': true,
   'accounts:changed': true,
   'models:changed': true,
   'conversations:changed': true,
+  'app:navigate': true,
   'theme:changed': true,
 };
 const PUSH_CHANNELS = Object.keys(PUSH_CHANNEL_SET) as PushChannel[];

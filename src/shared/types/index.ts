@@ -7,5 +7,6 @@ export * from './personas';
 export * from './chat';
 export * from './usage';
 export * from './nav';
+export * from './inbox';
 export * from './search';
 export * from './app';

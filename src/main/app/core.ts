@@ -22,7 +22,7 @@ export function wireCore(d: { procs: ProcessRegistry }): Core {
   const db = openDatabase(join(userDataDir, 'harness.db'));
   const repos = createRepos(db);
   repos.messages.recoverInterrupted();
-  // nativeTheme drives prefers-color-scheme in every renderer (main window)
+  // nativeTheme drives prefers-color-scheme in every renderer (main window + popover)
   // and native controls, so the CSS media queries need no extra wiring.
   nativeTheme.themeSource = (repos.settings.get('theme') as ThemePref | null) ?? 'system';
 

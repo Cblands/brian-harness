@@ -280,6 +280,14 @@ th.num {
   background: var(--bg-hover);
   font-weight: 600;
 }
+.nav .badge {
+  margin-left: auto;
+  background: var(--danger);
+  color: #fff;
+  border-radius: 9px;
+  padding: 0 6px;
+  font-size: 11px;
+}
 .main {
   overflow: hidden;
   display: flex;
@@ -588,6 +596,62 @@ details.thinking pre {
 input.price {
   width: 70px;
   text-align: right;
+}
+
+/* Inbox + popover */
+.inbox-item {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.inbox-item .body {
+  flex: 1;
+  min-width: 0;
+}
+.inbox-item .title {
+  font-weight: 600;
+}
+.inbox-item .actions {
+  display: flex;
+  gap: 4px;
+  align-items: flex-start;
+}
+.popover {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+}
+.popover header {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.popover .list {
+  flex: 1;
+  overflow: auto;
+}
+.popover .inbox-item {
+  padding: 8px 12px;
+}
+.popover .inbox-item .title {
+  font-size: 12px;
+}
+.popover .inbox-item .muted {
+  font-size: 11px;
+}
+body.popover-body {
+  background: transparent;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
 }
 
 /* Title-bar crane and its speech bubble */

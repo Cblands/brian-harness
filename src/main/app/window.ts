@@ -1,8 +1,13 @@
 import { app, BrowserWindow, shell } from 'electron';
+import type { NavTarget } from '@shared/types';
+import type { PushBus } from '../platform/push';
 
 export interface MainWindowDeps {
   paths: { preload: string; rendererFile: string };
   rendererUrl: string | undefined;
+  push: PushBus;
+  /** The tray is made after the window helpers; this reaches it when a window is opened. */
+  hidePopover(): void;
   /** True once the app is really quitting (closing the window otherwise only hides it). */
   isQuitting(): boolean;
 }
@@ -38,13 +43,20 @@ function createMainWindow(deps: Pick<MainWindowDeps, 'paths' | 'rendererUrl' | '
 
 /** The main window (one at a time, recreated when it was destroyed) and the helpers that open it. */
 export function mainWindowController(deps: MainWindowDeps) {
+  const { push } = deps;
   let mainWindow: BrowserWindow | null = null;
 
-  const openMain = () => {
+  const openMain = (target?: NavTarget) => {
     if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createMainWindow(deps);
+    deps.hidePopover();
     mainWindow.show();
     mainWindow.focus();
     app.focus({ steal: true });
+    if (target) {
+      const w = mainWindow;
+      if (w.webContents.isLoading()) w.webContents.once('did-finish-load', () => push.send('app:navigate', target));
+      else push.send('app:navigate', target);
+    }
   };
 
   return {
@@ -55,3 +67,5 @@ export function mainWindowController(deps: MainWindowDeps) {
     },
   };
 }
+
+export type MainWindowController = ReturnType<typeof mainWindowController>;

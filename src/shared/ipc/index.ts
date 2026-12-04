@@ -1,7 +1,8 @@
 import type { z } from 'zod';
 import { accountsRequests, type AccountsPushes, type AccountsResponses } from './accounts';
-import { appRequests, type AppResponses } from './app';
+import { appRequests, type AppPushes, type AppResponses } from './app';
 import { chatRequests, type ChatPushes, type ChatResponses } from './chat';
+import { inboxRequests, type InboxPushes, type InboxResponses } from './inbox';
 import { modelsRequests, type ModelsPushes, type ModelsResponses } from './models';
 import { settingsRequests, type SettingsPushes, type SettingsResponses } from './settings';
 import { usageRequests, type UsagePushes, type UsageResponses } from './usage';
@@ -14,6 +15,7 @@ export const requestSchemas = {
   ...accountsRequests,
   ...appRequests,
   ...chatRequests,
+  ...inboxRequests,
   ...modelsRequests,
   ...settingsRequests,
   ...usageRequests,
@@ -22,7 +24,7 @@ export const requestSchemas = {
 export type InvokeChannel = keyof typeof requestSchemas;
 export type InvokeRequest<C extends InvokeChannel> = z.input<(typeof requestSchemas)[C]>;
 
-export interface InvokeResponses extends AccountsResponses, AppResponses, ChatResponses, ModelsResponses, SettingsResponses, UsageResponses {}
+export interface InvokeResponses extends AccountsResponses, AppResponses, ChatResponses, InboxResponses, ModelsResponses, SettingsResponses, UsageResponses {}
 
 export type InvokeResponse<C extends InvokeChannel> = InvokeResponses[C];
 
@@ -43,6 +45,7 @@ type _ContractChecks = Distinct<
       Area<typeof accountsRequests, AccountsResponses>,
       Area<typeof appRequests, AppResponses>,
       Area<typeof chatRequests, ChatResponses>,
+      Area<typeof inboxRequests, InboxResponses>,
       Area<typeof modelsRequests, ModelsResponses>,
       Area<typeof settingsRequests, SettingsResponses>,
       Area<typeof usageRequests, UsageResponses>,
@@ -51,7 +54,7 @@ type _ContractChecks = Distinct<
 >;
 
 /** Main → renderer push channels. */
-export interface PushPayloads extends AccountsPushes, ChatPushes, ModelsPushes, SettingsPushes, UsagePushes {}
+export interface PushPayloads extends AccountsPushes, AppPushes, ChatPushes, InboxPushes, ModelsPushes, SettingsPushes, UsagePushes {}
 
 export type PushChannel = keyof PushPayloads;
 

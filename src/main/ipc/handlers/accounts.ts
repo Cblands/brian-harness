@@ -30,7 +30,9 @@ export function accountsHandlers(d: HandlerDeps, h: Helpers) {
       return accountView(a.id);
     },
     'accounts:update': (r) => {
-      repos.accounts.update(r.id, r.patch);
+      const updated = repos.accounts.update(r.id, r.patch);
+      // Setting a budget below what's already spent should alert now, not after the next turn.
+      if (r.patch.budgetUsd !== undefined || r.patch.budgetPeriod !== undefined) d.orchestrator.checkBudget(updated);
       d.changed('accounts');
       return accountView(r.id);
     },

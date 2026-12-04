@@ -3,10 +3,11 @@ import { app } from 'electron';
 import { ProcessRegistry } from './platform/procs';
 import { wireAccounts, wireOrchestrator } from './app/chat';
 import { wireCore } from './app/core';
+import { wireInbox } from './app/inbox';
 import { wireIpc } from './app/ipc';
 import { wireShutdown } from './app/lifecycle';
 import { installTestHooks } from './app/testHooks';
-import { rendererPaths } from './app/tray';
+import { HarnessTray, rendererPaths } from './app/tray';
 import { mainWindowController } from './app/window';
 
 const paths = rendererPaths(__dirname);
@@ -27,22 +28,34 @@ app.whenReady().then(() => {
   // Packaged builds get the crane from the bundle's .icns; dev runs borrow the source PNG.
   if (!app.isPackaged) app.dock?.setIcon(join(__dirname, '../../build/icon.png'));
 
-  // ---- Core, chat ----
+  // ---- Core, inbox, chat ----
   const core = wireCore({ procs });
-  const windows = mainWindowController({ paths, rendererUrl, isQuitting: () => quitting });
+  // The tray is made last (below): the window helpers and the inbox reach it when they are called.
+  const windows = mainWindowController({ paths, rendererUrl, push: core.push, hidePopover: () => tray.hidePopover(), isQuitting: () => quitting });
+  const { inbox, notifier } = wireInbox({ core, openMain: windows.openMain, setTrayCount: (count) => tray.setCount(count) });
   const { accounts } = wireAccounts({ core });
-  const orchestrator = wireOrchestrator({ core });
+  const orchestrator = wireOrchestrator({ core, notifier });
 
-  // ---- IPC, window ----
+  // ---- Tray, IPC, window ----
+  const tray = new HarnessTray({
+    ...paths,
+    rendererUrl,
+    openMain: () => windows.openMain(),
+    quit: () => app.quit(),
+  });
   wireIpc({
     core,
+    windows,
+    hidePopover: () => tray.hidePopover(),
+    inbox,
     accounts,
     orchestrator,
   });
 
   windows.create();
+  inbox.changed(true);
 
-  installTestHooks({ core, paths });
+  installTestHooks({ core, tray, paths });
 
   // ---- Lifecycle ----
   app.on('activate', () => windows.openMain());

@@ -1,13 +1,19 @@
 import { nativeTheme } from 'electron';
 import type { Orchestrator } from '../chat/orchestrator';
+import type { Inbox } from '../inbox/inbox';
 import { createHandlers } from '../ipc/handlers';
 import { registerIpc } from '../ipc/register';
 import type { AccountsService } from '../providers/accounts';
 import type { Core } from './context';
+import type { MainWindowController } from './window';
 
 /** Everything the IPC handlers reach, grouped by the stage that built it. */
 export interface IpcDeps {
   core: Core;
+  windows: MainWindowController;
+  /** The tray's popover (the tray is made just before this stage). */
+  hidePopover(): void;
+  inbox: Inbox;
   accounts: AccountsService;
   orchestrator: Orchestrator;
 }
@@ -15,7 +21,8 @@ export interface IpcDeps {
 /** Assembles the handler deps (adding the dialogs, the theme switch and a few adapters) and registers every channel. */
 export function wireIpc(d: IpcDeps): void {
   const { repos, registry, secrets, ctx, push, changed } = d.core;
-  const { accounts, orchestrator } = d;
+  const { openMain } = d.windows;
+  const { inbox, accounts, orchestrator } = d;
 
   registerIpc(
     createHandlers({
@@ -24,7 +31,10 @@ export function wireIpc(d: IpcDeps): void {
       secrets,
       accounts,
       orchestrator,
+      inbox,
       ctx,
+      openMain,
+      hidePopover: () => d.hidePopover(),
       setTheme: (theme) => {
         nativeTheme.themeSource = theme;
         push.send('theme:changed', theme);

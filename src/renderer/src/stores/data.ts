@@ -8,6 +8,7 @@ interface DataState {
   personas: Persona[];
   conversations: Conversation[];
   backends: BackendStatus[];
+  inboxCount: number;
   view: NavTarget;
   toast: { text: string; kind: 'error' | 'info' } | null;
   navigate(target: NavTarget): void;
@@ -19,6 +20,7 @@ interface DataState {
   loadPersonas(): Promise<void>;
   loadConversations(): Promise<void>;
   loadBackends(): Promise<void>;
+  loadInboxCount(): Promise<void>;
 }
 
 export const useData = create<DataState>((set, get) => ({
@@ -27,7 +29,8 @@ export const useData = create<DataState>((set, get) => ({
   personas: [],
   conversations: [],
   backends: [],
-  view: { view: 'chat' },
+  inboxCount: 0,
+  view: { view: 'inbox' }, // home is the attention inbox (and the first-run setup card)
   toast: null,
   navigate: (view) => set({ view }),
   showError: (err) => {
@@ -44,17 +47,20 @@ export const useData = create<DataState>((set, get) => ({
   loadPersonas: async () => set({ personas: await api.invoke('personas:list') }),
   loadConversations: async () => set({ conversations: await api.invoke('conversations:list') }),
   loadBackends: async () => set({ backends: await api.invoke('backends:status') }),
+  loadInboxCount: async () => set({ inboxCount: await api.invoke('inbox:count') }),
 }));
 
 /** Loads everything once and keeps it fresh from main-process pushes. */
 export function initDataSync(): () => void {
   const s = useData.getState();
   const guard = (p: Promise<unknown>) => p.catch(s.showError);
-  void guard(Promise.all([s.loadAccounts(), s.loadModels(), s.loadPersonas(), s.loadConversations(), s.loadBackends()]));
+  void guard(Promise.all([s.loadAccounts(), s.loadModels(), s.loadPersonas(), s.loadConversations(), s.loadBackends(), s.loadInboxCount()]));
   const offs = [
     api.on('accounts:changed', () => void guard(s.loadAccounts())),
     api.on('conversations:changed', () => void guard(s.loadConversations())),
     api.on('models:changed', () => void guard(s.loadModels())),
+    api.on('inbox:changed', ({ count }) => useData.setState({ inboxCount: count })),
+    api.on('app:navigate', (target) => s.navigate(target)),
   ];
   const onFocus = () => void guard(s.loadAccounts());
   window.addEventListener('focus', onFocus);
