@@ -607,7 +607,14 @@ export async function startFakeOpsGenie({ port = 0, keys = { 'og-read': 'read', 
           },
         })),
       ];
-      return send(200, { data: events, meta: { total_count: events.length } });
+      // Paged like the alert list, with the same cap on the page size.
+      const size = Math.min(state.rootlyMaxPage, Number(url.searchParams.get('page[size]') ?? 25));
+      const page = Number(url.searchParams.get('page[number]') ?? 1);
+      const total = Math.max(1, Math.ceil(events.length / size));
+      return send(200, {
+        data: events.slice((page - 1) * size, page * size),
+        meta: { current_page: page, next_page: page < total ? page + 1 : null, total_pages: total, total_count: events.length },
+      });
     }
     if (req.method === 'POST' && parts[3] === 'acknowledge') {
       api.ack(a.id, me);

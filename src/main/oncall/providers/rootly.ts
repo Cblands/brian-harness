@@ -3,12 +3,22 @@ import { arr, baseUrl, ms, requestJson, throwForStatus, type J } from './shared'
 import { OnCallError, type OnCallCheck, type OnCallProvider, type ProviderAlert, type ProviderAlertDetail, type WriteResult } from './types';
 
 const PAGE = 100;
-/** Pages read per query (Rootly may cap the page size below PAGE; meta.next_page says when to stop). */
+/** Pages read of one list (Rootly may cap the page size below PAGE; meta.next_page says when to stop). */
 const MAX_PAGES = 30;
 const INCLUDE = 'groups,services,environments,notified_users,responders,alert_urgency';
 
 /** Unlike the shared reader, numbers count: Rootly's ids come as either. */
 const s = (v: unknown) => (typeof v === 'string' && v ? v : typeof v === 'number' ? String(v) : null);
+
+/**
+ * The page after `page` of a list response, or null at the end. Rootly may cap the page size, so
+ * this goes by meta.next_page (or links.next) and never by how many rows came back.
+ */
+function nextPage(json: J, page: number, rows: number): number | null {
+  const meta = (json.meta ?? {}) as J;
+  const next = typeof meta.next_page === 'number' ? meta.next_page : s((json.links as J | undefined)?.next) ? page + 1 : null;
+  return rows && next !== null && next !== page ? next : null;
+}
 
 /**
  * Rootly urgencies (names are per organization: Critical / High / Medium / Low by default) as
@@ -404,10 +414,7 @@ export class RootlyClient implements OnCallProvider {
           out.push(alert);
         }
       }
-      // Rootly may cap the page size: follow meta.next_page (or links.next), not the page length.
-      const meta = (json.meta ?? {}) as J;
-      const next: number | null = typeof meta.next_page === 'number' ? meta.next_page : s((json.links as J | undefined)?.next) ? (page as number) + 1 : null;
-      page = data.length && next !== null && next !== page ? next : null;
+      page = nextPage(json, page, data.length);
     }
     return out.sort((x, y) => y.createdAt - x.createdAt);
   }
@@ -436,7 +443,8 @@ export class RootlyClient implements OnCallProvider {
   private async events(id: string, signal?: AbortSignal): Promise<J[]> {
     await this.prepare(signal);
     const out: J[] = [];
-    for (let page = 1; page <= 5; page++) {
+    let page: number | null = 1;
+    for (let n = 0; page !== null && n < MAX_PAGES; n++) {
       const json = await this.call(
         'GET',
         `/v1/alerts/${encodeURIComponent(id)}/events?${new URLSearchParams({ 'page[size]': String(PAGE), 'page[number]': String(page) })}`,
@@ -445,7 +453,7 @@ export class RootlyClient implements OnCallProvider {
       );
       const data = arr(json.data);
       out.push(...data.map((d) => ({ id: d.id, ...((d.attributes ?? {}) as J) })));
-      if (data.length < PAGE) break;
+      page = nextPage(json, page, data.length);
     }
     return out;
   }

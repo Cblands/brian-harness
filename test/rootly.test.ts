@@ -107,6 +107,14 @@ describe('Rootly client', () => {
     expect((await c.listOpenAlerts(query)).map((a) => a.id).sort()).toEqual([byId.id, byPolicy.id].sort());
   });
 
+  it('reads every page of an alert’s events when Rootly caps the page size', async () => {
+    fake.state.rootlyMaxPage = 2;
+    const a = fake.addAlert({ message: 'Disk full', owner: ME });
+    const c = client();
+    for (let i = 1; i <= 5; i++) await c.addNote(a.id, { user: ME, note: `Note ${i}` });
+    expect((await c.getNotes(a.id)).map((n) => n.note)).toEqual(['Note 1', 'Note 2', 'Note 3', 'Note 4', 'Note 5']);
+  });
+
   it('acknowledges, notes and resolves as me; reads notes and the activity log', async () => {
     const a = fake.addAlert({ message: 'Disk full', owner: ME, priority: 'P3' });
     const c = client();
