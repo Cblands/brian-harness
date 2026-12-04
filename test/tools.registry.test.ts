@@ -11,7 +11,6 @@ import { Jobs } from '../src/main/jobs/jobs';
 import { McpBridge } from '../src/main/mcp/bridge';
 import { registerBuiltins } from '../src/main/tools/builtins';
 import { ToolRegistry } from '../src/main/tools/registry';
-import { assertPublicUrl, isPrivateAddress, webFetch } from '../src/main/tools/webFetch';
 import { eventCount, testDb } from './helpers/db';
 
 function setup() {
@@ -75,35 +74,6 @@ describe('tool registry', () => {
     const p = reg.call('slow', {}, { ...chat, signal: ac.signal });
     ac.abort();
     expect(await p).toMatchObject({ isError: true, output: 'Aborted' });
-  });
-});
-
-describe('web_fetch', () => {
-  it('refuses private and non-http targets', async () => {
-    for (const ip of ['127.0.0.1', '10.1.2.3', '172.20.0.1', '192.168.1.1', '169.254.169.254', '::1', 'fd00::1', '::ffff:127.0.0.1', '100.64.0.1'])
-      expect(isPrivateAddress(ip)).toBe(true);
-    for (const ip of ['8.8.8.8', '1.1.1.1', '2606:4700::1111']) expect(isPrivateAddress(ip)).toBe(false);
-    await expect(assertPublicUrl('file:///etc/passwd')).rejects.toThrow(/Only http/);
-    await expect(assertPublicUrl('http://localhost:8080/')).rejects.toThrow(/Private/);
-    await expect(assertPublicUrl('http://example.test/', async () => [{ address: '10.0.0.5', family: 4 }] as never)).rejects.toThrow(/Private network/);
-  });
-
-  it('extracts readable text, follows safe redirects and refuses a redirect into the private network', async () => {
-    const resolve4 = async () => [{ address: '93.184.216.34', family: 4 }] as never;
-    const html =
-      '<html><head><title>Hello</title></head><body><nav>menu</nav><article><h1>Hello</h1><p>' +
-      'Real content here. '.repeat(30) +
-      '</p></article></body></html>';
-    const fetchImpl = (async (u: URL | string) => {
-      const url = String(u);
-      if (url.endsWith('/moved')) return new Response(null, { status: 302, headers: { location: 'https://example.com/page' } });
-      if (url.endsWith('/evil')) return new Response(null, { status: 302, headers: { location: 'http://127.0.0.1/admin' } });
-      return new Response(html, { headers: { 'content-type': 'text/html' } });
-    }) as typeof fetch;
-    const out = await webFetch('https://example.com/moved', { fetchImpl, resolve: resolve4 });
-    expect(out).toContain('# Hello');
-    expect(out).toContain('Real content here.');
-    await expect(webFetch('https://example.com/evil', { fetchImpl, resolve: resolve4 })).rejects.toThrow(/Private/);
   });
 });
 

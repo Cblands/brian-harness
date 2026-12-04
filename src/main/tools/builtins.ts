@@ -15,8 +15,6 @@ export interface BuiltinDeps {
   gh: Pick<GhClient, 'prDiff' | 'unresolvedThreads'>;
   /** Hybrid search; without it brain_search is full-text only. */
   brainSearch?: Pick<BrainSearch, 'search'>;
-  /** Tests stub the network. */
-  fetchImpl?: typeof fetch;
 }
 
 const prId = z.string().min(3).max(300).describe('PR id as "owner/repo#number"');
@@ -56,7 +54,7 @@ export function registerBuiltins(reg: ToolRegistry, d: BuiltinDeps): void {
       description: 'Fetch a public web page (http/https) and return its readable text, up to 50,000 characters. Private network addresses are refused.',
       inputSchema: z.object({ url: z.string().url().describe('The http(s) URL to fetch') }),
       readOnly: true,
-      run: (i, ctx) => webFetch(i.url, { signal: ctx.signal, fetchImpl: d.fetchImpl }),
+      run: (i, ctx) => webFetch(i.url, { signal: ctx.signal }),
     }),
     tool({
       name: 'brain_search',

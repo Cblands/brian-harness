@@ -189,8 +189,12 @@ gate for writes.
 Two tools have their own input rules:
 
 - **`web_fetch`** accepts only `http` and `https`, refuses loopback, private, link-local,
-  carrier-grade NAT and multicast addresses, checks again on each of at most 5 redirects, and
-  stops at 20 seconds or 5 MB.
+  site-local, unique-local, carrier-grade NAT, multicast and unspecified addresses, and judges an
+  IPv6 address that carries an IPv4 one (IPv4-mapped, IPv4-compatible, NAT64, 6to4) by that IPv4
+  address, however it is written. A host name is checked inside the connection's own DNS lookup,
+  so the addresses checked are the ones connected to and a name cannot answer differently for
+  the check and the connection. It checks again on each of at most 5 redirects, and stops at 20
+  seconds or 5 MB.
 - **`aws_cli`** runs without a shell and only for an allowlist of read operations. It refuses
   reads that return secrets, refuses shell syntax and `file://` arguments, and accepts only the
   profiles and regions of environments you configured. The full rules are in

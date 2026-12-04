@@ -30,6 +30,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   missed some. Every agent run now turns on Claude Code's block on reads outside the working
   folders (Claude Code 2.1.257 or later). The deny list also gained `~/.config/gcloud`,
   `~/.azure`, `~/.terraform.d`, `~/.vault-token`, shell history and `.env` files.
+- **`web_fetch` connects only to the address it checked**: the private-address check misread
+  IPv6 addresses that carry an IPv4 one, so `http://[::ffff:127.0.0.1]/` reached this Mac, and a
+  host name was resolved once for the check and again for the connection, so it could answer with
+  a private address the second time. The check now runs inside the connection's own lookup, on
+  every redirect, and reads every IPv6 spelling.
 
 ### Fixed
 - **Brian opens after a proposal expired while it was closed**: startup marked the proposal

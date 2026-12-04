@@ -368,10 +368,11 @@ was planned but not built is in [roadmap.md](roadmap.md).
 - **OAuth client registration happens only when the user clicks Log in,** with the real loopback
   redirect address, and the port is reused on later logins so the registered client keeps matching.
   A background connection to a server that wants authentication only reports "needs login".
-- **`web_fetch` allows only http and https and refuses private addresses.** It checks DNS before
-  fetching and on every redirect but does not pin the resolved address, so a host that re-resolves
-  between the check and the request is not caught. That is acceptable for a local, user-driven
-  tool.
+- **`web_fetch` allows only http and https and refuses private addresses.** The check runs inside
+  the DNS lookup of each connection, on every redirect, so the address checked is the address
+  connected to and a host that re-resolves to a private address is caught. It uses Node's own
+  `http` and `https` modules for this rather than `fetch`, whose connection lookup cannot be
+  replaced without adding a dependency.
 - **Failover that loses a tool or skill says so.** If the next account kind cannot run a selected
   tool or skill, it is dropped and the turn shows a notice. (2026-09-28)
 - **Custom skills are written once and synced to every account kind.** A skill (a folder with a

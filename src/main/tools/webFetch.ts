@@ -1,5 +1,9 @@
 import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
+import http, { type IncomingMessage } from 'node:http';
+import https from 'node:https';
+import { isIP, type LookupFunction } from 'node:net';
+import { pipeline } from 'node:stream';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 
@@ -7,41 +11,73 @@ export const WEB_FETCH_MAX_CHARS = 50_000;
 const MAX_REDIRECTS = 5;
 const TIMEOUT_MS = 20_000;
 const MAX_BYTES = 5 * 1024 * 1024;
+const HEADERS = {
+  'user-agent': 'Brian/0.1 (+web_fetch tool)',
+  accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5',
+  'accept-encoding': 'gzip, deflate, br',
+};
 
-/** Loopback, private, link-local, CGNAT, multicast and other non-public addresses (v4 and v6). */
-export function isPrivateAddress(ip: string): boolean {
-  const v4 = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
-  if (isIP(v4) === 4) {
-    const [a, b] = v4.split('.').map(Number) as [number, number];
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 192 && b === 0) ||
-      (a === 198 && (b === 18 || b === 19)) ||
-      a >= 224
-    );
-  }
-  const x = ip.toLowerCase();
+type Resolve = (host: string) => Promise<{ address: string; family: number }[]>;
+
+function isPrivateV4(ip: string): boolean {
+  const [a, b] = ip.split('.').map(Number) as [number, number];
   return (
-    x === '::' ||
-    x === '::1' ||
-    x.startsWith('fc') ||
-    x.startsWith('fd') ||
-    x.startsWith('fe8') ||
-    x.startsWith('fe9') ||
-    x.startsWith('fea') ||
-    x.startsWith('feb') ||
-    x.startsWith('ff')
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 192 && b === 0) ||
+    (a === 198 && (b === 18 || b === 19)) ||
+    a >= 224
   );
 }
 
-/** Throws unless the URL is http(s) and every address its host resolves to is public. */
-export async function assertPublicUrl(raw: string, resolve: typeof lookup = lookup): Promise<URL> {
+/** The eight 16-bit groups of an IPv6 address, whichever way it is written (zero runs, a dotted IPv4 tail, upper case). */
+function ipv6Groups(ip: string): number[] {
+  const hex = ip.replace(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/, (_, a, b, c, d) => `${((+a << 8) | +b).toString(16)}:${((+c << 8) | +d).toString(16)}`);
+  const [left, right] = hex.split('::') as [string, string | undefined];
+  const l = left ? left.split(':') : [];
+  const r = right ? right.split(':') : [];
+  const zeros = right === undefined ? [] : Array<string>(8 - l.length - r.length).fill('0');
+  return [...l, ...zeros, ...r].map((g) => parseInt(g, 16));
+}
+
+/**
+ * Loopback, private, link-local, site-local, CGNAT, multicast and other non-public addresses (v4 and v6).
+ * IPv6 forms that carry an IPv4 address (mapped, compatible, NAT64, 6to4) are judged by that IPv4 address, because
+ * they can reach it: the URL parser itself turns [::ffff:127.0.0.1] into [::ffff:7f00:1]. Anything that is not an address is refused.
+ */
+export function isPrivateAddress(ip: string): boolean {
+  const addr = ip.replace(/%.*$/, '');
+  const kind = isIP(addr);
+  if (kind === 4) return isPrivateV4(addr);
+  if (kind !== 6) return true;
+  const g = ipv6Groups(addr);
+  const zero = (from: number, to: number) => g.slice(from, to).every((x) => x === 0);
+  const v4 = (hi: number, lo: number) => isPrivateV4(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  // ::/96 (unspecified, loopback, IPv4-compatible), ::ffff:0:0/96 (mapped), ::ffff:0:0:0/96 (translated), 64:ff9b::/96 (NAT64)
+  if (zero(0, 5) && (g[5] === 0 || g[5] === 0xffff)) return v4(g[6]!, g[7]!);
+  if (zero(0, 4) && g[4] === 0xffff && g[5] === 0) return v4(g[6]!, g[7]!);
+  if (g[0] === 0x64 && g[1] === 0xff9b && zero(2, 6)) return v4(g[6]!, g[7]!);
+  if (g[0] === 0x2002) return v4(g[1]!, g[2]!);
+  const top = g[0]!;
+  return (
+    (top === 0x64 && g[1] === 0xff9b && g[2] === 1) || // local-use NAT64, 64:ff9b:1::/48
+    (top & 0xfe00) === 0xfc00 || // unique-local fc00::/7
+    (top & 0xffc0) === 0xfe80 || // link-local fe80::/10
+    (top & 0xffc0) === 0xfec0 || // site-local fec0::/10
+    (top & 0xff00) === 0xff00 // multicast
+  );
+}
+
+/**
+ * Throws unless the URL is http(s) and its host is not a private name or address. A host name is checked
+ * again, by address, in the lookup of the connection itself (checkedLookup).
+ */
+function assertPublicUrl(raw: string, isPrivate: (ip: string) => boolean): URL {
   let u: URL;
   try {
     u = new URL(raw);
@@ -49,12 +85,40 @@ export async function assertPublicUrl(raw: string, resolve: typeof lookup = look
     throw new Error(`Not a URL: ${raw}`);
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('Only http and https URLs can be fetched');
+  if (u.username || u.password) throw new Error('URLs with credentials cannot be fetched');
+  // The URL parser has already rewritten every IPv4 spelling (127.1, 2130706433, 0x7f.0.0.1) to dotted form.
   const host = u.hostname.replace(/^\[|\]$/g, '');
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal'))
     throw new Error('Private hosts cannot be fetched');
-  const addrs = isIP(host) ? [{ address: host }] : await resolve(host, { all: true });
-  if (!addrs.length || addrs.some((a) => isPrivateAddress(a.address))) throw new Error('Private network addresses cannot be fetched');
+  // A literal address is connected to as written, without a lookup, so it is checked here.
+  if (isIP(host) && isPrivate(host)) throw new Error('Private network addresses cannot be fetched');
   return u;
+}
+
+/**
+ * The DNS lookup of the connection itself, so the addresses checked are the ones connected to: a name cannot
+ * answer with a public address for a check and a private one for the connection.
+ */
+function checkedLookup(resolve: Resolve, isPrivate: (ip: string) => boolean): LookupFunction {
+  return (host, options, cb) => {
+    resolve(host).then(
+      (addrs) => {
+        if (!addrs.length || addrs.some((a) => isPrivate(a.address))) return cb(new Error('Private network addresses cannot be fetched'), '');
+        if (options.all) cb(null, addrs);
+        else cb(null, addrs[0]!.address, addrs[0]!.family);
+      },
+      (e: NodeJS.ErrnoException) => cb(e, ''),
+    );
+  };
+}
+
+function get(url: URL, signal: AbortSignal, checked: LookupFunction): Promise<IncomingMessage> {
+  return new Promise((resolve, reject) => {
+    // agent: false, so no pooled socket from an earlier request is reused without passing through the lookup.
+    const req = (url.protocol === 'https:' ? https : http).request(url, { headers: HEADERS, signal, lookup: checked, agent: false }, resolve);
+    req.on('error', reject);
+    req.end();
+  });
 }
 
 /** Readable text of an HTML page (Readability, falling back to stripped text). */
@@ -77,57 +141,74 @@ function tidy(s: string): string {
 }
 
 /**
- * The web_fetch tool: http(s) only, no private addresses (checked on every redirect hop),
+ * The web_fetch tool: http(s) only, no private addresses (checked on every redirect hop, in the connection's own lookup),
  * readability-extracted text for HTML, raw text for text/JSON, capped at 50k characters.
+ * Tests pass `resolve` and `isPrivate` to reach a local server; the app passes neither.
  */
-export async function webFetch(raw: string, opts: { signal?: AbortSignal; fetchImpl?: typeof fetch; resolve?: typeof lookup } = {}): Promise<string> {
-  const doFetch = opts.fetchImpl ?? fetch;
-  let url = await assertPublicUrl(raw, opts.resolve);
+export async function webFetch(raw: string, opts: { signal?: AbortSignal; resolve?: Resolve; isPrivate?: (ip: string) => boolean } = {}): Promise<string> {
+  const isPrivate = opts.isPrivate ?? isPrivateAddress;
+  const lookupFn = checkedLookup(opts.resolve ?? ((host) => lookup(host, { all: true })), isPrivate);
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
-  for (let hop = 0; ; hop++) {
-    const res = await doFetch(url, {
-      redirect: 'manual',
-      signal,
-      headers: { 'user-agent': 'Brian/0.1 (+web_fetch tool)', accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5' },
-    });
-    if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
-      if (hop >= MAX_REDIRECTS) throw new Error('Too many redirects');
-      url = await assertPublicUrl(new URL(res.headers.get('location')!, url).toString(), opts.resolve);
-      continue;
+  let url = assertPublicUrl(raw, isPrivate);
+  try {
+    for (let hop = 0; ; hop++) {
+      const res = await get(url, signal, lookupFn);
+      const status = res.statusCode ?? 0;
+      if (status >= 300 && status < 400 && res.headers.location) {
+        res.destroy();
+        if (hop >= MAX_REDIRECTS) throw new Error('Too many redirects');
+        url = assertPublicUrl(new URL(res.headers.location, url).toString(), isPrivate);
+        continue;
+      }
+      if (status < 200 || status >= 300) {
+        res.destroy();
+        throw new Error(`HTTP ${status} ${res.statusMessage ?? ''} for ${url}`);
+      }
+      const type = res.headers['content-type'] ?? '';
+      const body = await readCapped(res);
+      let out: string;
+      if (/html/i.test(type) || /^\s*<(!doctype|html)/i.test(body)) {
+        const r = extractReadable(body, url.toString());
+        out = `# ${r.title || url}\n${url}\n\n${r.text}`;
+      } else if (/^(text\/|application\/(json|xml|.*\+json|.*\+xml))/i.test(type) || !type) {
+        out = `${url}\n\n${body}`;
+      } else {
+        throw new Error(`Unsupported content type ${type} (web_fetch reads text and HTML pages)`);
+      }
+      return out.length > WEB_FETCH_MAX_CHARS
+        ? `${out.slice(0, WEB_FETCH_MAX_CHARS)}\n… (cut at ${WEB_FETCH_MAX_CHARS.toLocaleString('en-US')} characters)`
+        : out;
     }
-    if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText} for ${url}`);
-    const type = res.headers.get('content-type') ?? '';
-    const body = await readCapped(res);
-    let out: string;
-    if (/html/i.test(type) || /^\s*<(!doctype|html)/i.test(body)) {
-      const r = extractReadable(body, url.toString());
-      out = `# ${r.title || url}\n${url}\n\n${r.text}`;
-    } else if (/^(text\/|application\/(json|xml|.*\+json|.*\+xml))/i.test(type) || !type) {
-      out = `${url}\n\n${body}`;
-    } else {
-      throw new Error(`Unsupported content type ${type} (web_fetch reads text and HTML pages)`);
-    }
-    return out.length > WEB_FETCH_MAX_CHARS
-      ? `${out.slice(0, WEB_FETCH_MAX_CHARS)}\n… (cut at ${WEB_FETCH_MAX_CHARS.toLocaleString('en-US')} characters)`
-      : out;
+  } catch (e) {
+    // A cancelled or timed-out request shows up as a reset socket; say why it stopped instead.
+    signal.throwIfAborted();
+    throw e;
   }
 }
 
-async function readCapped(res: Response): Promise<string> {
-  if (!res.body) return '';
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
+/** The body, decompressed, up to MAX_BYTES. */
+async function readCapped(res: IncomingMessage): Promise<string> {
+  const encoding = String(res.headers['content-encoding'] ?? '').toLowerCase();
+  const decoder =
+    encoding === 'gzip' || encoding === 'x-gzip'
+      ? createGunzip()
+      : encoding === 'deflate'
+        ? createInflate()
+        : encoding === 'br'
+          ? createBrotliDecompress()
+          : null;
+  const stream = decoder ? pipeline(res, decoder, () => {}) : res;
+  const chunks: Buffer[] = [];
   let n = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    n += value.length;
-    if (n > MAX_BYTES) {
-      await reader.cancel();
-      break;
+  try {
+    for await (const chunk of stream as AsyncIterable<Buffer>) {
+      chunks.push(chunk);
+      n += chunk.length;
+      if (n > MAX_BYTES) break;
     }
+  } finally {
+    res.destroy();
   }
   return new TextDecoder().decode(Buffer.concat(chunks));
 }

@@ -41,9 +41,6 @@ limits you may run into. Each entry was checked against the code. Planned featur
 
 ## Chat, tools and skills
 
-- **`web_fetch` does not pin DNS results.** It checks the address before fetching and on every
-  redirect, but does not hold on to the address it checked. See
-  [Decisions](decisions.md#tools-mcp-and-skills).
 - **Skills that run scripts do not work on Claude Code accounts.** Skill turns there have no
   shell tool.
 - **The list of Claude Code's bundled skills is fixed** in each release and may be out of date.
