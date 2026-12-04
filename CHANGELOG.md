@@ -1,0 +1,362 @@
+# Changelog
+
+All notable changes to Brian. Newest first. Versions follow the build number: every packaged build
+(`npm run dist`) bumps the minor version.
+
+## [Unreleased]
+
+## [0.10.0] - 2026-11-10
+### Added
+- **Investigations say when they ran blind**: when an AWS login (`aws sso login`) has expired, the
+  investigation records which environments it could not read (migration 42). The alert row shows
+  "AWS login expired" and the drawer offers "Log in to <env>" and Re-investigate.
+
+### Changed
+- On-call alerts table for narrower windows: fixed columns, the runbook under each message, actions
+  on one line, and "acked by you" instead of the full address (other addresses are shortened, full
+  text on hover). Only the table scrolls sideways in a very narrow window.
+- Alert drawer: scrolls into view when a row is picked; the report sits above the fix section.
+- **Data folder**: data lives in `~/Library/Application Support/Brian`. Builds before 0.10.0 kept
+  their data in a differently named folder, and nothing is carried over from it.
+- Config export format id: `brian-config`. Test and override environment variables: `BRIAN_*`.
+- Snooze: the long-unused plumbing is removed (migration 43 drops its columns).
+
+### Fixed
+- Investigate picker: opens fixed to the window, under or above its button and always fully on
+  screen; it used to open leftwards and get cut off in the alert drawer.
+- **Finished investigations are easy to find**: an alert that joined an incident shows the
+  incident's investigation in its drawer, marked with the alert it ran on. Before, the row said
+  "unknown · low" while the drawer said "Not investigated yet".
+
+## [0.9.0] - 2026-10-29
+### Added
+- **Full coverage for agent reviews**: the diff of every changed source and test file must be
+  read. Brian checks the agent's tool calls and sends it back once for skipped files; the review
+  page shows "Read N of M files" (migration 39).
+- **Related repos in agent reviews**: up to 5 read-only checkouts of related repos' default
+  branches (the repo's own list in Settings › Repos › Related repos, then listed repos the PR
+  names), which the review checks for breakages. A switch in Settings › GitHub (migration 41).
+- **Settings › Repos fills itself** from the PRs list, the selected teams' repos (daily) and
+  clones under the home folder; sources are shown, removed repos never re-added (migration 40).
+- Settings › Repos: a filter box, and Suggest commands from a repo's manifests (applied on click).
+
+### Changed
+- **PR polling in two steps**: light searches, then full details only for new, changed, your own,
+  pending and stale PRs (all recent ones on Refresh). One measured poll: about 145 s → 10 s.
+- Agent reviews: may also run `cat`, `head`, `tail`, `wc` and `ls` (not `sed`, `rg` or `find`).
+- README install steps: Privacy & Security › Open Anyway, since right-click → Open no longer works.
+
+### Security
+- **Agent permissions**: for every Claude Code agent, Read, Edit and Write are scoped to the run's
+  folders instead of the whole Mac, and credential locations (`~/.ssh`, `~/.aws`, `~/.config/gh`,
+  `~/.claude`, `~/.codex`, Brian's own logins and database, and others) are denied.
+
+## [0.8.0] - 2026-10-16
+### Added
+- **Setup wizard**: opens full-window on a first run and resumes an unfinished setup at its step:
+  welcome, fresh start or import, model, second account, GitHub, on-call, logs, autonomy,
+  notifications and a checklist. Back, Skip for now and Continue; Finish setup from anywhere.
+- Wizard connections: one click to reuse the Claude Code or Codex login, API keys and custom
+  providers, commands to copy for missing tools, and a Test per step (a model turn showing model,
+  account and cost; one PR search; an on-call query; a log query).
+- Wizard autonomy step: a worked example and four common level raises behind a confirm.
+- Settings › General › Run setup again; an Onboarding tile in Metrics › Inbox.
+- **Reset Brian completely** (Settings › General › Danger zone): shows what goes and what stays,
+  offers Export config, then needs RESET typed after a 5 s lock. Brian relaunches and empties its
+  own data folder before anything opens it.
+- Danger zone clears: Forget all credentials, Clear the brain, Clear chat history, Clear metrics
+  and audit log. Each needs CLEAR typed, is all-or-nothing and leaves an audit entry.
+- **Prompt caching** on Anthropic API turns, so the second turn of a conversation already reads
+  the first from the cache; Usage shows a cache hit % per account and model.
+- Long chats: a replayed chat over the model's context window drops its oldest middle messages
+  (the first exchange and the last 6 are kept), with a notice on the turn.
+- **Brain retrieval** (the brain is Brian's store of notes): optional embeddings
+  (`text-embedding-3-small` on a chosen OpenAI-family account, secrets redacted) in sqlite-vec with
+  a backfill job; `brain_search` combines full-text and vector results (migration 34).
+- Auto-context: relevant brain notes are added to chat turns (a composer switch) and agent runs,
+  and listed in a "Context used" strip.
+- **Brain view**: search, a notes editor, suggestions, the profile and a context log.
+- **Digests** per repo, alert and agent, refreshed by a cheap model when their sources change (at
+  most hourly); shown in Brain › Digests and given to investigations (migration 35).
+- **Episodic notes**: after pipeline runs, investigations, review follow-up checks and agent runs,
+  a cheap model writes 1–3 lines of what was learned, or nothing new (migration 36).
+- **Voice exemplars**: drafted reviews and replies that are edited before posting are kept as
+  examples (draft, posted text, what changed); review drafts and follow-up checks get up to three.
+- **Nightly consolidation**: a built-in agent (03:30, budget-capped) merges duplicate episodic
+  notes, deletes superseded ones and proposes facts seen at least 3 times as profile suggestions,
+  applied only by hand in Brain › Suggestions; a report note per run (migration 37).
+- **Morning brief and end-of-day report**: built-in weekday agents (08:30 and 17:30) over digests,
+  Inbox, proposals, PRs, pipelines, alerts and budgets; each writes a dated note and an Inbox item.
+- Metrics › Brain: notes by kind, retrievals a day, tokens added, cache hit %, tokens and dollars
+  saved by caching and trimming, consolidation and background work.
+- Settings › Brain: digest kinds, episodic and exemplar switches, consolidation schedule, budget.
+
+### Changed
+- Inbox setup card: now a one-line "Setup is N of 10 steps done" banner.
+- First run with no accounts: asks once whether to keep everything in Observe (recommended) or
+  import a teammate's settings. Config export and import carry autonomy levels.
+- README install section: rewritten around the wizard.
+
+### Security
+- **AWS CLI allowlist**: the `aws_cli` tool runs only `describe-*`, `get-*` and `list-*` commands,
+  a few CloudWatch Logs query commands and `sts get-caller-identity`. Secret reads stay refused,
+  `--profile` and `--region` come only from configured environments, shell syntax is refused
+  outside query and filter values, and output is always JSON.
+- `cloudtrail lookup-events`: removed from the investigator persona and the Default runbook. The
+  built-in CloudWatch tools remain the fallback when `aws` is not installed.
+- **Nothing ships above Observe**: every task kind defaults to Observe, the read-only autonomy
+  level (thread replies and resolves, PR approvals, opening PRs and brain writes were higher).
+  Existing installs keep their levels (migration 38); "Set everything to Observe" still resets all.
+- Reset and clears: the reset refuses to empty anything but Brian's own data folder (another
+  folder, the home folder, a filesystem root, a symlink). Reset and clears run only with their
+  confirmation word and only from the main window.
+
+## [0.7.0] - 2026-10-14
+### Added
+- **Review follow-up**: the comments Brian posts for you are followed. Replies and new commits
+  trigger a paced check (after pushing stops, one at a time, with a daily cap, skipping unchanged
+  files) in which the reviewer verifies each thread against the code (migration 33).
+- **Threads page** on each PR: verified fixes are resolved; pushback, questions and unfixed
+  findings get one drafted reply (Post / Resolve / Skip / Discuss, batch actions, keyboard).
+- Follow-up status: one Inbox row per PR and a chip on the PR row; "Ready to approve" posts a bare
+  approval; a re-review is suggested after large changes elsewhere.
+- A new review of such a PR is told the open threads; repeats in its draft become replies.
+- Autonomy task kinds for thread replies, thread resolves and PR approvals; discussions on threads.
+
+## [0.6.0] - 2026-10-09
+### Changed
+- PR reviews: Approve can be posted with a blank overall comment and no inline comments. Comment
+  still needs some content, and Request changes still needs a comment.
+
+## [0.5.0] - 2026-10-09
+### Added
+- PRs: a person filter next to the repository filter, with starred people first, then everyone
+  with PRs in the list; it applies to every section.
+
+## [0.4.0] - 2026-10-08
+### Added
+- Rootly `teams:` filter: matches a team by name, by id or through its escalation policy.
+
+### Fixed
+- Rootly alert listing: stopped after one page when Rootly capped the page size; it now follows
+  the next-page links (up to 30 pages).
+
+## [0.3.0] - 2026-10-08
+### Fixed
+- On-call settings: Test query shows "Testing…" while it runs and then reports only the number of
+  matching alerts.
+
+## [0.2.0] - 2026-10-08
+### Added
+- Version bar: a bar along the bottom of the window with the version and build time. Every
+  packaged build bumps the minor version, so each installed build is identifiable.
+
+### Changed
+- On-call view and settings: name the system in use (Rootly, Jira Service Management or OpsGenie)
+  instead of always "OpsGenie".
+
+## [0.1.0] - 2026-10-08
+
+*Covers development from 2026-09-28 to the first versioned build.*
+
+### Chat and accounts
+- Streaming chat with a per-turn account and model picker and provenance on every reply; personas,
+  full-text search, an Inbox and a tray popover with an attention count.
+- Four chat backends: the Anthropic API, the OpenAI API, the `claude` CLI and the `codex` CLI.
+- Account failover (subscriptions first, API keys after), cost tracking and budgets.
+- API keys encrypted through the macOS Keychain; a Terminal launcher for CLI logins; notifications.
+- Foundations: Electron 44, electron-vite 5, Vite 7, React and Node 24; SQLite with FTS5 search
+  and migrations; typed and validated IPC; a Playwright smoke script.
+- **Usage sync**: live subscription limits per account (Claude and Codex), optional admin keys for
+  provider-reported spend, and limit-aware failover (skips accounts at ≥ 95%; most headroom first).
+- Claude limits: read from each reply's rate-limit data, since Claude Code 2.1.284 no longer
+  prints them in `/usage`; idle accounts fall back to one tiny Haiku turn (a Settings switch).
+- Usage sync runs once a day by default (was every 10 minutes); restarts do not re-sync sooner.
+- **Profile**: a Markdown profile in Settings › Profile, seeded from a template and sent with
+  every turn's system prompt; a live token estimate and a 2,000-token cap (migration 25).
+- Fixes: a login-check race, sub-cent budget text, budget alerts when set below current spend.
+
+### Settings and metrics
+- Settings page (Accounts, Providers, Models, GitHub, General) and a first-run setup card.
+- Providers as data: any OpenAI- or Anthropic-compatible endpoint; models managed per provider.
+- Config export and import without secrets; ad-hoc signed arm64 and x64 DMGs.
+- Metrics tab: an app activity log with tiles, per-event counts and rates.
+- Model prices: a bundled price list (source and date per row) applied on start to unedited
+  prices; each model shows where its price came from and can return to the bundle price.
+- Model list refresh: weekly per provider (interval and Check now in Settings › Models). New
+  models arrive disabled with one Inbox item; vanished models are marked and hidden after 30 days.
+- Command-line tools card in Settings › General: the `claude`, `codex`, `gh` and `git` binaries
+  in use, their versions and update commands; flags a CLI that a recent failure showed is too old.
+- Claude Code release channels in that card: stable and latest, with a suggestion to switch to
+  `claude-code@latest` when Homebrew's stable cask is older than a model needs.
+- "How this works" help on the MCP servers, Skills, Agents, Models and Autonomy pages.
+
+### Pull requests and reviews
+- **PRs tab**: Mine and Team sections, badges (review decision, requested, draft, CI) and an
+  activity filter that defaults to the last 7 days.
+- **Local AI reviews** of teammates' PRs by the Code Review Engineer persona (each issue
+  confirmed, very high confidence only), kept as searchable brain notes; re-review on new commits.
+- Teams and people: a team picker from `gh`, auto-subscription to members of selected teams, and
+  starred people's PRs in a Starred section above Team.
+- Drafts hidden by default; a draft notifies only when it is marked ready for review.
+- Bot PRs (Dependabot, Renovate, …) excluded by default, with a switch to include them. First-seen
+  PRs raise "review requested" only if recently active, so a wider list cannot flood the Inbox.
+- **Comment reviews on your own PRs**: the PR Comment Resolver persona drafts an action per thread
+  (reply, reply and resolve, resolve, code change or no action) plus findings; Perform posts the
+  approved replies and resolves threads. An Unresolved comments column on every PR.
+- Audit log of every write to GitHub; Markdown tables render.
+- Merge state badge (mergeable, checks failing, behind base, blocked or conflicts), since approved
+  does not mean mergeable.
+- **Conflict resolution**: on your own PR, a Claude Code agent merges the base branch in a
+  separate worktree and fixes the conflicted files; Brian checks no markers remain, commits
+  locally and writes a report. Push is confirmed, audited and never forced.
+- Merge and Close from the PR row, each behind a confirm.
+- **Post reviews to GitHub**: a review's Proposed review (overall comment, inline comments per
+  finding, recommended event) can be edited and posted as one GitHub review, or left pending.
+  Comments are validated against the line-numbered diff, falling back to file-level or overall.
+- **Processes tab** (replacing an earlier Ongoing tab): Running, Pending, Failed and Completed
+  jobs with expandable logs, Stop/Cancel, Retry and a limit of 3 concurrent model or agent jobs.
+  Failures in the PR table link to their log.
+- Actions menu on each PR row (disabled actions explain why), Stop next to it; fixed table columns.
+- Unresolved counts: your own and never-checked PRs first, refreshing per batch; a new PR used to
+  show "—" until the whole first poll finished.
+- Merged and closed PRs leave the table at once. A pushed conflict resolution clears its badge at
+  once, an older poll cannot restore stale state, and double-clicking Merge cannot merge twice.
+- **Agent reviews**: Claude Code reviews in a read-only checkout of the PR head, so it can confirm
+  issues outside the diff (Diff only mode and non-Claude accounts review the diff alone).
+  Line-tied questions become inline comments.
+- Review effort setting (default high) for reviews, comment reviews and conflict resolution.
+- Large diffs read per file: the diff is inlined only under 20k characters (a Settings › GitHub
+  value); above that, the model gets the changed files in review order and reads each file's diff.
+- Coding-agent prompt to copy from a comment review (all open threads or code changes only):
+  validate each comment, change code only where it holds, run tests, no commit, report per thread.
+- Readable refresh errors: what the failed GitHub call was doing and why, with a how-to-fix hint
+  and Details, instead of the whole command line. Timed-out searches retry with smaller pages.
+- Who reviewed: the review chip opens a popover of who approved, who asked for changes, who is
+  still requested and which reviews were dismissed.
+
+### Inbox
+- Notifications for your own PRs (approved, changes requested, comments batched, CI failed, merge
+  conflict, merged or closed) and team PRs (review requested, new PR).
+- Attention and Activity tiers: the badge counts attention only, Activity is a collapsed section,
+  and each kind is set to Attention, Activity or Off in Settings › GitHub.
+- Less noise: bots never reach attention (one row for bot comments, one per bot approver), starred
+  teammates' PR events do, direct review requests are told apart from team ones, and "ready to
+  merge" replaces separate approvals.
+- **Inbox as home**: one row per PR (summary, highest tier, event drawer), proposal and agent-run
+  rows with Approve / Reject / Open (also in the tray popover), and a source filter.
+- Auto-resolve on merge, close, new head, withdrawn request, resolved threads, comment review done.
+- Mutes (a PR, repo or author; 1 day, 1 week or forever) and quiet hours that suppress banners.
+- Ack on every row (proposals keep Reject); no Snooze or Mute buttons (mute from the PR's menu).
+- Mark all as read for the rows shown; proposals are skipped, because resolving one rejects it.
+- Inbox panel in Metrics, with "rarely opened" suggestions in Settings › GitHub.
+
+### Autonomy, proposals and agents
+- **Autonomy dial**: Settings › Autonomy sets one of four levels per task kind (Observe, Propose,
+  Act with approval, Act and report), with a "Set everything to Observe" panic button. It replaces
+  the "Allow Brian to post to GitHub" switch; new installs start at Observe (write buttons hidden).
+- **Proposals**: every external write goes through a proposal, and the dial decides whether it is
+  refused, waits for approval, runs now, or runs and is reported. Waiting proposals get Inbox rows
+  with Approve / Reject / Open, a "What it will do" preview and a 7-day expiry.
+- Proposal tracking: pending-proposal banners on the review, comment review and conflict pages;
+  audit rows carry the proposal id; executions show in Processes.
+- **Agents**: scheduled (cron) or event-triggered, with repo, author and label filters. Each run
+  is one turn in the agent's own conversation; flagged or failed runs raise Inbox items. An Agents
+  view (list, enable, Run now, editor, run history) and two disabled examples.
+- Autonomy page: a "What can Brian do on its own?" summary; every gate names and links its switch.
+
+### Tools, MCP and skills
+- **Tool registry**: nine built-in tools (web fetch; brain search, get and put; PR list, get, diff
+  and comments; a metrics summary) with validated inputs and 60 s timeouts; write tools go through
+  proposals. Tool loops on the Anthropic and OpenAI API backends (25 calls at most).
+- **Brian's MCP server**: a stdio server that gives `claude` and `codex` CLI turns the same tools.
+- **MCP client**: local (stdio) and remote HTTP servers, OAuth sign-in (discovery, dynamic
+  registration, PKCE, refresh), encrypted tokens and secret environment values, and JSON import.
+  External tools work from chat and agents on every backend.
+- MCP tools: per-tool on/off and write marking (marked writes become proposals); a needs-login
+  banner and Inbox item when a token is revoked or expires.
+- Tools in chat: a Tools chip in the composer (per conversation), collapsible tool call and result
+  blocks streamed live, a per-turn tool count and skip notices; a tool picker in the agent editor.
+- **Skills**: custom skills with supporting files, import and export, sync to the Anthropic
+  organisation and to Claude Code and Codex accounts, and a list of provider skills. A Skills chip
+  per conversation and on agents; files a skill produces appear as chips.
+- One "Tools & skills" settings tab (instead of separate MCP servers and Skills tabs) and one
+  skills switch on the autonomy dial (the per-account "Allow skills" switch is gone).
+
+### Pipelines
+- **PR pipelines on your own PRs**: stages for review (reviewer and validator passes), apply (fix,
+  tests, commit, push proposal), CI watch (failures become fix rounds), comments (reply proposals,
+  queued code changes) and a final gate (migration 23).
+- Limits and lifecycle: capped fix cycles ("Needs a human"), budgets, model diversity between
+  stages, resume after a restart, and auto-start when you open a PR or mark it ready for review.
+- Controls on your PR rows: Start, a status chip, Continue, Pause, Resume, Stop and a timeline
+  drawer; pipeline rows in the Inbox and a note page for reports.
+- Settings › Pipelines (a stage-card editor, one default pipeline) and Settings › Repos (clone,
+  default branch, test, lint and setup commands, pipeline).
+- Pipeline autonomy: stage writes use the push, comment-action and merge task kinds, never review
+  posting. A stage's override and the gate's merge level (default Act with approval) can only
+  lower a level; the cap is stored on the proposal so approving cannot exceed it (migration 24).
+- Test gate: the fix agent leaves unrelated tests alone, and a fix that edits them is not committed.
+- Shared worktree agent for conflict resolution and agent reviews (Claude Code or Codex, job logs
+  and usage, repo commands, local commit, audited push); Codex agent mode (sandboxed, no network).
+- Review Validator persona; repository tools for validators that run on API accounts.
+- Metrics: a Review precision tile and counts of pipelines that converged or gave up.
+
+### On-call
+- **OpsGenie alerts**: a monitor polls your open alerts, with P1/P2 banners that pass quiet hours.
+  Ack, note and close are proposals (Observe by default); Test query in Settings (migration 26).
+- Log sources: CloudWatch (AWS SSO profiles; an expired login raises one sign-in notice with Run
+  in Terminal), New Relic, and the alert's own notes and log; results capped at 20k characters.
+- **Runbooks**: ordered match rules with a built-in Default, variables, an editor with Test
+  against recent alerts, and Markdown import and export with YAML front matter (migration 27).
+- **Investigations**: the On-call Investigator persona follows the matching runbook, queries logs
+  under a tool and time budget, writes a report to the brain and proposes an ack, note or close as
+  the dial allows. The built-in "Investigate my alerts" agent ships enabled (migration 28).
+- Investigate ▾ and Open report on alert rows; re-run on an alert update when the runbook asks.
+- **On-call view**: a health strip, filters, the alerts table and a drawer (report, timeline,
+  notes, log, Ack / Add note / Close alert); Metrics tiles: median time to finding, verdict mix.
+- Alerts live in On-call, not the Inbox: alert rows, AWS sign-in notices and alert proposals, with
+  a nav badge. Proposals are approved in the alert's drawer; write failures show as banners.
+- **Only while on call**: status comes from the schedule (with the shift end) or a manual switch.
+  Off call: no events, banners, investigations or acks; alerts are fetched once a day by default,
+  the schedule checked every minute. Coming on call, open unacknowledged alerts count as new.
+- **Auto-ack while on call**: off until switched on; runs first after each poll, with retries and
+  a banner at 3 minutes unacknowledged; polls at most 60 s apart while it is on (migration 29).
+- **Incidents**: lookalike alerts are grouped by fingerprint, one investigation per incident
+  (migration 30). An incident takes alerts within 12 h of its last lookalike and reopens when it
+  recurs; investigations see related incidents of the last 24 h and can merge into one of them.
+- Alert-storm limit; grouped On-call rows; stale proposals retired after each poll.
+- **AWS CLI first**: a read-only `aws_cli` tool (secret and credential reads refused, no shell;
+  Brian sets profile, region and output) replaces the built-in CloudWatch tools in investigations
+  when `aws` is installed. Unedited copies of the investigator persona and Default runbook upgrade.
+- Fixes: investigations wait for the AWS CLI lookup; citations name `aws_cli`; reports with an
+  `## Alert` section parse.
+- Notes and attribution: nothing written to the alert system names Brian (writes are made as you;
+  auto-acks carry no note). An investigation adds a plain one- or two-sentence note (optional).
+- **Fixes for real alerts**: when an automatic investigation finds a real problem, a powerful
+  model (default Fable 5.1) plans a fix in read-only checkouts. Open PR implements it per repo,
+  gates on the repo's tests, commits as you and opens a draft PR (migration 31).
+- Fix repos: the runbook's repos, or else the configured repos that the alert and investigation
+  name (at most 5); when none is named, the plan asks for runbook repos.
+- **Atlassian connection**: Settings › On-call › Connect with offers My Atlassian account (Jira
+  Service Management Operations, with an email and a classic API token; no integration needed) or
+  an OpsGenie API key. Same alerts, schedules, auto-ack, notes and closes, all as you.
+- **Rootly connection**: a personal API key, so Brian reads and writes as you. Open alerts are
+  filtered with Brian's query syntax (default "mine": alerts that notified you), urgencies map to
+  P1–P5, and on-call status, acks, notes and resolves go through Rootly.
+
+### Discussions
+- **Discuss** on investigations, fix plans, PR reviews, comment reviews and agent notes: a chat
+  with the run's persona, model and tools, with read-only checkouts for code (migration 32).
+  Blocked while the run or its pipeline is going.
+- **Update findings**: the agent rewrites its output, saved as a new investigation, review,
+  comment review, fix plan or report next to the original; local only.
+- Opening message: one short, collapsed system message that links the output as a brain note; the
+  output goes to the model as context on every turn, and opening makes no GitHub calls.
+- Fix Planner, a new built-in persona; PR discussion checkouts are re-made when the head moves on.
+
+### Look and feel
+- Renamed to **Brian**, with a crane app icon, a full-width draggable title bar, and editable
+  account and provider names.
+- Auto / Light / Dark appearance switch.
+- Title bar: an opaque row with the crane mark; clicking the crane shows a 5 s speech bubble.

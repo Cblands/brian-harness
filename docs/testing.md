@@ -1,0 +1,279 @@
+# Testing
+
+Brian has three levels of checks: static checks (types, lint, formatting), unit tests, and an
+end-to-end smoke suite that drives the built app. This page says how to run each, what the smoke
+suite needs, and how to add tests. How the code is organised is in
+[architecture.md](architecture.md).
+
+## The checks
+
+| Command | What it checks |
+| --- | --- |
+| `npm run typecheck` | TypeScript, for the main and preload code (`tsconfig.node.json`) and the renderer (`tsconfig.web.json`). |
+| `npm run lint` | ESLint and a Prettier format check. |
+| `npm test` | The unit tests in `test/`, with vitest. |
+| `npm run smoke` | Builds the app, then runs the default end-to-end suite against it. Opens real windows and takes several minutes. |
+
+Run the first three before every commit. Run the smoke suite when a change touches the user
+interface, IPC, startup, or anything the unit tests cannot see, and add the flag for the area you
+changed (see the table below). Continuous integration runs the static checks, the unit tests and a
+build on macOS; it does not run the smoke suite, because that needs a display and installed
+command-line tools.
+
+## Unit tests
+
+Unit tests live in `test/*.test.ts` and run with vitest in a Node environment.
+
+```sh
+npm test                                  # every test
+npm test -- test/proposals.test.ts        # one file
+npm test -- -t "expires"                  # tests whose name matches
+```
+
+`npm test` is `ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run`. That runs
+vitest inside Electron's own copy of Node instead of the Node on your `PATH`. The reason is the
+native SQLite module: `npm install` rebuilds better-sqlite3 for Electron (the `postinstall` script
+runs `npm run rebuild`), and a module built for Electron's Node cannot be loaded by a different
+Node version. Running `npx vitest` directly fails with a module-version error for the same reason.
+If the tests fail to load better-sqlite3 after you change Node or Electron versions, run
+`npm run rebuild`.
+
+Electron downloads its binary the first time it is used, not during `npm install`. If the first
+`npm test` on a fresh clone has no network, run `node node_modules/electron/install.js` while
+online.
+
+### Writing a unit test
+
+Most services take their dependencies as an object of narrow interfaces, so a test builds the real
+service with a real database and stubs only the edges.
+
+- **Database.** `testDb()` from `test/helpers/db.ts` gives a fully migrated and seeded in-memory
+  database with its repositories and an event tracker. Use it instead of mocking SQL. The same
+  file has `prRow()` for a pull request row and `eventCount()` for counting recorded app events.
+- **No `electron` imports.** The tests run in Node, where the `electron` module is only a path to
+  the binary. Do not import the app entry, the wiring in `src/main/app/`, the tray, the
+  notification centre or the Keychain-backed secret stores. Pass a small object instead, for
+  example `notifier: { notify: () => true }` or a `secrets` object with `get` and `has`.
+- **Model calls.** `FakeBackend` in `test/helpers/backends.ts` replays a scripted list of events
+  and records the requests it was given; `testRegistry()` wraps one or more of them, and
+  `testOrchestrator()` in `test/helpers/orchestrator.ts` builds the orchestrator around them. For
+  a service that takes the model turn as a function (review follow-up, investigations), pass a
+  stub.
+- **GitHub.** `GhClient` accepts a replacement for running `gh`, and most services depend on a
+  `Pick<GhClient, ...>`, so a plain object with the methods used is enough.
+- **Helpers.** `test/helpers/writes.ts` (`makeWrites`) builds the proposals queue with the GitHub
+  executors and write buttons wired as the app wires them, for tests that end in a write.
+  `test/helpers/ghLight.ts` (`lightSearch`) adds the two-step PR poll on top of a fake that only
+  answers full searches.
+- **Fake servers.** The servers in `e2e/fakes/` export start functions and are used by unit tests
+  too (on-call providers, log sources, MCP, the model catalogue).
+- **Fixtures.** `test/fixtures/` holds data files, such as a settings export used by the import
+  tests.
+- **Git.** Tests for worktrees and conflict resolution create real repositories in a temporary
+  folder and run real `git`.
+
+Things that catch people out:
+
+- Quiet hours are on by default (evenings and weekends), so a test that expects a banner must set
+  them.
+- `test/db.test.ts` asserts the latest `user_version`. Update it when you add a migration.
+- `test/portability.test.ts` fails if your git name or email, your user name, your home folder or
+  any absolute home path appears in `src/`, `scripts/`, `test/` or the top-level configuration
+  files. Use invented names (`acme/web`, `me@example.com`) and paths under a temporary folder.
+
+## The smoke suite
+
+The smoke suite starts the built app with Playwright's Electron support and checks it from the
+outside: it clicks through the user interface, calls IPC channels through `window.harness`, and
+reads a few values from the main process. It lives in `e2e/`: `smoke.mjs` is the runner, the
+checks are in `areas/`, one file per feature, and the shared helpers are in `lib/` (see
+[Where the checks live](#where-the-checks-live)).
+
+```sh
+npm run smoke                       # build, then the default suite
+npm run smoke -- --oncall           # default suite plus the on-call area
+npm run smoke -- --gh-events --oncall
+
+npm run build                       # or run the steps yourself:
+node e2e/smoke.mjs out-smoke [flags]
+```
+
+`npm run smoke` is `npm run build` followed by `node e2e/smoke.mjs out-smoke`. The first argument is
+an output folder: each area gets its own profile folder inside it, and screenshots are saved
+there. Run the script from the repository root, because it resolves `out/`, `e2e/` and `test/`
+paths from the working directory. It prints one `PASS` or `FAIL` line per check with the observed
+value, then a total, and exits with status 1 if any check failed.
+
+How it stays away from your data:
+
+- Every launch sets `BRIAN_USER_DATA` to a profile folder under the output folder, so your real
+  data folder is never opened, and `BRIAN_TEST=1`, which turns on the test switches below.
+- Models are played by a local mock of an OpenAI-compatible server
+  (`e2e/fakes/mock-provider.mjs`), added in each profile as a custom provider with no key. It
+  recognises Brian's built-in prompts by their opening words and answers with canned reviews,
+  investigations and verdicts. If you change the first line of a built-in prompt, update the
+  mock.
+- Outside services are played by the fake servers in `e2e/fakes/`.
+- By default no model is called and nothing is sent to a real service. The default suite does
+  create two accounts on your machine's default `claude` and `codex` logins to check usage sync;
+  that reads local login state and the Codex session log and makes no model call.
+
+The suite opens windows and takes focus, so do not type while it runs. Do not run two copies with
+the same output folder.
+
+### Modes
+
+The default checks always run. Each flag adds an area; flags can be combined.
+
+| Flag | What it covers | What it needs |
+| --- | --- | --- |
+| (none) | First-run wizard start; IPC payload validation; a custom provider and its model list; provider and model delete rules; settings export, wipe and import; the Autonomy page; themes; the popover; Metrics; usage sync; the brain (sqlite-vec loading, embedding backfill, hybrid search, auto-context, digests, trimming); agents on schedules and events; the tool registry; stdio and OAuth MCP servers; skill sync; the model catalogue refresh. | `claude` installed and logged in (one usage-sync check). |
+| `--onboarding` | The whole setup wizard: skipping every step, running setup again, the model test, the GitHub test while logged out, quitting and resuming, the logs step, finishing. | Nothing extra. |
+| `--reset` | Full reset: refused from the popover and without the typed word, both dialogs and the delay, the restart into an emptied folder, and a marker naming another folder being ignored. | Nothing extra. |
+| `--gh-events` | PR events played through the fake `gh`: inbox rows and tiers, reviews and drafts, posting, comment reviews, review follow-up, discussions, merge and close, the Processes tab, the tools card. Also runs `--pipeline`. | `git`, `claude` (the tools card compares its version). |
+| `--pipeline` | A PR pipeline against the fake `gh` and a local git origin: review, validation with a test run, pauses and Continue, stop, and resuming a run after a restart. | `git`. |
+| `--oncall` | Alerts from the fake on-call server through all three providers; on-call status; investigations that read logs and New Relic; proposals and audit rows; automatic acknowledgement; incidents and the storm limit; expired AWS logins; discussions. | The `aws` command-line tool, version 2.32.14 or newer. |
+| `--agent-minutes` | An agent on a literal every-minute schedule. Adds about three minutes. | Nothing extra. |
+| `--github` | The PRs tab against your real GitHub account: team members, one poll, badges compared with `gh pr view`, and one small review. | `gh` logged in; `claude` logged in; `BRIAN_SMOKE_GH_TEAM=org/team` and `BRIAN_SMOKE_GH_TEAMMATE=login`. Reads your real PRs and spends a little on one review turn. Posts nothing. |
+| `--live` | Adds real model turns to whichever areas run: chat across accounts and failover in the default suite, the conflict agent with `--gh-events`, a full pipeline with `--pipeline`, an investigation and a fix with `--oncall`. | `claude` and `codex` logged in on their default logins. Spends real usage on small turns. Repositories and PRs are still local fakes. |
+| `--app <path>` | Runs the same checks against a packaged build, for example `dist/mac-arm64/Brian.app/Contents/MacOS/Brian`, instead of `out/main/index.js`. | A build from `npm run dist`. A step that stores a secret can stall on the first macOS Keychain prompt. |
+
+`--github` and `--live` are the only modes that use real accounts. The team and teammate for
+`--github` come from the environment so that nothing personal is committed.
+
+### Command-line tools
+
+Some checks compare what the app reports with what is installed, so they fail when a tool is
+missing. This is expected on a machine without the tool; it is not a bug in the app.
+
+| Tool | Needed by |
+| --- | --- |
+| `git` | `--gh-events`, `--pipeline`, and `--oncall --live` (the fix checks). |
+| `claude` | The default suite (logged in), `--gh-events`, and every `--live` and `--github` run. |
+| `codex` | `--live` only. The default suite reads the Codex session log if there is one and passes without it. |
+| `gh` | `--github` only. Everywhere else the fake `gh` is used, or `gh` is deliberately logged out through an empty `GH_CONFIG_DIR`. |
+| `aws` | `--oncall`. The checks expect the investigation to cite the AWS CLI; without it the app falls back to the SDK tools and those checks fail. |
+
+### The fake servers
+
+| File in `e2e/fakes/` | Stands in for | How the app is pointed at it |
+| --- | --- | --- |
+| `fake-gh.mjs` | The GitHub command-line tool. Answers only the `gh` calls Brian makes, from a JSON state file the suite edits between polls. | `BRIAN_GH_BIN`, `BRIAN_FAKE_GH_STATE` |
+| `fake-opsgenie.mjs` | OpsGenie's alert API, and the same state served as Jira Service Management Operations and as Rootly. | `BRIAN_OPSGENIE_URL`, `BRIAN_ATLASSIAN_URL`, `BRIAN_ROOTLY_URL` |
+| `fake-aws.mjs` | CloudWatch Logs and metrics. Also writes an isolated AWS configuration with one working profile and one expired single sign-on session. | `AWS_ENDPOINT_URL_CLOUDWATCH_LOGS`, `AWS_ENDPOINT_URL_CLOUDWATCH`, `AWS_CONFIG_FILE`, `HOME` |
+| `fake-newrelic.mjs` | New Relic's NerdGraph endpoint. | `BRIAN_NEWRELIC_URL` |
+| `fake-openai.mjs` | An OpenAI-compatible provider whose model list can change, for the catalogue refresh. | Added as a custom provider |
+| `fake-mcp-stdio.mjs` | A local stdio MCP server with a read tool, a pretend write and a tool declared destructive. | Added as an MCP server |
+| `fake-mcp-oauth.mjs` | A remote MCP server behind OAuth, with client registration, PKCE, refresh and revocation. | Added as an MCP server; `BRIAN_OAUTH_AUTOAPPROVE` |
+| `mock-provider.mjs` | The model: an OpenAI-compatible provider with chat, a model list and embeddings, started inside the suite's own process. | Added as a custom provider |
+
+### Where the checks live
+
+`e2e/smoke.mjs` is the runner. It reads the flags, starts the mock model and calls the areas in a
+fixed order: the default suite first, then one block per flag. It holds no checks of its own.
+
+| Folder | What is in it |
+| --- | --- |
+| `e2e/areas/` | The checks, one file per feature. A file exports one or more async functions that take a context object. |
+| `e2e/lib/` | The shared harness: `check.mjs` (reporting), `app.mjs` (`launch` and `withApp`), `wait.mjs` (`sleep`, `waitFor`, `waitTurn`), `ipc.mjs` and `ui.mjs` (small helpers), `git.mjs`, and the two scripted worlds, `github-world.mjs` for the fake `gh` and `oncall-world.mjs` for the on-call fakes. |
+| `e2e/fakes/` | The mock model and the fake servers above. |
+
+The areas, in the order they first run:
+
+| File in `e2e/areas/` | What it checks | Runs with |
+| --- | --- | --- |
+| `first-run.mjs` | The wizard's start on an empty profile, the bottom bar, backends, the tray, IPC payload validation. | (none) |
+| `providers-and-models.mjs` | A custom provider and its model list, a priced turn, the delete rules. | (none) |
+| `settings.mjs` | The Settings tabs, in-page help, the Autonomy page, the Pipelines editor, themes. | (none) |
+| `live.mjs` | Real chat turns across accounts, failover, abort, Brian's MCP server from both command-line tools, a synced skill. | `--live` |
+| `config-export-import.mjs` | Settings export, then import into a wiped profile. | (none) |
+| `popover.mjs` | The tray popover. | (none) |
+| `metrics.mjs`, `usage-sync.mjs` | The Metrics page; usage sync on the default logins. | (none) |
+| `brain.mjs` | sqlite-vec loading, embedding backfill, search, auto-context, digests, the built-in brain agents, trimming. | (none) |
+| `tools-and-mcp.mjs`, `skills.mjs`, `model-catalogue.mjs`, `agents.mjs` | Tools in chat and the registry; stdio and OAuth MCP servers; skill sync and the Skills chip; the catalogue refresh; agents on schedules and events. | (none); `--agent-minutes` adds one check to `agents.mjs` |
+| `github.mjs` | The PRs tab against your real GitHub account. | `--github` |
+| `pull-requests.mjs`, `pr-inbox.mjs` | Settings › GitHub, the PR list, merge and close, the reviewers chip, a failed refresh; PR events as Inbox rows and their tiers. | `--gh-events` |
+| `comment-reviews.mjs`, `reviews.mjs`, `review-follow-up.mjs`, `conflicts.mjs` | Comment reviews and their actions; review drafts, posting, a failing review; followed threads; merge-state badges and conflict resolution. | `--gh-events` |
+| `discussions.mjs` | Discuss and Update findings, for a PR review and for an investigation. | `--gh-events`, `--oncall` |
+| `pipelines.mjs` | A PR pipeline from start to a resumed run. | `--pipeline`, `--gh-events` |
+| `on-call-alerts.mjs`, `on-call-view.mjs`, `on-call-incidents.mjs`, `on-call-providers.mjs` | Alerts, investigations, acknowledgement and on-call status; the On-call view; incidents and the storm limit; JSM Operations and Rootly. | `--oncall` |
+| `on-call-live.mjs` | A real investigation and a fix PR against a local origin. | `--oncall --live` |
+| `onboarding.mjs` | The whole setup wizard. | `--onboarding` |
+| `reset.mjs` | Full reset. | `--reset` |
+
+There are two kinds of area. One launches its own app and closes it: `brain.mjs`,
+`pipelines.mjs`, `onboarding.mjs`, `reset.mjs`, `github.mjs`, `on-call-live.mjs` and the import
+half of `config-export-import.mjs`. The others share one launched app with their neighbours,
+because each builds on what the one before left behind: the runner opens the app in a
+`withApp(...)` block and calls them in order. The PR areas share one app and one fake GitHub; the
+on-call areas share one app and one set of fake services. Inside such a block the order matters,
+and a value a later area needs from an earlier one (the mock account, the posted review, the
+first alert) is returned by the earlier area and passed on by name in the runner. If an area
+throws, the block ends there with one failed check named `<block> completed`, and the next block
+starts clean.
+
+Every area function receives the run's context: `outDir`, `flags`, `mock` (its `base` URL and the
+`requests` it has received), `launch`, and the main `profile` folder. Areas inside a `withApp`
+block also receive that app: `app`, `page`, `invoke`, `shot`, `nav`, `tab`, `trayTitle`,
+`livePids` and `harnessTest`.
+
+### Adding a smoke check
+
+Look for the area by feature name in the table above, not by position in a file, and add the
+check where the state it needs already exists.
+
+- A check is `check(name, ok, detail)` from `e2e/lib/check.mjs`. The name should state the
+  behaviour, and the detail should show the observed value so a failure can be read from the
+  output alone.
+- `launch(profile, { wipe, env, onboarding })` starts the app on a profile folder and returns the
+  page, an `invoke(channel, payload)` helper and navigation helpers. Launches skip the setup
+  wizard unless `onboarding: true` is passed, so an area that tests setup must opt in.
+- Prefer `invoke` for setting up state and reading results, and the page for what only the user
+  interface can show. Find elements by role, visible text or `data-testid`; add a test id when
+  text alone is ambiguous.
+- Main-process values that have no IPC channel are read through `globalThis.__harnessTest`, a
+  small set of read-mostly hooks (tray title, live subprocess ids, banner count, activity event
+  counts, audit rows, emitting a bus event) that exists only when `BRIAN_TEST=1`.
+  `harnessTest(name, ...args)` calls one by name.
+- `flatInbox()` in `e2e/lib/ipc.mjs` expands one-row-per-PR inbox items into their events, for
+  checks that look for a kind of event.
+- The mock provider always answers as the model `mock-large`, and usage is priced by the model
+  that served the turn. A check on cost must set a price for `mock-large`.
+- In the on-call areas, the storm limit is raised at the start because many investigations begin
+  within a few minutes. Alerts meant to start their own investigation need a message that no open
+  alert shares, or they correctly join that alert's incident.
+- Those areas also override `HOME` for the fake AWS login cache, which hides the default `claude`
+  login; `on-call-live.mjs` relaunches without the override.
+
+To add a feature's checks as a new area, create `e2e/areas/<feature>.mjs` exporting an async
+function, then import it in `e2e/smoke.mjs` and call it where it should run. If it can stand
+alone, give it its own profile folder under `outDir`, launch inside the function, and close the
+app in a `finally`; `brain.mjs` shows the pattern. If it needs the state of an existing block,
+call it inside that block and take what it needs from the context. Removing a feature is the
+reverse: delete its file and its lines in the runner, and check that no later area in the same
+block used what it returned.
+
+## Environment variables
+
+Brian reads the variables below. Those marked "test builds" are ignored unless `BRIAN_TEST=1`, so
+they cannot redirect a normal run. A new test switch must follow the same rule.
+
+| Variable | When read | Effect |
+| --- | --- | --- |
+| `BRIAN_USER_DATA` | Always | Use this folder as the data folder instead of `~/Library/Application Support/Brian/`. |
+| `BRIAN_TEST` | Always | `1` marks a test build: enables the switches below and the `__harnessTest` hooks, and turns off the brain's background work and repository discovery unless asked for. |
+| `BRIAN_ONBOARDING` | Test builds | `skip` keeps the setup wizard from opening by itself. |
+| `BRIAN_BRAIN_BACKGROUND` | Test builds | `1` runs the brain's background work (digests, episodic notes, briefs) as a normal build would. |
+| `BRIAN_REPO_DISCOVERY` | Test builds | `1` allows repository discovery, which scans the real home folder for clones. |
+| `BRIAN_OAUTH_AUTOAPPROVE` | Test builds | `1` follows an MCP server's OAuth redirect directly instead of opening the browser. |
+| `BRIAN_CI_POLL_MS` | Test builds | How often a pipeline's CI-watch stage polls, in milliseconds. |
+| `BRIAN_OPSGENIE_URL`, `BRIAN_ATLASSIAN_URL`, `BRIAN_ROOTLY_URL` | Test builds | Base URL for each on-call provider. |
+| `BRIAN_NEWRELIC_URL` | Test builds | The NerdGraph endpoint. |
+| `BRIAN_AWS_BIN` | Test builds | Path to use for the `aws` command-line tool. |
+| `BRIAN_NO_RELAUNCH` | Test builds | `1` makes a full reset exit without relaunching, because Playwright cannot follow a relaunch. |
+| `BRIAN_GH_BIN` | Always | Path to use for `gh`. Meant for tests only; note that it is not limited to test builds. |
+| `BRIAN_PRICES_BUNDLE` | Always | Path to a price table to use instead of the shipped one. Meant for tests only; also not limited to test builds. |
+| `BRIAN_MCP_TOKEN_FILE` | Internal | Set by Brian for its own MCP server process; names the file holding that turn's token. Not for manual use. |
+
+Read by the suite, not by the app: `BRIAN_FAKE_GH_STATE` (the fake `gh`'s state file), and
+`BRIAN_SMOKE_GH_TEAM` and `BRIAN_SMOKE_GH_TEAMMATE` (the `--github` mode).

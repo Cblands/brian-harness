@@ -1,0 +1,142 @@
+# Known gaps
+
+This page lists what Brian does not do yet, what has only been tested against stand-ins, and
+limits you may run into. Each entry was checked against the code. Planned features are in the
+[Roadmap](roadmap.md), and the reasons behind design choices are in [Decisions](decisions.md).
+
+## Building and installing
+
+- **No published builds.** Brian is built from source. `npm run dist` makes an app and a disk
+  image for the Mac it runs on (Apple Silicon or Intel). They carry an ad-hoc signature and are
+  not notarised, so a copy moved to another Mac has to be allowed in **Privacy & Security**
+  before it opens.
+- **Keys do not carry over between a development run and a packaged build.** Stored secrets are
+  encrypted for the app identity that saved them. A key saved by one shows as "needs
+  credentials" in the other and must be entered again.
+- **Keychain prompt.** The first time a locally built app stores a secret, macOS can ask for
+  access to the Keychain.
+- **No cross-architecture builds.** npm installs the native modules (SQLite and its vector
+  extension) for the build machine only, so `npm run dist` builds for that architecture. Build on
+  the kind of Mac you want to run it on.
+- **Reset leaves two things behind.** A worktree made from a checkout you mapped in
+  **Settings › Repos** stays registered in that checkout until you run `git worktree prune`
+  there. The Keychain item that holds the encryption key is not removed; with the database gone
+  it protects nothing.
+- **The reset dialog mentions Slack** among the services it does not touch. Slack is not
+  connected in this version.
+
+## Accounts, usage and prices
+
+- **Codex does not report the model it used.** Turns on "Default model" are recorded as
+  unpriced.
+- **An aborted subscription turn records no usage.** The command-line tool sends its usage at
+  the end, so the partial cost of a stopped turn is lost.
+- **A tool loop that fails partway records no usage for the steps that completed.** The error
+  ends the turn.
+- **Prices are not fetched.** No provider has a pricing API. Prices come from a file bundled with
+  each release, and a model the file does not know arrives unpriced. The bundled OpenAI prices
+  were taken from a summarised pricing page; check them in **Settings › Models**.
+- **A new model can need a newer Claude Code** than Homebrew's stable `claude-code` cask
+  provides. The command-line tools card shows the update command, which may switch to
+  `claude-code@latest`.
+- **Not exercised:** continuing one subscription's session with a different model.
+
+## Chat, tools and skills
+
+- **`web_fetch` does not pin DNS results.** It checks the address before fetching and on every
+  redirect, but does not hold on to the address it checked. See
+  [Decisions](decisions.md#tools-mcp-and-skills).
+- **Skills that run scripts do not work on Claude Code accounts.** Skill turns there have no
+  shell tool.
+- **The list of Claude Code's bundled skills is fixed** in each release and may be out of date.
+- **Skill turns on API-key accounts were tested only against a local mock** of the provider's
+  Messages, Files and Skills endpoints.
+
+## Inbox and autonomy
+
+- **The audit log has no page.** Every write is recorded in the `audit_log` table, but reading
+  it means opening the database with a SQLite tool.
+- **Mutes last a week.** A pull request, a repository or an author can be muted for a week and
+  unmuted in **Settings › GitHub**. There is no other duration.
+- **Placeholder task kinds.** `slack.post`, `gmail.label`, `gmail.send`, `jira.comment` and
+  `jira.transition` appear in **Settings › Autonomy**, but nothing uses them yet.
+
+## Pull requests
+
+- **Diff-only reviews see little.** A review on an account that is not a Claude subscription, or
+  with review mode set to diff only, is given the description, the commits and the diff. It
+  cannot read the rest of the repository.
+- **Agent reviews do not run tests or builds.**
+- **Posted reviews are anchored to the commit that was reviewed.** If the pull request moved
+  since, GitHub can show the comments as outdated. The page warns and suggests a re-review.
+- **Comment reviews never change code.** A "code change" recommendation posts only its reply.
+  The model sometimes writes "See below" in the document's response column in place of the reply
+  text; the actions panel always has the full reply.
+- **Conflict resolution needs a Claude subscription account** and does not run the project's
+  tests. The report suggests checking the worktree before pushing.
+- **Agent review cost on large pull requests has not been measured.** Diffs over 20,000
+  characters are not put in the prompt; the agent reads them file by file.
+
+## Pipelines
+
+- **Tested only against stand-ins.** Pipelines were verified end to end against a scripted `gh`
+  and a local git remote, not on a real GitHub pull request.
+- **Stage skills and extra tools reach only passes on API-key accounts.** Passes on Claude Code
+  and Codex ignore them.
+- **The budget is checked between stages,** so one stage can overshoot it.
+- **An answer that cannot be parsed pauses the run.** This applies to reviewer and validator
+  passes. **Resume** tries again.
+- **A fix is committed untested when the repository has no test command.** The lint command's
+  result is logged but does not block the commit.
+
+## On-call
+
+- **Tested only against stand-ins.** The alert providers, CloudWatch and New Relic were verified
+  against fakes built from the vendors' documented formats, not against real accounts. Details
+  that remain unconfirmed for OpsGenie: whether `owner:` in a query takes the email address or
+  another form of the user name, and whether the schedules endpoint lists schedules you are on
+  through a team. If it does not, name your schedules in **Settings › On-call**.
+- **Shift ends** are known only for the periods where the schedule's timeline names you.
+- **OpsGenie's REST API ends on 2027-04-05.** Use Jira Service Management or Rootly after that.
+- **Automatic acknowledgement needs Brian running and the Mac awake.** Nothing is acknowledged
+  while the app is closed or the Mac sleeps, and your alert provider escalates as usual. Brian
+  polls and does not receive webhooks, so an acknowledgement lands up to one poll (60 seconds by
+  default) after the alert opens.
+- **Incident grouping is a heuristic.** Alerts that describe one outage in different words are
+  separate incidents unless an investigation says they are the same.
+- **An investigation interrupted by quitting is marked failed** on the next launch. It is not
+  resumed.
+- **Fixes** were verified with real git and a scripted agent, and with Claude Code against a
+  local repository and a scripted `gh`, not on a real GitHub repository. They need a Claude Code
+  or Codex subscription account. The investigation's cost limit does not apply to them: planning
+  may run for 20 minutes and implementing for 30 minutes per repository.
+- **Run in Terminal** needs the AWS CLI on Terminal's `PATH`.
+- **Posting findings to Slack** is on the [Roadmap](roadmap.md).
+
+## Brain
+
+- **Background features spend tokens.** The two brief agents each run one turn every weekday on
+  the agent's model (Auto by default). Episodic notes cost one cheap-model call per finished
+  pipeline run, investigation, follow-up check or prompt agent run. Pick a cheaper model for the
+  briefs on the Agents page, or switch features off in **Settings › Brain**.
+- **Automatic context uses a fixed similarity threshold** and, without embeddings, a count of
+  matching words. Tune it in **Settings › Brain** if it adds too much or too little.
+- **With embeddings on, query text leaves your Mac.** The text of every brain search and of every
+  message that automatic context searches for is sent to the embedding account, with strings that
+  look like secrets redacted.
+- **Tested only against mocks.** Prompt caching, context trimming, embeddings, digests, episodic
+  notes, voice examples, consolidation and briefs were verified against mock provider endpoints,
+  not against a live provider.
+
+## Setup wizard
+
+- **Some paths were not exercised end to end:** using an existing Claude Code or Codex login, a
+  model test on a real subscription, the alert query test against a real on-call account, and
+  `aws sso login` from the Logs step. The wizard was tested against a mock provider, a logged-out
+  `gh` and a scripted AWS CLI.
+
+## Metrics
+
+- **Some counters never move.** Nothing records `pr_opened` or `ticket_picked_up`, so the **PRs
+  opened** tile stays at zero. The Slack and email events and the **Drafts created** tile wait
+  for those features.

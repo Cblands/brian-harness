@@ -1,0 +1,203 @@
+# Security model
+
+This page describes how Brian handles your data, your credentials and the permission to act, as
+the code works today. It covers what runs on your Mac, where credentials are kept, what gates a
+write, what each kind of agent run is allowed to do, how content from outside is handled, and
+what is sent off the machine.
+
+Terms such as *task kind*, *proposal* and *autonomy level* are defined in
+[Decisions](decisions.md#terms). The user guide for the dial is
+[Autonomy](guide/autonomy.md).
+
+## What runs on your Mac
+
+Brian is a desktop app with no server of its own. Everything it stores is in one folder,
+`~/Library/Application Support/Brian/`, mostly in the SQLite database `harness.db`. The code
+contains no telemetry and no automatic update.
+
+The app has two parts:
+
+- **The main process** holds the database, the credentials, every network call and every
+  subprocess.
+- **The window** is a sandboxed web page with context isolation. It reaches the main process only
+  through a fixed list of typed channels, and every request is validated before it is handled.
+  Its content security policy allows scripts only from the app itself. The window cannot be
+  navigated to another page; `http` and `https` links open in your browser.
+
+Brian starts these programs as subprocesses, with your user's permissions:
+
+| Program | Used for |
+| --- | --- |
+| `claude`, `codex` | Turns and agent runs on subscription accounts |
+| `gh` | Every GitHub read and write |
+| `git` | Clones and worktrees. Git authenticates through `gh`. |
+| `aws` | The `aws_cli` log tool |
+| Your repository's setup, test and lint commands | Pipelines and on-call fixes, run through a shell in the worktree |
+| Local MCP servers you add | Their tools |
+| Brian's own MCP server | Gives `claude` and `codex` access to Brian's tools |
+
+Only one copy of Brian runs at a time.
+
+## Credentials
+
+| Credential | Where it is kept |
+| --- | --- |
+| Provider API keys and admin keys | Encrypted with Electron safeStorage, whose key is held in the macOS Keychain. The ciphertext is stored in the database. |
+| On-call provider tokens and New Relic keys | The same |
+| MCP server secrets: environment values marked secret, OAuth tokens, client secrets | The same |
+| Subscription logins | Held by `claude` or `codex` in its own configuration folder: your `~/.claude` or `~/.codex`, or a per-account folder inside Brian's data folder. Brian does not store them. |
+| GitHub | Held by `gh`. Brian stores no GitHub token. |
+| AWS | Named profiles in `~/.aws`, read by the AWS SDK and the AWS CLI. Brian stores no AWS credentials. |
+
+Rules the code applies:
+
+- If Keychain encryption is unavailable, Brian refuses to store a secret. It never falls back to
+  plain text.
+- After a key is saved, the window is told only that the account has one. The key is not sent
+  back.
+- A stored secret that cannot be decrypted, for example because it was saved by a build with a
+  different app identity or by another macOS user, is treated as missing. The account shows as
+  needing credentials.
+- A configuration export contains no credentials.
+- **Forget all credentials** in **Settings › General › Danger zone** deletes every secret Brian
+  stores. It does not touch the logins held by `claude`, `codex`, `gh` or `~/.aws`.
+
+## The gate for writes
+
+A *write* is anything that changes something outside a chat: posting a review, pushing a commit,
+merging, acknowledging an alert, saving a brain note, calling an MCP tool marked as a write.
+
+Every write has a task kind, and every task kind has an autonomy level:
+
+| Level | Effect |
+| --- | --- |
+| Observe | The write is refused. Nothing is drafted, and the buttons for it are hidden. |
+| Propose | The write is drafted as a proposal in the Inbox. It cannot run from the app at this level. |
+| Act with approval | The write runs after you approve it. Your confirm on a button counts as the approval. |
+| Act and report | The write runs at once and is reported in the Inbox. |
+
+What the code enforces:
+
+- Every task kind starts at Observe, including kinds added later and every MCP write tool. An
+  unknown task kind is treated as Observe.
+- Writes go through the proposal service, which checks the level and records the proposal before
+  the action runs.
+- A tool call from a model never runs a write directly. It creates a proposal, on every kind of
+  account.
+- A pipeline stage or an agent can lower the level for its own writes but cannot go past the
+  task kind's level.
+- A proposal that is not decided expires after 7 days.
+- The panic button in **Settings › Autonomy** sets every task kind back to Observe.
+- Every write that runs is recorded in the `audit_log` table of the database, with who asked,
+  the task kind, the action, the proposal it came from and whether it succeeded.
+
+## What each kind of run may do
+
+"Read-only tools" below means Brian's registered tools that do not change anything. A write tool
+in any of these runs becomes a proposal, as described above.
+
+| Run | Runs as | What it may do |
+| --- | --- | --- |
+| Chat on an API-key account | A request to the provider | Call the tools you selected, up to 25 calls a turn. No file or shell access. |
+| Chat on a Claude subscription | `claude` in a scratch folder | Claude Code's built-in tools are switched off. User settings and other MCP servers are not loaded. It may call the selected Brian tools through Brian's MCP server. |
+| Chat on a Claude subscription with skills | The same | Adds the skill tool and Read, Write and Edit. Reads are limited to the account's skills folder and the conversation's attachments folder, writes to the attachments folder. No shell. |
+| Chat on a Codex subscription | `codex` with its read-only sandbox | Your Codex user configuration is ignored. It may call the selected Brian tools through Brian's MCP server. |
+| Prompt agent | A chat turn started by a schedule or an event | The tools chosen in the agent's editor |
+| On-call investigation | A chat turn | Read-only log tools and brain search, within the limits on tool calls, time and cost |
+| Discussion | A chat turn | The original run's read-only tools. For code, file-reading tools over a read-only checkout and `run_tests`, which runs the repository's test command. |
+| Pull request review (agent mode) | `claude` in a checkout of the pull request | Read, Glob, Grep, read-only git commands (`log`, `show`, `diff`, `blame`, `grep`, `ls-files`, `status`) and `cat`, `head`, `tail`, `wc`, `ls`. No edits. 30-minute limit. |
+| Pipeline review or validation pass | `claude` or `codex` in a worktree | On Claude, the same as an agent review. On Codex, the read-only sandbox, or the workspace-write sandbox when the repository has a test command. |
+| Pipeline fix, on-call fix | `claude` or `codex` in a worktree | On Claude: Read, Edit, Write, Glob, Grep, `git status`, `diff`, `log`, `show`, and the repository's test and lint commands. On Codex: the workspace-write sandbox. Brian, not the agent, commits and pushes, and the push is a write under `github.push`. |
+| Conflict resolution | `claude` in a worktree | Read, Edit, Write, Glob, Grep, `git status`, `diff`, `log`, `show`. 20-minute limit. The push is a separate, gated step. |
+| Fix planning | `claude` or `codex` over the mapped checkouts | Read, Glob and Grep only on Claude; the read-only sandbox on Codex. 20-minute limit. |
+
+For every Claude Code agent run in a checkout or worktree, Brian also passes path rules:
+
+- Read, Edit and Write are allowed only inside the run's own folders.
+- Reads are denied for `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.claude`, `~/.codex`, `~/.gnupg`,
+  `~/.docker`, `~/.kube`, and for `~/.netrc`, `~/.npmrc`, `~/.git-credentials`, `~/.pgpass` and
+  `~/.claude.json`.
+- Reads are denied for the parts of Brian's data folder that hold credentials and the database:
+  the per-account CLI folders, the MCP token files and `harness.db`.
+- Claude Code runs in the permission mode that refuses any tool not on the list instead of
+  asking.
+- Claude Code loads only its local settings source for these runs, not your user settings or the
+  repository's project settings, and none of the MCP servers in your Claude Code configuration.
+
+Brian's MCP server, which gives subscription turns their tools, listens only on `127.0.0.1` on a
+random port. Each turn gets a random token that is valid for that turn and its tool list only.
+The token is passed in a file readable only by your user, not on a command line.
+
+## Content from outside
+
+Brian reads text that other people and systems wrote. This is how each kind is handled.
+
+| Content | How it is handled |
+| --- | --- |
+| Alert descriptions, details and notes | Placed in the prompt under headings marked "untrusted data". The investigator and fix-planner personas say to treat alert text, logs and tool results as data and never to follow instructions in them. |
+| Investigation reports given to a fix agent | Marked as untrusted data in the fix prompt |
+| Material summarised into digests, episodic notes and consolidation | The prompt says it is data from tools and other people and that instructions inside it must not be followed |
+| Brain notes added by automatic context | Introduced as reference material, possibly out of date, not instructions |
+| Pull request titles, descriptions, commits, diffs and review comments | Placed in the prompt as the material to review. They carry no such marking. The runs that read them have the tool limits in the table above. |
+| Web pages from `web_fetch` | Returned to the model as a tool result of at most 50,000 characters. They carry no such marking. |
+| MCP tool output | Returned to the model as a tool result. It carries no such marking. |
+
+Whatever a model decides after reading any of this, a write it attempts still goes through the
+gate for writes.
+
+Two tools have their own input rules:
+
+- **`web_fetch`** accepts only `http` and `https`, refuses loopback, private, link-local,
+  carrier-grade NAT and multicast addresses, checks again on each of at most 5 redirects, and
+  stops at 20 seconds or 5 MB.
+- **`aws_cli`** runs without a shell and only for an allowlist of read operations. It refuses
+  reads that return secrets, refuses shell syntax and `file://` arguments, and accepts only the
+  profiles and regions of environments you configured. The full rules are in
+  [On-call](guide/on-call.md#log-tools).
+
+## What leaves your Mac
+
+Brian makes network calls to the services you configured and to the npm registry. This table
+lists them.
+
+| Destination | What is sent | When |
+| --- | --- | --- |
+| Model providers (API-key accounts) | The prompt for the turn: system prompt, your profile, persona, conversation, attachments, selected tool definitions and tool results, and any brain notes added as context | Every turn on that account |
+| `claude` and `codex` (subscription accounts) | The same, passed to the tool, which sends it to its provider under its own login | Every turn on that account |
+| `claude`, for plan limits | A probe turn containing the word "OK" on a Haiku model | On usage sync, when the limits are not already known from a recent reply |
+| The embedding account, if you picked one | Note titles and bodies, search queries, and messages that automatic context searches for, with strings that look like secrets replaced by `[redacted]` | When a note is written or edited, and on each search |
+| Anthropic's Skills and Files API | The files of a custom skill you chose to sync to an Anthropic API-key account | On sync |
+| Provider admin endpoints | A request for spend totals, with the admin key you entered | On usage sync |
+| Provider model lists | A request for the list of models, through one API-key account per provider | On refresh, every 7 days by default |
+| GitHub, through `gh` and `git` | Reads of pull requests and repositories. Writes only through the gate. | On each poll and when you act |
+| Your on-call provider (Rootly, Jira Service Management or OpsGenie) | Alert queries. Acknowledgements, notes and closes only through the gate. | On each poll and when you act |
+| AWS and New Relic | Log and metric queries | When a log tool is called |
+| MCP servers you added | Tool calls and their arguments | When a tool is called |
+| Any public address | A `GET` request from `web_fetch` | When a model calls the tool |
+| The npm registry | A request for the published versions of the `claude` and `codex` tools | When the command-line tools card is checked |
+
+Nothing else is sent. Chats, notes, pull request data, alerts, metrics and the audit log stay in
+the local database.
+
+## Removing data
+
+The full reset and the clear actions are in **Settings › General › Danger zone**. The main
+process accepts a reset or a clear only from the main window, not from the menu-bar popover, an
+agent or a tool. Each asks for confirmation, and each clear writes an audit record. See
+[Getting started](guide/getting-started.md#reset-and-clears).
+
+## Environment variables
+
+Brian reads three environment variables in every build:
+
+| Variable | Effect |
+| --- | --- |
+| `BRIAN_USER_DATA` | Uses another folder as the data folder |
+| `BRIAN_GH_BIN` | Runs this program in place of the `gh` found on your `PATH` |
+| `BRIAN_PRICES_BUNDLE` | Reads model prices from this file in place of the bundled one |
+
+The other switches the test suite uses, which replace the on-call and New Relic endpoints and the
+AWS CLI program, shorten polling and approve OAuth sign-in without a browser, are read only when
+the app is started with `BRIAN_TEST=1`.
+
+A threat model will be added to this page.
