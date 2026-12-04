@@ -47,6 +47,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   worktree held; and a pull request opened for an on-call fix added the investigation's cause and
   test output that its preview had not shown. Each proposal now names its commit and is refused
   when things have moved on, and the opened pull request is exactly the text in the proposal.
+- **Skill sync and export never delete a folder Brian didn't write**: writing a skill folder
+  first removed whatever was at that path, so syncing over a skill you wrote by hand in
+  `~/.claude/skills`, or exporting into a folder that held one of the same name, deleted it. A
+  sync now replaces only a folder that carries Brian's marker for that skill, and an export
+  never replaces anything; both stop with an error that names the folder.
 
 ### Fixed
 - **Brian opens after a proposal expired while it was closed**: startup marked the proposal

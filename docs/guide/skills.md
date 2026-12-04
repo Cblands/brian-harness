@@ -21,15 +21,23 @@ tools, limited to the conversation's attachments folder.
 1. **Write one.** A skill has a name (lowercase with hyphens), a description, a `SKILL.md` body
    that starts from a template, and optional supporting text files. The description is what the
    model reads to decide when to use the skill, so say when: "Use when writing release notes".
-   **Import from folder…** loads a folder that contains a `SKILL.md`, and a skill can be exported
-   to a folder for use with Claude Code. Skill files are text only.
+   **Import from folder…** loads a folder that contains a `SKILL.md`, and **Export to folder…**
+   writes the skill as a new `<name>/` folder inside a folder you pick, for use with Claude Code.
+   Export never replaces anything: if that folder already holds something named like the skill,
+   the export stops with an error that names it, and you pick another folder or move the old one
+   away. Skill files are text only.
 2. **Sync it.** After saving, the **Sync to** list chooses where the skill should run:
    - an **Anthropic API-key account**: the skill is uploaded through the provider's Skills API,
      and every edit becomes a new version;
    - a **Claude Code or Codex account**: the skill is written to the `skills/<name>/` folder of
-     that account's configuration folder. Brian marks the folders it writes and only ever removes
-     its own. An account that uses the tool's existing login writes to your `~/.claude` or
-     `~/.codex`, and the page says so.
+     that account's configuration folder. An account that uses the tool's existing login writes to
+     your `~/.claude` or `~/.codex`, and the page says so.
+
+   Brian puts a hidden `.brian-skill` file, holding the skill's id, in each folder it syncs. It
+   replaces or removes a synced folder only when that file is there with this skill's id, so a
+   folder you wrote yourself, or a link or file with the same name, is never touched. If one is
+   in the way, that account shows an error that names the folder, and the skill is not synced
+   there until you move it away or rename the skill.
 
    Edits are synced again automatically.
 3. **Use it.** Pick skills per conversation with the composer's **Skills** control, or in an

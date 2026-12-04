@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -217,6 +217,92 @@ describe('custom skills', () => {
     await skills.delete(s.id);
     const back = await skills.importFolder(out);
     expect(back).toMatchObject({ name: 'release-notes', description: input.description, files: input.files });
+  });
+});
+
+describe('skill folders Brian did not write', () => {
+  /** A folder as someone writes it by hand: its own SKILL.md and a notes file. */
+  function handWritten(dir: string) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'SKILL.md'), 'my own skill');
+    writeFileSync(join(dir, 'notes.md'), 'keep me');
+  }
+  const contents = (dir: string) => [readFileSync(join(dir, 'SKILL.md'), 'utf8'), readFileSync(join(dir, 'notes.md'), 'utf8')];
+
+  it('a hand-written folder of the same name survives a sync, and the sync reports it', async () => {
+    const { skills, claude, userDataDir } = setup();
+    const skillsDir = join(userDataDir, 'claude-accounts', 'max', 'skills');
+    const mine = join(skillsDir, 'release-notes');
+    handWritten(mine);
+    const s = skills.create(input);
+    const synced = await skills.setTargets(s.id, [`cli:${claude.id}`]);
+    expect(contents(mine)).toEqual(['my own skill', 'keep me']);
+    expect(existsSync(join(mine, '.brian-skill'))).toBe(false);
+    const sync = synced.syncs[0]!;
+    expect(sync.status).toBe('error');
+    expect(sync.error).toContain(skillsDir);
+    expect(sync.error).toMatch(/folder named "release-notes" already exists .* not written by Brian/);
+
+    // Unsyncing and deleting the skill leave it alone too.
+    await skills.setTargets(s.id, []);
+    await skills.delete(s.id);
+    expect(contents(mine)).toEqual(['my own skill', 'keep me']);
+  });
+
+  it('export refuses a folder that already holds a folder of that name', async () => {
+    const { skills, userDataDir } = setup();
+    const out = join(userDataDir, 'exports');
+    handWritten(join(out, 'release-notes'));
+    const s = skills.create(input);
+    await expect(skills.exportFolder(s.id, out)).rejects.toThrow(/folder named "release-notes" already exists in .*exports/);
+    expect(contents(join(out, 'release-notes'))).toEqual(['my own skill', 'keep me']);
+    expect(readdirSync(join(out, 'release-notes')).sort()).toEqual(['SKILL.md', 'notes.md']);
+
+    // A plain file of that name is refused as well.
+    writeFileSync(join(out, 'other-file'), 'a file');
+    const other = skills.create({ ...input, name: 'other-file' });
+    await expect(skills.exportFolder(other.id, out)).rejects.toThrow(/already exists/);
+    expect(readFileSync(join(out, 'other-file'), 'utf8')).toBe('a file');
+  });
+
+  it('a symlink at the target is neither followed nor removed, by sync, unsync or export', async () => {
+    const { skills, claude, userDataDir } = setup();
+    const s = skills.create(input);
+    // What the link points to even carries this skill's marker, so only the link itself gives it away.
+    const elsewhere = join(userDataDir, 'elsewhere');
+    handWritten(elsewhere);
+    writeFileSync(join(elsewhere, '.brian-skill'), s.id);
+    const skillsDir = join(userDataDir, 'claude-accounts', 'max', 'skills');
+    mkdirSync(skillsDir, { recursive: true });
+    const link = join(skillsDir, 'release-notes');
+    symlinkSync(elsewhere, link);
+
+    const synced = await skills.setTargets(s.id, [`cli:${claude.id}`]);
+    expect(synced.syncs[0]).toMatchObject({ status: 'error', error: expect.stringMatching(/already exists .* not written by Brian/) });
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(link)).toBe(elsewhere);
+    expect(contents(elsewhere)).toEqual(['my own skill', 'keep me']);
+
+    await skills.setTargets(s.id, []);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(contents(elsewhere)).toEqual(['my own skill', 'keep me']);
+
+    await expect(skills.exportFolder(s.id, skillsDir)).rejects.toThrow(/already exists/);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(readdirSync(elsewhere).sort()).toEqual(['.brian-skill', 'SKILL.md', 'notes.md']);
+  });
+
+  it('a folder Brian wrote earlier is still replaced on the next sync', async () => {
+    const { skills, claude, userDataDir } = setup();
+    const dir = join(userDataDir, 'claude-accounts', 'max', 'skills', 'release-notes');
+    const s = skills.create(input);
+    await skills.setTargets(s.id, [`cli:${claude.id}`]);
+    expect(readFileSync(join(dir, '.brian-skill'), 'utf8')).toBe(s.id);
+    writeFileSync(join(dir, 'left-over.md'), 'from an older version');
+    const edited = await skills.update(s.id, { body: '## Steps\nGroup by component.', files: [] });
+    expect(edited.syncs[0]!.status).toBe('ok');
+    expect(readFileSync(join(dir, 'SKILL.md'), 'utf8')).toContain('Group by component.');
+    expect(readdirSync(dir).sort()).toEqual(['.brian-skill', 'SKILL.md']);
   });
 });
 

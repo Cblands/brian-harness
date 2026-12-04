@@ -1,6 +1,6 @@
-import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { isAbsolute, join, normalize, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import Anthropic, { toFile } from '@anthropic-ai/sdk';
 import {
   SKILL_NAME_RE,
@@ -193,7 +193,7 @@ export class SkillsService {
     return this.create({ name, description, body, files });
   }
 
-  /** Writes the skill as <dir>/<name>/ (SKILL.md plus files), usable by Claude Code directly. */
+  /** Writes the skill as a new <dir>/<name>/ (SKILL.md plus files), usable by Claude Code directly; refuses if that name is taken. */
   async exportFolder(id: string, dir: string): Promise<string> {
     const s = this.get(id);
     const out = join(dir, s.name);
@@ -342,10 +342,19 @@ export class SkillsService {
     const a = this.repos.accounts.get(target.slice(4));
     if (!a) return;
     const dir = join(skillsDirOf(a, this.deps.ctx), s.name);
-    // Only folders Brian wrote (marked with this skill's id) are removed.
-    const marker = await readFile(join(dir, MARKER), 'utf8').catch(() => null);
-    if (marker?.trim() === s.id) await rm(dir, { recursive: true, force: true });
+    if (await writtenByBrian(dir, s.id)) await rm(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * Whether Brian wrote `dir` for this skill: a real folder (not a link) holding the marker file
+ * with the skill's id. Anything else at that path is the user's, and is never removed or replaced.
+ */
+async function writtenByBrian(dir: string, id: string): Promise<boolean> {
+  if (!(await lstat(dir).catch(() => null))?.isDirectory()) return false;
+  const marker = join(dir, MARKER);
+  if (!(await lstat(marker).catch(() => null))?.isFile()) return false;
+  return (await readFile(marker, 'utf8')).trim() === id;
 }
 
 /** A CLI account's skills folder: <CLAUDE_CONFIG_DIR or CODEX_HOME>/skills (the CLI default dir when shared). */
@@ -358,9 +367,23 @@ function allFiles(s: Pick<CustomSkill, 'name' | 'description' | 'body' | 'files'
   return [{ path: 'SKILL.md', content: skillMarkdown(s) }, ...s.files];
 }
 
+/**
+ * Writes the skill as `dir`. A synced folder (marker = true) replaces only a folder Brian wrote for
+ * this skill; an export never replaces anything. Whatever else is at `dir` is left as it is.
+ */
 async function writeSkillFolder(dir: string, s: CustomSkill, marker = true): Promise<void> {
-  await rm(dir, { recursive: true, force: true });
-  await mkdir(dir, { recursive: true });
+  const parent = dirname(dir);
+  await mkdir(parent, { recursive: true });
+  if (marker && (await writtenByBrian(dir, s.id))) await rm(dir, { recursive: true, force: true });
+  // Not recursive: it fails if anything (a folder, a file, a link) already has the name, including on a case-insensitive disk.
+  await mkdir(dir).catch((e: NodeJS.ErrnoException) => {
+    if (e.code !== 'EEXIST') throw e;
+    throw new Error(
+      marker
+        ? `A folder named "${basename(dir)}" already exists in ${parent} and was not written by Brian for this skill, so it was left as it is. Move it away or rename the skill, then sync again.`
+        : `A folder named "${basename(dir)}" already exists in ${parent}. Export never replaces a folder: choose another folder, or move that one away first.`,
+    );
+  });
   for (const f of allFiles(s)) {
     const target = join(dir, f.path);
     await mkdir(join(target, '..'), { recursive: true });
