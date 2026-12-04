@@ -63,8 +63,6 @@ export interface SdkErrorClasses {
 }
 
 export interface SdkErrorQuirks {
-  /** An HTTP status this vendor uses for an account problem, besides 401 and 403. */
-  authStatus?: number;
   /** When a rate limit that is not transient lifts (null = go by the retry-after header). */
   resetsAt?(e: SdkError): number | null;
 }
@@ -82,7 +80,8 @@ export function sdkErrorEvent(e: unknown, sdk: SdkErrorClasses, quirks: SdkError
   }
   if (e instanceof sdk.APIConnectionError) return { type: 'error', kind: 'other', message: e.message };
   if (e instanceof sdk.APIError) {
-    if (quirks.authStatus !== undefined && e.status === quirks.authStatus) return { type: 'error', kind: 'auth', message: e.message };
+    // 402 Payment Required: the account has no credits (Anthropic, and OpenAI-compatible providers).
+    if (e.status === 402) return { type: 'error', kind: 'auth', message: e.message };
     if (e.status === 529 || e.status === 503) return { type: 'error', kind: 'overloaded', message: e.message };
     return { type: 'error', kind: 'other', message: e.message };
   }

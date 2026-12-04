@@ -1,9 +1,13 @@
+import Anthropic from '@anthropic-ai/sdk';
+import OpenAI from 'openai';
 import { describe, expect, it } from 'vitest';
 import type { Message, StreamEvent } from '@shared/types';
+import { anthropicErrorEvent } from '../src/main/backends/anthropic-api';
 import { ClaudeStreamParser, claudeArgs } from '../src/main/backends/claude-cli';
 import { CodexStreamParser, codexArgs } from '../src/main/backends/codex-cli';
 import { runNdjson } from '../src/main/backends/cliRunner';
 import { classifyErrorText } from '../src/main/backends/errors';
+import { openaiErrorEvent } from '../src/main/backends/openai-api';
 import type { TurnRequest } from '../src/main/backends/types';
 import { buildHistory, resumableSession, serializeForCli } from '../src/main/chat/transcript';
 import { ProcessRegistry } from '../src/main/platform/procs';
@@ -159,6 +163,15 @@ describe('error classification', () => {
     ['socket hang up', 'other'],
   ])('%s → %s', (text, kind) => {
     expect(classifyErrorText(text).kind).toBe(kind);
+  });
+
+  // 402 is "no credits" on Anthropic and on OpenAI-compatible providers such as OpenRouter. It is
+  // the account's problem, so the turn moves to the next account instead of ending.
+  it('HTTP 402 from either SDK is an account error', () => {
+    const body = { error: { message: 'Insufficient credits' } };
+    expect(openaiErrorEvent(OpenAI.APIError.generate(402, body, undefined, new Headers()))).toMatchObject({ type: 'error', kind: 'auth' });
+    expect(anthropicErrorEvent(Anthropic.APIError.generate(402, body, undefined, new Headers()))).toMatchObject({ type: 'error', kind: 'auth' });
+    expect(openaiErrorEvent(OpenAI.APIError.generate(500, body, undefined, new Headers()))).toMatchObject({ type: 'error', kind: 'other' });
   });
 });
 

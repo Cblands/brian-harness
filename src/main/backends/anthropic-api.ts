@@ -231,6 +231,5 @@ export class AnthropicApiBackend implements ChatBackend {
 }
 
 export function anthropicErrorEvent(e: unknown): StreamEvent {
-  // 402 is a billing problem with the account.
-  return sdkErrorEvent(e, Anthropic, { authStatus: 402 });
+  return sdkErrorEvent(e, Anthropic);
 }

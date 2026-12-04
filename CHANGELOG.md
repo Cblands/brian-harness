@@ -9,6 +9,9 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   expired and updated the menu-bar count before the menu-bar icon existed, which stopped startup
   before the window opened. Proposals expire after seven days, so this hit after a week away with
   an undecided proposal.
+- **Out of credits fails over on every provider**: an HTTP 402 from an OpenAI-family provider
+  ended the turn with an error. It is now an account problem, as it already was for Anthropic: the
+  turn moves to the next account and the Inbox names the one that needs attention.
 
 ## [0.10.0] - 2026-11-10
 ### Added
