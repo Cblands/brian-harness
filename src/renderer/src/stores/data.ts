@@ -14,7 +14,7 @@ interface DataState {
   inboxCount: number;
   /** Autonomy dial per task kind (Settings › Autonomy). */
   taskTypes: TaskTypeInfo[];
-  /** Brian's tool registry. */
+  /** Brian's tool registry (built-ins and connected MCP servers). */
   tools: BrianToolInfo[];
   /** Background work in flight (reviews, comment actions, conflict resolutions). */
   jobs: JobInfo[];
@@ -96,6 +96,7 @@ export function initDataSync(): () => void {
     api.on('app:navigate', (target) => s.navigate(target)),
     api.on('jobs:changed', (jobs) => useData.setState({ jobs })),
     api.on('autonomy:changed', () => void guard(s.loadTaskTypes())),
+    api.on('mcp:changed', () => void guard(s.loadTools())),
   ];
   const onFocus = () => void guard(s.loadAccounts());
   window.addEventListener('focus', onFocus);

@@ -21,6 +21,11 @@ export class Autonomy {
     for (const k of TASK_KINDS) ins.run(k.kind, k.def, now);
   }
 
+  /** Adds a kind created at runtime (e.g. an MCP tool marked as a write), default observe. */
+  ensure(kind: string, def: AutonomyLevel = 'observe'): void {
+    this.db.prepare('INSERT OR IGNORE INTO task_types (kind, autonomy, updated_at) VALUES (?, ?, ?)').run(kind, def, Date.now());
+  }
+
   /** Unknown kinds are observe: nothing unlisted can ever write. */
   level(kind: string): AutonomyLevel {
     const r = this.db.prepare('SELECT autonomy FROM task_types WHERE kind = ?').get(kind) as { autonomy: string } | undefined;

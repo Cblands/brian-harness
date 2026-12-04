@@ -1,0 +1,569 @@
+import { randomBytes } from 'node:crypto';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { auth, UnauthorizedError, type OAuthClientProvider, type OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
+import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
+import { z } from 'zod';
+import { mcpTaskKind, mcpToolName, type McpEnvVar, type McpServerInfo, type McpToolEntry, type McpTransport } from '@shared/mcp';
+import type { Notifier } from '../chat/orchestrator';
+import type { McpAuthState, McpServerRow } from '../db/repos/mcp';
+import type { Repos } from '../db/repos/index';
+import { startLoopback } from './oauth';
+import type { KeyedSecrets } from '../providers/secrets';
+import type { ToolRegistry } from '../tools/registry';
+
+const CONNECT_TIMEOUT_MS = 30_000;
+const SECRET_ENV = /token|key|secret|password|credential|auth/i;
+
+export interface McpServerInput {
+  name: string;
+  transport: McpTransport;
+  command?: string | null;
+  args?: string[];
+  /** Values given in full; secret ones are stored encrypted. */
+  env?: McpEnvVar[];
+  url?: string | null;
+}
+
+/**
+ * OAuth for one HTTP MCP server, on top of the SDK's discovery (protected-resource →
+ * authorization-server metadata), dynamic client registration, PKCE and refresh. Tokens,
+ * the client secret and the PKCE verifier are encrypted; metadata lives in auth_json.
+ */
+class BrianOAuthProvider implements OAuthClientProvider {
+  private verifier: string | null = null;
+
+  constructor(
+    private readonly id: string,
+    private readonly repos: Pick<Repos, 'mcpServers'>,
+    private readonly secrets: KeyedSecrets,
+    /** Set only during an interactive login. */
+    private readonly interactive: { redirectUri: string; state: string; open(url: URL): void } | null,
+  ) {}
+
+  private get authState(): McpAuthState {
+    return this.repos.mcpServers.get(this.id)?.auth ?? {};
+  }
+  private patchAuth(patch: Partial<McpAuthState>): void {
+    this.repos.mcpServers.update(this.id, { auth: { ...this.authState, ...patch } });
+  }
+  private key(name: string): string {
+    return `mcp:${this.id}:${name}`;
+  }
+
+  get redirectUrl(): string {
+    return this.interactive?.redirectUri ?? `http://127.0.0.1:${this.authState.redirectPort ?? 0}/callback`;
+  }
+
+  get clientMetadata(): OAuthClientMetadata {
+    return {
+      client_name: 'Brian',
+      redirect_uris: [this.redirectUrl],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    };
+  }
+
+  state(): string {
+    return this.interactive?.state ?? randomBytes(16).toString('hex');
+  }
+
+  clientInformation(): OAuthClientInformationMixed | undefined {
+    const client = this.authState.client;
+    // Registration only happens during an interactive Log in (with the real redirect URI);
+    // a background connect to a server that wants auth just reports "needs login".
+    if (!client && !this.interactive) throw new UnauthorizedError('Log in required');
+    if (!client) return undefined;
+    const secret = this.secrets.get(this.key('client_secret'));
+    return { ...(client as OAuthClientInformationMixed), ...(secret ? { client_secret: secret } : {}) };
+  }
+
+  saveClientInformation(info: OAuthClientInformationMixed): void {
+    const { client_secret, ...rest } = info as OAuthClientInformationMixed & { client_secret?: string };
+    if (client_secret) this.secrets.set(this.key('client_secret'), client_secret);
+    this.patchAuth({ client: rest as Record<string, unknown> });
+  }
+
+  tokens(): OAuthTokens | undefined {
+    const raw = this.secrets.get(this.key('tokens'));
+    return raw ? (JSON.parse(raw) as OAuthTokens) : undefined;
+  }
+
+  saveTokens(tokens: OAuthTokens): void {
+    this.secrets.set(this.key('tokens'), JSON.stringify(tokens));
+  }
+
+  redirectToAuthorization(url: URL): void {
+    // Background connects never open a browser; they surface "needs login" instead.
+    if (!this.interactive) throw new UnauthorizedError('Log in required');
+    this.interactive.open(url);
+  }
+
+  saveCodeVerifier(v: string): void {
+    this.verifier = v;
+  }
+
+  codeVerifier(): string {
+    if (!this.verifier) throw new Error('No PKCE verifier for this sign-in');
+    return this.verifier;
+  }
+
+  invalidateCredentials(scope: 'all' | 'client' | 'tokens' | 'verifier' | 'discovery'): void {
+    if (scope === 'all' || scope === 'tokens') this.secrets.delete(this.key('tokens'));
+    if (scope === 'all' || scope === 'client') {
+      this.secrets.delete(this.key('client_secret'));
+      this.patchAuth({ client: undefined });
+    }
+    if (scope === 'all' || scope === 'verifier') this.verifier = null;
+    if (scope === 'all' || scope === 'discovery') this.patchAuth({ discovery: undefined });
+  }
+
+  saveDiscoveryState(state: OAuthDiscoveryState): void {
+    this.patchAuth({
+      discovery: state as unknown as Record<string, unknown>,
+      issuer: state.authorizationServerMetadata?.issuer ?? state.authorizationServerUrl,
+    });
+  }
+
+  discoveryState(): OAuthDiscoveryState | undefined {
+    return this.authState.discovery as unknown as OAuthDiscoveryState | undefined;
+  }
+}
+
+interface Conn {
+  client: Client;
+  close(): Promise<void>;
+}
+
+/**
+ * External MCP servers: stdio and Streamable HTTP (with OAuth). Their
+ * enabled tools join the registry as <server>__<tool>, read-only unless the user marks one
+ * as a write (then its calls become proposals under mcp.<server>.<tool>, default observe).
+ * CLI backends reach them through Brian's own MCP server, so Brian holds every token.
+ */
+export class McpClients {
+  private readonly conns = new Map<string, Conn>();
+  private readonly connecting = new Map<string, Promise<void>>();
+
+  constructor(
+    private readonly deps: {
+      repos: Repos;
+      registry: ToolRegistry;
+      secrets: KeyedSecrets;
+      /** Opens the sign-in page (shell.openExternal in the app). */
+      openExternal(url: string): void | Promise<void>;
+      notifier?: Notifier;
+      shellPath?(): Promise<string>;
+      onChanged(): void;
+    },
+  ) {}
+
+  // ---------------------------------------------------------------- listing and CRUD
+
+  info(s: McpServerRow): McpServerInfo {
+    return {
+      id: s.id,
+      name: s.name,
+      transport: s.transport,
+      command: s.command,
+      args: s.args,
+      env: s.env.map((e) => (e.secret ? { ...e, value: '' } : e)),
+      url: s.url,
+      enabled: s.enabled,
+      status: s.status,
+      lastError: s.lastError,
+      tools: s.tools,
+      auth:
+        s.transport === 'http' && s.auth
+          ? {
+              loggedIn: !!this.deps.secrets.get(`mcp:${s.id}:tokens`),
+              issuer: s.auth.issuer ?? null,
+              clientId: (s.auth.client?.client_id as string | undefined) ?? null,
+            }
+          : null,
+      createdAt: s.createdAt,
+    };
+  }
+
+  list(): McpServerInfo[] {
+    return this.deps.repos.mcpServers.list().map((s) => this.info(s));
+  }
+
+  create(input: McpServerInput): McpServerInfo {
+    validate(input);
+    const s = this.deps.repos.mcpServers.create({
+      name: input.name.trim(),
+      transport: input.transport,
+      command: input.transport === 'stdio' ? (input.command?.trim() ?? null) : null,
+      args: input.transport === 'stdio' ? (input.args ?? []) : [],
+      env: [],
+      url: input.transport === 'http' ? (input.url?.trim() ?? null) : null,
+    });
+    if (input.env?.length) this.setEnv(s.id, input.env);
+    this.deps.onChanged();
+    return this.info(this.deps.repos.mcpServers.get(s.id)!);
+  }
+
+  update(id: string, patch: Partial<McpServerInput> & { enabled?: boolean }): McpServerInfo {
+    const cur = this.row(id);
+    const next = {
+      name: patch.name ?? cur.name,
+      transport: patch.transport ?? cur.transport,
+      command: patch.command ?? cur.command,
+      args: patch.args ?? cur.args,
+      url: patch.url ?? cur.url,
+    };
+    validate(next);
+    const renamed = next.name !== cur.name;
+    if (
+      renamed ||
+      patch.command !== undefined ||
+      patch.args !== undefined ||
+      patch.url !== undefined ||
+      patch.env !== undefined ||
+      patch.transport !== undefined
+    )
+      void this.disconnect(id);
+    this.deps.repos.mcpServers.update(id, { ...next, enabled: patch.enabled ?? cur.enabled });
+    if (patch.env) this.setEnv(id, patch.env);
+    if (patch.enabled === false) void this.disconnect(id);
+    this.deps.onChanged();
+    return this.info(this.row(id));
+  }
+
+  async remove(id: string): Promise<void> {
+    await this.disconnect(id);
+    this.deps.repos.mcpServers.delete(id);
+    this.deps.onChanged();
+  }
+
+  /** Enables or disables a tool, or marks it as a write (proposals, default observe). */
+  setTool(id: string, tool: string, patch: { enabled?: boolean; write?: boolean }): McpServerInfo {
+    const s = this.row(id);
+    const tools = s.tools.map((t) => (t.name === tool ? { ...t, ...patch } : t));
+    if (!tools.some((t) => t.name === tool)) throw new Error(`${s.name} has no tool ${tool}`);
+    this.deps.repos.mcpServers.update(id, { tools });
+    if (patch.write) this.deps.repos.autonomy.ensure(mcpTaskKind(s.name, tool), 'observe');
+    this.registerTools(this.row(id));
+    this.deps.onChanged();
+    return this.info(this.row(id));
+  }
+
+  /**
+   * Adds servers from a Claude Code style `{"mcpServers": {...}}` blob (or the inner map).
+   * Env values whose names look like credentials are stored as secrets.
+   */
+  importJson(text: string): McpServerInfo[] {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(text);
+    } catch (e) {
+      throw new Error(`Not valid JSON: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+    }
+    const map = (raw && typeof raw === 'object' && 'mcpServers' in raw ? (raw as { mcpServers: unknown }).mcpServers : raw) as Record<string, unknown>;
+    if (!map || typeof map !== 'object' || Array.isArray(map)) throw new Error('Expected {"mcpServers": {"name": {...}}}');
+    const entry = z.object({
+      type: z.string().optional(),
+      command: z.string().optional(),
+      args: z.array(z.string()).optional(),
+      env: z.record(z.string(), z.string()).optional(),
+      url: z.string().optional(),
+    });
+    const added: McpServerInfo[] = [];
+    for (const [name, v] of Object.entries(map)) {
+      const e = entry.parse(v);
+      const http = !!e.url || e.type === 'http' || e.type === 'streamable-http' || e.type === 'sse';
+      added.push(
+        this.create({
+          name,
+          transport: http ? 'http' : 'stdio',
+          command: e.command ?? null,
+          args: e.args ?? [],
+          url: e.url ?? null,
+          env: Object.entries(e.env ?? {}).map(([key, value]) => ({ key, value, secret: SECRET_ENV.test(key) })),
+        }),
+      );
+    }
+    if (!added.length) throw new Error('No servers in that JSON');
+    return added;
+  }
+
+  // ---------------------------------------------------------------- connections
+
+  /** Connects every enabled server in the background (never opens a browser). */
+  async startAll(): Promise<void> {
+    await Promise.all(
+      this.deps.repos.mcpServers
+        .list()
+        .filter((s) => s.enabled)
+        .map((s) => this.connect(s.id).catch(() => {})),
+    );
+  }
+
+  async stopAll(): Promise<void> {
+    await Promise.all([...this.conns.keys()].map((id) => this.disconnect(id)));
+  }
+
+  /** Connects (or reconnects) and refreshes the tool listing. Throws on failure after recording it. */
+  connect(id: string): Promise<void> {
+    const running = this.connecting.get(id);
+    if (running) return running;
+    const p = this.doConnect(id).finally(() => this.connecting.delete(id));
+    this.connecting.set(id, p);
+    return p;
+  }
+
+  private async doConnect(id: string): Promise<void> {
+    const { repos } = this.deps;
+    await this.disconnect(id, false);
+    const s = this.row(id);
+    repos.mcpServers.update(id, { status: 'connecting', lastError: null });
+    this.deps.onChanged();
+    const client = new Client({ name: 'brian', version: '0.1.0' });
+    try {
+      if (s.transport === 'stdio') {
+        if (!s.command) throw new Error('No command set');
+        const path = this.deps.shellPath ? await this.deps.shellPath() : (process.env.PATH ?? '');
+        const transport = new StdioClientTransport({
+          command: s.command,
+          args: s.args,
+          env: { ...getDefaultEnvironment(), PATH: path, ...this.envValues(s) },
+          stderr: 'pipe',
+        });
+        await withTimeout(client.connect(transport), CONNECT_TIMEOUT_MS, `${s.name} did not start within 30 s`);
+        this.conns.set(id, { client, close: () => client.close() });
+      } else {
+        if (!s.url) throw new Error('No URL set');
+        const transport = new StreamableHTTPClientTransport(new URL(s.url), { authProvider: new BrianOAuthProvider(id, repos, this.deps.secrets, null) });
+        await withTimeout(client.connect(transport), CONNECT_TIMEOUT_MS, `${s.name} did not answer within 30 s`);
+        this.conns.set(id, { client, close: () => client.close() });
+      }
+      client.onclose = () => {
+        if (this.conns.get(id)?.client !== client) return;
+        this.conns.delete(id);
+        if (repos.mcpServers.get(id)?.status === 'connected') repos.mcpServers.update(id, { status: 'disconnected' });
+        this.deps.onChanged();
+      };
+      const listed = await client.listTools();
+      const prev = new Map(s.tools.map((t) => [t.name, t]));
+      const tools: McpToolEntry[] = listed.tools.map((t) => ({
+        name: t.name,
+        description: t.description ?? '',
+        inputSchema: (t.inputSchema ?? { type: 'object' }) as Record<string, unknown>,
+        enabled: prev.get(t.name)?.enabled ?? true,
+        // New tools the server itself declares as writes (MCP annotations) start as writes;
+        // everything else is read-only until the user marks it.
+        write: prev.get(t.name)?.write ?? (t.annotations?.readOnlyHint === false || t.annotations?.destructiveHint === true),
+      }));
+      repos.mcpServers.update(id, { status: 'connected', lastError: null, tools });
+      this.registerTools(this.row(id));
+      this.deps.onChanged();
+    } catch (e) {
+      await client.close().catch(() => {});
+      this.conns.delete(id);
+      if (isAuthError(e)) this.needsLogin(id);
+      else repos.mcpServers.update(id, { status: 'error', lastError: e instanceof Error ? e.message : String(e) });
+      this.deps.onChanged();
+      throw e;
+    }
+  }
+
+  async disconnect(id: string, notify = true): Promise<void> {
+    const c = this.conns.get(id);
+    this.conns.delete(id);
+    const s = this.deps.repos.mcpServers.get(id);
+    if (s) this.deps.registry.unregisterSource(`mcp:${s.name}`);
+    if (c) await c.close().catch(() => {});
+    if (s && s.status !== 'needs_login' && s.status !== 'error') this.deps.repos.mcpServers.update(id, { status: 'disconnected' });
+    if (notify) this.deps.onChanged();
+  }
+
+  /**
+   * Interactive OAuth sign-in: loopback redirect on 127.0.0.1 (the port the client was
+   * registered with, when free), browser via openExternal, code exchange with PKCE, then
+   * connect. Dynamic registration happens here the first time.
+   */
+  async login(id: string): Promise<McpServerInfo> {
+    const s = this.row(id);
+    if (s.transport !== 'http' || !s.url) throw new Error('Only HTTP servers use sign-in');
+    let loopback;
+    try {
+      loopback = await startLoopback(s.auth?.redirectPort ?? 0);
+    } catch {
+      // The registered port is busy: take any port and register again.
+      loopback = await startLoopback(0);
+      new BrianOAuthProvider(id, this.deps.repos, this.deps.secrets, null).invalidateCredentials('client');
+    }
+    // A client registered for another redirect URI can't be reused: register again.
+    const registered = (this.row(id).auth?.client?.redirect_uris as string[] | undefined) ?? [];
+    if (this.row(id).auth?.client && !registered.includes(loopback.redirectUri))
+      new BrianOAuthProvider(id, this.deps.repos, this.deps.secrets, null).invalidateCredentials('client');
+    this.deps.repos.mcpServers.update(id, { auth: { ...(this.row(id).auth ?? {}), redirectPort: loopback.port } });
+    const provider = new BrianOAuthProvider(id, this.deps.repos, this.deps.secrets, {
+      redirectUri: loopback.redirectUri,
+      state: loopback.state,
+      open: (url) => void this.deps.openExternal(url.toString()),
+    });
+    try {
+      const first = await auth(provider, { serverUrl: s.url });
+      if (first === 'REDIRECT') {
+        const code = await loopback.waitForCode();
+        const second = await auth(provider, { serverUrl: s.url, authorizationCode: code });
+        if (second !== 'AUTHORIZED') throw new Error('Sign-in did not complete');
+      }
+    } catch (e) {
+      this.deps.repos.mcpServers.update(id, { status: 'needs_login', lastError: e instanceof Error ? e.message : String(e) });
+      this.deps.onChanged();
+      throw e;
+    } finally {
+      loopback.close();
+    }
+    this.deps.repos.notifications.resolveBySource(id, 'mcp_login');
+    await this.connect(id);
+    return this.info(this.row(id));
+  }
+
+  /** Forgets tokens (and the registered client) so the next Log in starts fresh. */
+  logout(id: string): McpServerInfo {
+    new BrianOAuthProvider(id, this.deps.repos, this.deps.secrets, null).invalidateCredentials('all');
+    void this.disconnect(id);
+    this.deps.repos.mcpServers.update(id, { status: 'disconnected' });
+    this.deps.onChanged();
+    return this.info(this.row(id));
+  }
+
+  // ---------------------------------------------------------------- tools
+
+  private registerTools(s: McpServerRow): void {
+    const source = `mcp:${s.name}`;
+    this.deps.registry.unregisterSource(source);
+    for (const t of s.tools) {
+      if (!t.enabled) continue;
+      const taskKind = t.write ? mcpTaskKind(s.name, t.name) : undefined;
+      if (taskKind) this.deps.repos.autonomy.ensure(taskKind, 'observe');
+      this.deps.registry.register({
+        name: mcpToolName(s.name, t.name),
+        description: `[${s.name}] ${t.description}`.slice(0, 1024),
+        inputSchema: z.record(z.string(), z.unknown()),
+        jsonSchema: { type: 'object', ...t.inputSchema },
+        readOnly: !t.write,
+        taskKind,
+        source,
+        describeWrite: (input) => ({
+          title: `${s.name}: ${t.name}`,
+          preview: `Call \`${t.name}\` on **${s.name}** with:\n\n\`\`\`json\n${JSON.stringify(input, null, 2)}\n\`\`\``,
+        }),
+        run: (input, ctx) => this.callTool(s.id, t.name, input, ctx.signal),
+      });
+    }
+  }
+
+  private async callTool(id: string, tool: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+    const s = this.row(id);
+    if (!this.conns.has(id)) {
+      if (s.status === 'needs_login') throw new Error(`${s.name} needs you to log in again (Settings › Tools)`);
+      await this.connect(id);
+    }
+    const conn = this.conns.get(id);
+    if (!conn) throw new Error(`${s.name} is not connected`);
+    try {
+      const r = await conn.client.callTool({ name: tool, arguments: input }, undefined, { signal, timeout: 60_000 });
+      const text =
+        (r.content as { type: string; text?: string; resource?: { text?: string } }[] | undefined)
+          ?.map((c) => (c.type === 'text' ? (c.text ?? '') : c.type === 'resource' ? (c.resource?.text ?? '') : `[${c.type}]`))
+          .join('\n') ?? JSON.stringify(r.structuredContent ?? r);
+      if (r.isError) throw new Error(text || `${tool} failed`);
+      return text;
+    } catch (e) {
+      if (isAuthError(e)) {
+        await this.disconnect(id, false);
+        this.needsLogin(id);
+        this.deps.onChanged();
+        throw new Error(`${s.name} needs you to log in again (Settings › Tools)`, { cause: e });
+      }
+      throw e;
+    }
+  }
+
+  /** Re-auth banner: status needs_login plus one Inbox item per server until it's fixed. */
+  private needsLogin(id: string): void {
+    const s = this.row(id);
+    this.deps.repos.mcpServers.update(id, { status: 'needs_login', lastError: 'Sign-in expired or was revoked' });
+    this.deps.registry.unregisterSource(`mcp:${s.name}`);
+    // One open item per server; a later expiry (after a successful login) raises a new one.
+    if (this.deps.repos.notifications.findOpen('mcp_login', id)) return;
+    this.deps.notifier?.notify({
+      sourceKind: 'mcp_login',
+      sourceId: id,
+      dedupeKey: `mcp_login:${id}:${Date.now()}`,
+      title: `Log in to ${s.name} again`,
+      body: 'Its sign-in expired or was revoked; its tools are unavailable until you log in.',
+      target: { view: 'settings', tab: 'mcp' },
+    });
+  }
+
+  // ---------------------------------------------------------------- env and helpers
+
+  private setEnv(id: string, env: McpEnvVar[]): void {
+    const cur = this.row(id);
+    const stored: McpEnvVar[] = [];
+    for (const e of env) {
+      const key = e.key.trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error(`Invalid environment variable name "${e.key}"`);
+      if (e.secret) {
+        // An empty value on an existing secret keeps it (listings never return secret values).
+        const had = cur.env.some((x) => x.key === key && x.secret);
+        if (e.value) this.deps.secrets.set(`mcp:${id}:env:${key}`, e.value);
+        else if (!had) throw new Error(`${key} needs a value`);
+        stored.push({ key, value: '', secret: true });
+      } else {
+        this.deps.secrets.delete(`mcp:${id}:env:${key}`);
+        stored.push({ key, value: e.value, secret: false });
+      }
+    }
+    for (const old of cur.env) if (old.secret && !stored.some((x) => x.key === old.key)) this.deps.secrets.delete(`mcp:${id}:env:${old.key}`);
+    this.deps.repos.mcpServers.update(id, { env: stored });
+  }
+
+  private envValues(s: McpServerRow): Record<string, string> {
+    return Object.fromEntries(s.env.map((e) => [e.key, e.secret ? (this.deps.secrets.get(`mcp:${s.id}:env:${e.key}`) ?? '') : e.value]));
+  }
+
+  private row(id: string): McpServerRow {
+    const s = this.deps.repos.mcpServers.get(id);
+    if (!s) throw new Error('Unknown MCP server');
+    return s;
+  }
+}
+
+function validate(s: { name: string; transport: McpTransport; command?: string | null; url?: string | null }): void {
+  if (!/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/.test(s.name.trim())) throw new Error('Name: letters, digits, space . _ - (max 40)');
+  if (s.transport === 'stdio' && !s.command?.trim()) throw new Error('A stdio server needs a command');
+  if (s.transport === 'http') {
+    let u: URL;
+    try {
+      u = new URL(s.url ?? '');
+    } catch {
+      throw new Error('An HTTP server needs a valid URL');
+    }
+    const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '::1';
+    if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) throw new Error('Use https (plain http only for localhost)');
+  }
+}
+
+function isAuthError(e: unknown): boolean {
+  if (e instanceof UnauthorizedError) return true;
+  const m = e instanceof Error ? e.message : String(e);
+  return /\b401\b|unauthori[sz]ed|invalid_token|invalid_grant/i.test(m);
+}
+
+async function withTimeout<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+  let t: NodeJS.Timeout | null = null;
+  try {
+    return await Promise.race([p, new Promise<never>((_, rej) => (t = setTimeout(() => rej(new Error(message)), ms)))]);
+  } finally {
+    if (t) clearTimeout(t);
+  }
+}

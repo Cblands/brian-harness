@@ -7,6 +7,7 @@ import type { Inbox } from '../inbox/inbox';
 import { createHandlers } from '../ipc/handlers';
 import { registerIpc } from '../ipc/register';
 import type { Jobs } from '../jobs/jobs';
+import type { McpClients } from '../mcp/client';
 import type { AccountsService } from '../providers/accounts';
 import type { ToolRegistry } from '../tools/registry';
 import type { UsageSync } from '../usage/usageSync';
@@ -27,6 +28,7 @@ export interface IpcDeps {
   orchestrator: Orchestrator;
   jobs: Jobs;
   tools: ToolRegistry;
+  mcp: McpClients;
   gh: GhClient;
   prs: GitHubWiring;
   proposals: Proposals;
@@ -39,7 +41,7 @@ export interface IpcDeps {
 export function wireIpc(d: IpcDeps): void {
   const { db, repos, registry, secrets, ctx, tracker, adminKeys, push, changed } = d.core;
   const { openMain } = d.windows;
-  const { inbox, accounts, usageSync, orchestrator, jobs, tools, gh, proposals, githubWrites, rescheduleGitHub } = d;
+  const { inbox, accounts, usageSync, orchestrator, jobs, tools, mcp, gh, proposals, githubWrites, rescheduleGitHub } = d;
   const { github, reviewer, commentReviewer, conflictResolver } = d.prs;
   const { agentRunner, agentScheduler, agentsChanged } = d.agents;
 
@@ -70,6 +72,7 @@ export function wireIpc(d: IpcDeps): void {
       agentScheduler,
       agentsChanged,
       tools,
+      mcp,
       inboxChanged: () => inbox.changed(),
       autonomyChanged: () => {
         push.send('autonomy:changed', undefined);

@@ -1,7 +1,9 @@
+import { useEffect } from 'react';
 import type { SettingsTab } from '@shared/types';
 import { useData } from '../stores/data';
 import { AccountsPanel } from './Accounts';
 import { AutonomyPanel } from './Autonomy';
+import { McpServersPanel } from './McpServers';
 import { GeneralPanel } from './settings/GeneralPanel';
 import { GitHubPanel } from './settings/GitHubPanel';
 import { ModelsPanel } from './settings/ModelsPanel';
@@ -12,12 +14,18 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'providers', label: 'Providers' },
   { id: 'models', label: 'Models' },
   { id: 'github', label: 'GitHub' },
+  { id: 'tools', label: 'Tools' },
   { id: 'autonomy', label: 'Autonomy' },
   { id: 'general', label: 'General' },
 ];
 
-export function SettingsView({ tab = 'accounts', accountId }: { tab?: SettingsTab; accountId?: string }) {
+export function SettingsView({ tab: asked = 'accounts', accountId }: { tab?: SettingsTab; accountId?: string }) {
   const { navigate } = useData();
+  // MCP servers live in the Tools tab; older links (e.g. re-auth Inbox items) name the section.
+  const tab: SettingsTab = asked === 'mcp' ? 'tools' : asked;
+  useEffect(() => {
+    if (asked === 'mcp') requestAnimationFrame(() => document.getElementById(`section-${asked}`)?.scrollIntoView({ block: 'start' }));
+  }, [asked]);
   return (
     <div className="page">
       <div className="row" style={{ marginBottom: 12 }}>
@@ -41,6 +49,14 @@ export function SettingsView({ tab = 'accounts', accountId }: { tab?: SettingsTa
       {tab === 'providers' && <ProvidersPanel />}
       {tab === 'models' && <ModelsPanel />}
       {tab === 'github' && <GitHubPanel />}
+      {tab === 'tools' && (
+        <div className="stack" style={{ gap: 24 }}>
+          <section id="section-mcp" className="stack">
+            <h2 style={{ margin: 0 }}>MCP servers</h2>
+            <McpServersPanel />
+          </section>
+        </div>
+      )}
       {tab === 'autonomy' && <AutonomyPanel />}
       {tab === 'general' && <GeneralPanel />}
     </div>

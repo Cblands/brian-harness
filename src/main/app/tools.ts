@@ -4,7 +4,7 @@ import { registerBuiltins } from '../tools/builtins';
 import { ToolRegistry } from '../tools/registry';
 import type { Core } from './context';
 
-/** The registry every tool lands in (built-ins). */
+/** The registry every tool lands in (built-ins, MCP servers). */
 export function wireToolRegistry(d: { core: Core }): ToolRegistry {
   const { tracker } = d.core;
 

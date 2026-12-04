@@ -23,6 +23,7 @@ export function isAutonomyLevel(v: unknown): v is AutonomyLevel {
 /**
  * Every write-capable task kind. Kinds for integrations Brian does not have yet (Slack, Gmail,
  * Jira) are seeded at observe so the Autonomy page is complete; `placeholder` marks them.
+ * MCP tools marked as writes add `mcp.<server>.<tool>` kinds at runtime.
  */
 export const TASK_KINDS = [
   { kind: 'github.pr_review_post', integration: 'github', label: 'Post a review on a teammate’s PR', def: 'observe' },

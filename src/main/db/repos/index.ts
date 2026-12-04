@@ -2,6 +2,7 @@ import type { DB } from '../db';
 import { Autonomy } from '../../autonomy/autonomy';
 import { createProposalsRepo } from './proposals';
 import { createAgentsRepo } from './agents';
+import { createMcpRepo } from './mcp';
 import { createProvidersRepo } from './providers';
 import { createAccountsRepo } from './accounts';
 import { createPersonasRepo } from './personas';
@@ -44,6 +45,7 @@ export function createRepos(db: DB) {
     autonomy: new Autonomy(db),
     proposals: createProposalsRepo(db),
     ...createAgentsRepo(db),
+    ...createMcpRepo(db),
     providers,
     accounts,
     secrets,

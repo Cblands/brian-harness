@@ -11,6 +11,7 @@ const INTEGRATION_LABELS: Record<string, string> = {
   slack: 'Slack',
   gmail: 'Gmail',
   jira: 'Jira',
+  mcp: 'MCP servers (tools marked as writes)',
 };
 
 /** Settings › Autonomy: one 4-position control per task kind, grouped by integration. */
@@ -25,8 +26,8 @@ export function AutonomyPanel() {
     <div className="stack">
       <HowTo id="autonomy" title="How autonomy works">
         <p>
-          Every action that changes something outside a conversation (posting a review, merging, saving a brain note) has a kind below, and the kind&apos;s
-          level decides what Brian may do:
+          Every action that changes something outside a conversation (posting a review, merging, saving a brain note, an MCP tool you marked as a write) has a
+          kind below, and the kind&apos;s level decides what Brian may do:
         </p>
         <ul data-testid="autonomy-levels">
           {AUTONOMY_LEVELS.map((l) => (
@@ -44,6 +45,10 @@ export function AutonomyPanel() {
         </ul>
         <h4>How this fits with tools and agents</h4>
         <ul>
+          <li>
+            MCP tools you tick as <b>write</b> (Settings › Tools) appear here as <code>mcp.&lt;server&gt;.&lt;tool&gt;</code>, starting at Observe. Tools left
+            unticked are read-only and don&apos;t pass through here.
+          </li>
           <li>
             Agents can never go past a kind&apos;s level. An agent marked <b>trusted</b> only skips your approval click at Act with approval.
           </li>
@@ -193,10 +198,11 @@ export async function approveProposal(id: string, taskKind: string, level: Auton
 }
 
 /**
- * "What can Brian do on its own?": the task levels and
+ * "What can Brian do on its own?": the task levels, MCP writes, read-only MCP tools and
  * trusted agents, summed up in plain sentences.
  */
 function OnItsOwn({ taskTypes }: { taskTypes: TaskTypeInfo[] }) {
+  const { tools } = useData();
   const { data: agents } = useIpcQuery('agents:list', { on: 'agents:changed', initial: [] });
   const at = (l: AutonomyLevel) => taskTypes.filter((t) => t.autonomy === l && !t.placeholder);
   const name = (t: TaskTypeInfo) => t.label.replace(/\s*\(.*\)\s*$/, '');
@@ -205,6 +211,8 @@ function OnItsOwn({ taskTypes }: { taskTypes: TaskTypeInfo[] }) {
   const approval = at('act_with_approval');
   const drafts = at('propose');
   const trusted = agents.filter((a) => a.trusted && a.enabled);
+  const readOnlyMcp = tools.filter((t) => t.source.startsWith('mcp:') && t.readOnly);
+  const servers = [...new Set(readOnlyMcp.map((t) => t.source.slice(4)))];
   return (
     <div className="card stack small" data-testid="on-its-own">
       <strong>What can Brian do on its own?</strong>
@@ -220,7 +228,11 @@ function OnItsOwn({ taskTypes }: { taskTypes: TaskTypeInfo[] }) {
       </div>
       <div className="muted">Everything else below is set to Observe: Brian doesn&apos;t do it at all.</div>
       <div>
-        <b>Read-only tools</b> run whenever an agent you set up calls them: Brian&apos;s own (PRs, brain, web pages).
+        <b>Read-only tools</b> run whenever an agent you set up calls them: Brian&apos;s own (PRs, brain, web pages)
+        {servers.length
+          ? `, and ${readOnlyMcp.length} from MCP servers (${servers.join(', ')}); if any of those change things, tick them as writes in Settings › Tools`
+          : ''}
+        .
       </div>
     </div>
   );

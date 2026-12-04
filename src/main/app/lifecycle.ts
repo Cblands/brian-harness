@@ -3,6 +3,7 @@ import type { AgentScheduler } from '../agents/scheduler';
 import type { Orchestrator } from '../chat/orchestrator';
 import type { Jobs } from '../jobs/jobs';
 import type { McpBridge } from '../mcp/bridge';
+import type { McpClients } from '../mcp/client';
 import type { MonitorScheduler } from '../platform/monitors';
 import type { UsageSync } from '../usage/usageSync';
 import type { Core } from './context';
@@ -18,12 +19,13 @@ export function wireShutdown(d: {
   expiryTimer: Interval;
   agentScheduler: AgentScheduler;
   mcpBridge: McpBridge;
+  mcp: McpClients;
   monitors: MonitorScheduler;
   jobs: Jobs;
   orchestrator: Orchestrator;
 }): void {
   const { db, procs } = d.core;
-  const { usageSync, expiryTimer, agentScheduler, mcpBridge, monitors, jobs, orchestrator } = d;
+  const { usageSync, expiryTimer, agentScheduler, mcpBridge, mcp, monitors, jobs, orchestrator } = d;
 
   app.on('before-quit', (e) => {
     d.setQuitting();
@@ -31,6 +33,7 @@ export function wireShutdown(d: {
     clearInterval(expiryTimer);
     agentScheduler.stop();
     mcpBridge.stop();
+    void mcp.stopAll();
     monitors.stopAll();
     jobs.cancelAll();
     if (procs.size > 0) {

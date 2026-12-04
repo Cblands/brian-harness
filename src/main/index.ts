@@ -16,7 +16,7 @@ import { wireInbox } from './app/inbox';
 import { wireIpc } from './app/ipc';
 import { wireJobs } from './app/jobs';
 import { wireShutdown } from './app/lifecycle';
-import { wireMcpBridge } from './app/mcp';
+import { wireMcpBridge, wireMcpClients } from './app/mcp';
 import { installTestHooks } from './app/testHooks';
 import { wireBuiltinTools, wireToolRegistry } from './app/tools';
 import { HarnessTray, rendererPaths } from './app/tray';
@@ -61,6 +61,7 @@ app.whenReady().then(() => {
   const proposals = wireProposals({ core, jobs, notifier, inbox, proposalsRef });
   const githubWrites = wireGitHubWrites({ core, prs, proposals });
   wireBuiltinTools({ core, tools, proposals, gh });
+  const mcp = wireMcpClients({ core, tools, notifier, inbox });
   const expiryTimer = scheduleProposalExpiry({ proposals });
 
   // ---- Agents ----
@@ -86,6 +87,7 @@ app.whenReady().then(() => {
     orchestrator,
     jobs,
     tools,
+    mcp,
     gh,
     prs,
     proposals,
@@ -111,6 +113,7 @@ app.whenReady().then(() => {
     expiryTimer,
     agentScheduler: agents.agentScheduler,
     mcpBridge,
+    mcp,
     monitors,
     jobs,
     orchestrator,

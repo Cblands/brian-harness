@@ -17,6 +17,7 @@ import type { GitHubPrMonitor } from '../../github/monitor';
 import type { PrReviewer } from '../../github/reviews';
 import type { Inbox } from '../../inbox/inbox';
 import type { Jobs } from '../../jobs/jobs';
+import type { McpClients } from '../../mcp/client';
 import type { Tracker } from '../../metrics/metrics';
 import type { AccountsService } from '../../providers/accounts';
 import type { KeychainSecrets } from '../../providers/secrets';
@@ -50,6 +51,7 @@ export interface HandlerDeps {
   agentScheduler: AgentScheduler;
   agentsChanged(): void;
   tools: ToolRegistry;
+  mcp: McpClients;
   inboxChanged(): void;
   autonomyChanged(): void;
   rescheduleGitHub(): void;

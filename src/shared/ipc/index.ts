@@ -8,6 +8,7 @@ import { commentReviewsRequests, type CommentReviewsResponses } from './commentR
 import { conflictsRequests, type ConflictsResponses } from './conflicts';
 import { githubRequests, type GithubResponses } from './github';
 import { inboxRequests, type InboxPushes, type InboxResponses } from './inbox';
+import { mcpRequests, type McpPushes, type McpResponses } from './mcp';
 import { metricsRequests, type MetricsResponses } from './metrics';
 import { modelsRequests, type ModelsPushes, type ModelsResponses } from './models';
 import { notesRequests, type NotesResponses } from './notes';
@@ -31,6 +32,7 @@ export const requestSchemas = {
   ...conflictsRequests,
   ...githubRequests,
   ...inboxRequests,
+  ...mcpRequests,
   ...metricsRequests,
   ...modelsRequests,
   ...notesRequests,
@@ -55,6 +57,7 @@ export interface InvokeResponses
     ConflictsResponses,
     GithubResponses,
     InboxResponses,
+    McpResponses,
     MetricsResponses,
     ModelsResponses,
     NotesResponses,
@@ -89,6 +92,7 @@ type _ContractChecks = Distinct<
       Area<typeof conflictsRequests, ConflictsResponses>,
       Area<typeof githubRequests, GithubResponses>,
       Area<typeof inboxRequests, InboxResponses>,
+      Area<typeof mcpRequests, McpResponses>,
       Area<typeof metricsRequests, MetricsResponses>,
       Area<typeof modelsRequests, ModelsResponses>,
       Area<typeof notesRequests, NotesResponses>,
@@ -110,6 +114,7 @@ export interface PushPayloads
     AutonomyPushes,
     ChatPushes,
     InboxPushes,
+    McpPushes,
     ModelsPushes,
     ProcessesPushes,
     PrsPushes,

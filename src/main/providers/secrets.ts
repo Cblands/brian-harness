@@ -46,3 +46,34 @@ export class KeychainSecrets implements SecretStore {
     this.undecryptable.delete(accountId);
   }
 }
+
+/** Encrypted values by string key (MCP tokens, client secrets, secret env values). */
+export interface KeyedSecrets {
+  get(key: string): string | null;
+  set(key: string, value: string): void;
+  delete(key: string): void;
+}
+
+/** KeyedSecrets on the mcp_secrets table, encrypted with safeStorage like API keys. */
+export class KeychainKeyedSecrets implements KeyedSecrets {
+  constructor(private readonly repos: Pick<Repos, 'mcpSecrets'>) {}
+
+  get(key: string): string | null {
+    const c = this.repos.mcpSecrets.get(key);
+    if (!c) return null;
+    try {
+      return safeStorage.decryptString(c);
+    } catch {
+      return null;
+    }
+  }
+
+  set(key: string, value: string): void {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('OS encryption (Keychain) is unavailable; refusing to store the secret');
+    this.repos.mcpSecrets.set(key, safeStorage.encryptString(value));
+  }
+
+  delete(key: string): void {
+    this.repos.mcpSecrets.delete(key);
+  }
+}

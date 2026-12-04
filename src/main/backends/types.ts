@@ -8,7 +8,7 @@ export interface TranscriptTurn {
   text: string;
 }
 
-/** Tool definitions exposed to the model (Brian's registry). */
+/** Tool definitions exposed to the model (Brian's registry: built-ins + external MCP tools). */
 export interface ToolSpec {
   name: string;
   description: string;

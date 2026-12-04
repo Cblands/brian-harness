@@ -3,9 +3,9 @@ import { AGENT_EVENTS, triggerSummary, type Agent, type AgentEventName, type Age
 import { api, formatRelative, formatTime } from '../api';
 import { useIpcQuery } from '../hooks/useIpcQuery';
 import { levelOf, modelKey, parseModelKey, selectableModels, useData } from '../stores/data';
+import { levelNote } from './McpServers';
 import { AccountPicker, ModelPicker } from './Chat';
 import { HowTo } from '../components/HowTo';
-import type { AutonomyLevel } from '@shared/autonomy';
 
 const BLANK: AgentInput = {
   name: '',
@@ -26,17 +26,6 @@ const list = (s: string) =>
     .split(',')
     .map((x) => x.trim())
     .filter(Boolean);
-
-/** What a write tool's autonomy level means for its calls, in a few words. */
-function levelNote(l: AutonomyLevel): string {
-  return l === 'observe'
-    ? 'Observe: won’t run'
-    : l === 'propose'
-      ? 'Propose: drafts only'
-      : l === 'act_with_approval'
-        ? 'runs after approval'
-        : 'runs, then reports';
-}
 
 /** Agents: generalised cron + event runs of a prompt with a persona, account/model and tools. */
 export function AgentsView({ focusId }: { focusId?: string }) {
@@ -100,8 +89,9 @@ export function AgentsView({ focusId }: { focusId?: string }) {
           </li>
         </ul>
         <p>
-          <b>What it may change</b>: an agent can only use the tools you tick. Tools that write (e.g. saving a brain note) become proposals that follow{' '}
-          <b>Settings › Autonomy</b>; an agent never goes past a kind&apos;s level. <b>Trusted</b> only skips your approval click at <i>Act with approval</i>.
+          <b>What it may change</b>: an agent can only use the tools you tick. Tools that write (e.g. saving a brain note, or an MCP tool marked as a write)
+          become proposals that follow <b>Settings › Autonomy</b>; an agent never goes past a kind&apos;s level. <b>Trusted</b> only skips your approval click
+          at <i>Act with approval</i>.
         </p>
       </HowTo>
       <table data-testid="agents">
@@ -352,7 +342,7 @@ function AgentEditor({
             {f.tools
               .filter((n) => !registry.some((t) => t.name === n))
               .map((n) => (
-                <span key={n} className="chip warn" title="Not in the registry now">
+                <span key={n} className="chip warn" title="Not in the registry now (server disconnected or removed)">
                   {n} (unavailable)
                 </span>
               ))}

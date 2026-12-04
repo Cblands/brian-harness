@@ -26,7 +26,7 @@ export interface ToolDef<I = unknown> {
   jsonSchema?: Record<string, unknown>;
   readOnly: boolean;
   taskKind?: string;
-  /** 'brian' for built-ins. */
+  /** 'brian' for built-ins, 'mcp:<server>' for external servers. */
   source: string;
   /** Read tools: the result text. Write tools: called by the proposal executor after approval. */
   run(input: I, ctx: ToolCtx): Promise<string>;
@@ -48,7 +48,7 @@ export function toolNameOk(name: string): boolean {
 }
 
 /**
- * The single tool registry of built-in tools. API backends call `call()`
+ * The single tool registry: built-ins plus external MCP tools. API backends call `call()`
  * in-process; CLI backends reach the same `call()` through Brian's stdio MCP server bridge.
  */
 export class ToolRegistry {
@@ -71,6 +71,11 @@ export class ToolRegistry {
     if (!toolNameOk(t.name)) throw new Error(`Invalid tool name ${t.name}`);
     this.tools.set(t.name, t as unknown as ToolDef<never>);
     if (t.taskKind && this.deps.proposals && !this.deps.proposals.has(t.taskKind)) this.registerExecutor(t as unknown as ToolDef<never>);
+  }
+
+  /** Removes every tool from one source (an MCP server reconnecting or removed). */
+  unregisterSource(source: string): void {
+    for (const [name, t] of this.tools) if (t.source === source) this.tools.delete(name);
   }
 
   get(name: string): ToolDef<unknown> | null {

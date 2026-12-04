@@ -10,7 +10,7 @@ export const appRequests = {
   'app:hidePopover': z.void(),
   /** Versions of the CLIs Brian runs (claude, codex, gh, git). */
   'tools:versions': z.void(),
-  /** Brian's tool registry. */
+  /** Brian's tool registry (built-ins and connected MCP servers). */
   'tools:list': z.void(),
   'app:openDataFolder': z.void(),
 } as const;
