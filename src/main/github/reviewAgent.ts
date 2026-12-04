@@ -105,7 +105,7 @@ export async function reviewAgentTurn(
   base: string | null,
   addDirs: string[] = [],
 ): Promise<{ ok: true; text: string; servedModel?: string; toolUses: { name: string; input: unknown }[] } | { ok: false; error: string; retryable: boolean }> {
-  // Codex runs git in its own read-only sandbox; Claude Code gets Brian's git tools and no shell.
+  // Codex runs git in its own sandbox, which reads the checkout only; Claude Code gets Brian's git tools and no shell.
   const git = agentKind(account) === 'claude' ? await agent.gitTools({ cwd, base }, REVIEW_GIT_TOOLS) : null;
   let r;
   try {

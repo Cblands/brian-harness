@@ -143,11 +143,12 @@ describe('codex stream parser', () => {
   });
 
   it('builds exec and resume args', () => {
-    const a = codexArgs(req({ model: 'gpt-6-sol', system: 'Say "hi"' }));
+    const run = { cwd: '/data/cli-work', skillsDir: null };
+    const a = codexArgs(req({ model: 'gpt-6-sol', system: 'Say "hi"' }), run);
     expect(a.slice(0, 2)).toEqual(['exec', '--json']);
     expect(a).toContain('developer_instructions="Say \\"hi\\""');
     expect(a.at(-1)).toBe('-');
-    const r = codexArgs(req({ model: null, system: null, resumeSessionId: 'T1' }));
+    const r = codexArgs(req({ model: null, system: null, resumeSessionId: 'T1' }), run);
     expect(r.slice(0, 2)).toEqual(['exec', 'resume']);
     expect(r.slice(-2)).toEqual(['T1', '-']);
     expect(r).not.toContain('--sandbox');

@@ -85,6 +85,14 @@ limits you may run into. Each entry was checked against the code. Planned featur
   and a local git remote, not on a real GitHub pull request.
 - **Stage skills and extra tools reach only passes on API-key accounts.** Passes on Claude Code
   and Codex ignore them.
+- **The Codex sandbox was tested without a Codex login.** The limits on what Codex's commands
+  read were checked by running commands under Codex's own sandbox (`codex sandbox`, CLI 0.174) on
+  macOS, not in a turn with a model. Codex marks permission profiles as beta. Whether Codex's own
+  file tools follow the profile the way its commands do was not checked.
+- **A Codex run that edits code reads only the toolchains named on `PATH`.** A tool that needs
+  another folder under the home folder, such as a version manager's settings file or a package
+  cache in `~/.npm`, fails there with "Operation not permitted". Brian's own test and lint run
+  after the agent is not affected.
 - **The budget is checked between stages,** so one stage can overshoot it.
 - **An answer that cannot be parsed pauses the run.** This applies to reviewer and validator
   passes. **Resume** tries again.

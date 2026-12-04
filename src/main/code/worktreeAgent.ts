@@ -53,7 +53,7 @@ export interface AgentRunOptions {
   /** Claude Code: Brian's MCP server with the tools this run may call (Codex runs ignore it). */
   mcp?: McpLaunch | null;
   effort?: string | null;
-  /** Codex sandbox: workspace-write lets it edit the worktree (and run commands there). */
+  /** Codex: its commands may write `cwd` and read the toolchains on PATH; otherwise they only read the run's folders. */
   writable: boolean;
   timeoutMs: number;
   /** Shown in errors ("The <label> did not finish within …"). */
@@ -162,6 +162,21 @@ export class WorktreeAgent {
     await rm(worktree, { recursive: true, force: true });
   }
 
+  /**
+   * What a Codex run reads besides its working folder: the added folders, and for each worktree the
+   * clone it belongs to, because git in a worktree reads the clone's `.git` folder.
+   */
+  private async codexReadDirs(opts: Pick<AgentRunOptions, 'cwd' | 'addDirs'>): Promise<string[]> {
+    const path = await this.deps.shellPath();
+    const dirs = new Set(opts.addDirs ?? []);
+    for (const dir of [opts.cwd, ...(opts.addDirs ?? [])]) {
+      const r = await git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'], { path, allowFail: true }).catch(() => null);
+      const gitDir = r?.code === 0 ? r.stdout.trim() : '';
+      if (gitDir && !gitDir.startsWith(`${dir}/`)) dirs.add(gitDir);
+    }
+    return [...dirs];
+  }
+
   /** Runs one agent (Claude Code or Codex, by account) in `opts.cwd`, logging to the job. */
   async run(account: Account, opts: AgentRunOptions, job: JobHandle): Promise<AgentRunResult> {
     job.check(); // stopped while the worktree was being prepared: don't start an agent
@@ -210,7 +225,15 @@ export class WorktreeAgent {
           )
         : this.deps.codex!.agent(
             account,
-            { cwd: opts.cwd, prompt: opts.prompt, model: opts.model, system: opts.system, writable: opts.writable, effort: opts.effort ?? null },
+            {
+              cwd: opts.cwd,
+              prompt: opts.prompt,
+              model: opts.model,
+              system: opts.system,
+              writable: opts.writable,
+              effort: opts.effort ?? null,
+              readDirs: await this.codexReadDirs(opts),
+            },
             signal,
           );
     try {

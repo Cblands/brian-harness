@@ -82,8 +82,9 @@ unknown or disconnected, or one that the serving account cannot run.
   by Brian's chat prompt, in an empty working folder, with none of Claude Code's own tools unless
   the turn uses skills (see [Skills](skills.md)). Your own Claude Code hooks and plugins do not
   run.
-- **ChatGPT subscription accounts** run Codex in a read-only sandbox without your Codex
-  configuration.
+- **ChatGPT subscription accounts** run Codex with its command tool switched off and without your
+  Codex configuration. On an account with skills the command tool stays on, because Codex reads
+  skill files with it; it can read the skills folder only and has no network.
 
 Subscription accounts reach Brian's tools through its MCP server, and only the tools selected
 for the turn are offered.

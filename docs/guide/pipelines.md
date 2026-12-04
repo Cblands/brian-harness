@@ -57,7 +57,7 @@ How a pass runs depends on the account:
 | Account | How the pass runs |
 | --- | --- |
 | Claude Code subscription | As an agent in a checkout of the pull request's head, with file reading, search, read-only git and the repository's test command allowed. No edit tools. |
-| Codex subscription | As an agent in the same kind of checkout. Codex has no per-command rules, so when the repository has a test command the pass runs in Codex's workspace-write sandbox (no network) so that it can run the tests; otherwise it runs in the read-only sandbox. |
+| Codex subscription | As an agent in the same kind of checkout. Codex has no per-command rules, so when the repository has a test command its commands may write the checkout and read the toolchains on your `PATH`, so that it can run the tests; otherwise they only read the checkout. Either way they have no network and cannot read the rest of your home folder. |
 | API key | As a model turn with Brian's `repo_read`, `repo_grep`, `repo_list` and `repo_diff` tools, plus `run_tests` when a test command is set, all bound to that checkout. |
 
 A reviewer or validator pass is stopped after 30 minutes.
@@ -71,7 +71,7 @@ worktree of the pull request's branch.
    stage.
 2. The agent makes the changes and may run the repository's test and lint commands. It is told
    never to commit or push. On Claude Code its allowed commands are file tools, read-only git and
-   those two commands; on Codex it runs in the workspace-write sandbox with no network.
+   those two commands; on Codex its commands write the worktree only and have no network.
 3. Brian runs the lint command and the test command. The lint result is recorded in the report. A
    failing test command means nothing is committed.
 4. A fix that edits test files no finding is about is never committed, so the test gate cannot be

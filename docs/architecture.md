@@ -245,10 +245,12 @@ change between versions. Things to know:
   `src/main/code/agentPermissions.ts` rewrites them into one rule per working folder and denies
   credential folders outright. `--add-dir` is variadic and would swallow a following prompt, so it
   is passed as `--add-dir=<dir>`.
-- Codex runs with `--ignore-user-config`, in a read-only sandbox except for coding agents.
-  Because that flag also skips its configuration file, Brian's MCP server is passed as `-c`
-  overrides, and MCP calls are pre-approved (`default_tools_approval_mode="approve"`); without
-  that, `codex exec` refuses every MCP call. Codex has no per-path permission rules.
+- Codex runs with `--ignore-user-config`. Because that flag also skips its configuration file,
+  Brian's MCP server is passed as `-c` overrides, and MCP calls are pre-approved
+  (`default_tools_approval_mode="approve"`); without that, `codex exec` refuses every MCP call.
+  Codex has no per-tool rules, so `src/main/backends/codexSandbox.ts` passes a permission profile
+  instead: its commands read the run's own folders and write only a coding agent's worktree. Chat
+  turns have no command tool.
 
 **The orchestrator.** `Orchestrator.send` (`src/main/chat/orchestrator.ts`) is the one way to run a
 model turn that belongs to a conversation; reviews, agents, investigations and pipeline stages use

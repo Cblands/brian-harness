@@ -132,23 +132,11 @@ describe('WorktreeAgent', () => {
 });
 
 describe('Codex agent', () => {
-  it('builds exec args with a write sandbox and maps commands and edits to tool events', () => {
-    expect(codexAgentArgs({ model: 'gpt-5', system: 'be careful', writable: true, effort: 'max' })).toEqual([
-      'exec',
-      '--json',
-      '--ignore-user-config',
-      '--skip-git-repo-check',
-      '-c',
-      'sandbox_mode="workspace-write"',
-      '-m',
-      'gpt-5',
-      '-c',
-      'model_reasoning_effort="high"',
-      '-c',
-      'developer_instructions="be careful"',
-      '-',
-    ]);
-    expect(codexAgentArgs({ model: null, system: '', writable: false })).toContain('sandbox_mode="read-only"');
+  it('builds exec args with a writable working folder and maps commands and edits to tool events', () => {
+    const args = codexAgentArgs({ cwd: '/data/worktrees/web', model: 'gpt-5', system: 'be careful', writable: true, effort: 'max' });
+    expect(args.slice(0, 2)).toEqual(['exec', '--json']);
+    expect(args.slice(-7)).toEqual(['-m', 'gpt-5', '-c', 'model_reasoning_effort="high"', '-c', 'developer_instructions="be careful"', '-']);
+    expect(args.find((a) => a.startsWith('permissions.'))).toContain('"/data/worktrees/web" = "write"');
     expect(codexAgentToolEvents({ type: 'item.started', item: { id: 'c1', type: 'command_execution', command: 'npm test' } })).toEqual([
       { type: 'tool_use', id: 'c1', name: 'Bash', input: { command: 'npm test' } },
     ]);

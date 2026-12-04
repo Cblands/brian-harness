@@ -152,8 +152,15 @@ was planned but not built is in [roadmap.md](roadmap.md).
   an agent needs Claude Code's tool behaviour. Tools are passed explicitly, reviews get no edit or
   write tools, and the effort level comes from Brian's setting because the user's own Claude Code
   settings are not loaded.
-- **Codex runs without the user's configuration.** It is started with `--ignore-user-config` and a
-  read-only sandbox, and the persona is passed as `developer_instructions`.
+- **Codex runs without the user's configuration.** It is started with `--ignore-user-config` and
+  the persona is passed as `developer_instructions`.
+- **Codex runs under a permission profile, and chat turns have no command tool.** Codex's
+  `read-only` and `workspace-write` modes limit writes only: a command in either can read every
+  file the user can. A profile lists what may be read instead. Brian's opens the system folders
+  that tools load from and the run's own folders, and nothing else under the home folder, with no
+  network. A chat turn has no command tool at all, as on Claude Code, except on an account with
+  skills, because Codex reads a skill's files with that tool. `AGENTS.md`, the checkout's skills,
+  rules files and hooks are not loaded. (2026-12-04)
 - **Providers are data, not a fixed list.** Each provider has a family (Anthropic or OpenAI) that
   selects the backend, and a base URL, so OpenRouter, Groq, Ollama, Azure or a compatible proxy can
   be added in Settings. Subscription accounts exist only on the two built-in providers.
@@ -278,8 +285,8 @@ was planned but not built is in [roadmap.md](roadmap.md).
   resolutions and fix commits.
 - **Every Claude Code agent has scoped file permissions.** Read, edit and write are limited to the
   run's working folders and credential folders are denied, because unscoped rules let an agent read
-  or write anywhere on the Mac. Codex agents are not covered: Codex has no per-path rules, and its
-  read-only sandbox can read the whole disk. (2026-10-29)
+  or write anywhere on the Mac. Codex agents get the same limits from a permission profile.
+  (2026-10-29, Codex 2026-12-04)
 - **After a review is posted, Brian follows its threads.** When the author replies or pushes, Brian
   checks each thread and drafts a reply where one is needed. Resolving verified fixes, replying and
   approving are three task kinds on the autonomy dial, so nothing posts until the user raises them.
@@ -413,8 +420,8 @@ The brief was written on 2026-09-29 and the feature built by 2026-10-01.
 - **Pipelines start from a button; auto-start is opt-in.** The events that drive auto-start (a PR
   of the user's first seen, or a draft marked ready) go to the event bus only, never to the inbox.
 - **There is one default pipeline, with per-repository overrides.**
-- **The coding stage may use Claude Code or Codex.** Codex runs in its workspace-write sandbox with
-  no network. Conflict resolution still uses Claude Code only.
+- **The coding stage may use Claude Code or Codex.** Codex's commands write only the worktree and
+  have no network. Conflict resolution still uses Claude Code only.
 
 ## On-call
 

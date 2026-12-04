@@ -9,6 +9,7 @@ import { cliBaseEnv, which } from '../platform/shellEnv';
 import { parseCodexRateLimits } from '../usage/planUsage';
 import { runNdjson } from './cliRunner';
 import { cliExitEvent, errorEventFromText } from './errors';
+import { codexGitEnvArgs, codexSandboxArgs, toml, toolchainDirs } from './codexSandbox';
 import { cliConfigDir, type BackendContext, type ChatBackend, type PlanUsageResult, type TurnRequest, promptWithContext } from './types';
 
 const ThreadStarted = z.object({ type: z.literal('thread.started'), thread_id: z.string() });
@@ -106,9 +107,6 @@ export class CodexStreamParser {
   }
 }
 
-/** TOML string literal (JSON string escapes are valid TOML basic-string escapes). */
-const toml = (s: string) => JSON.stringify(s);
-
 /**
  * Brian's MCP server for codex. The account's config.toml is ignored on Brian's turns
  * (--ignore-user-config), so the server comes in as -c overrides; its env names the 0600
@@ -134,12 +132,38 @@ export function codexMcpArgs(mcp: NonNullable<TurnRequest['mcp']>): string[] {
   ];
 }
 
-export function codexArgs(req: TurnRequest): string[] {
-  // --ignore-user-config: the account's config.toml (e.g. notify hooks) doesn't run on
-  // Brian's turns; Brian's MCP server comes in as -c overrides (codexMcpArgs).
-  // `exec` never prompts for approval, so the plan's `-a never` isn't needed (and isn't a
-  // flag on `exec` in 0.158). `exec resume` has no --sandbox flag, hence -c sandbox_mode.
-  const common = ['--json', '--ignore-user-config', '--skip-git-repo-check', '-c', 'sandbox_mode="read-only"'];
+/**
+ * What every Codex run starts with. The account's config.toml (notify hooks, MCP servers) and any rules
+ * files are not loaded, hooks are off, and `AGENTS.md` files are not read into the prompt: on a chat turn
+ * there are none, and in a checkout they are the pull request author's text. Codex does not load a
+ * project's own `.codex` configuration unless the project is trusted, and Brian never trusts one.
+ * With the approval policy `never`, a command the sandbox stops fails; nothing runs outside it.
+ */
+const COMMON = [
+  '--json',
+  '--ignore-user-config',
+  '--ignore-rules',
+  '--skip-git-repo-check',
+  '--disable',
+  'hooks',
+  '-c',
+  'project_doc_max_bytes=0',
+  '-c',
+  'approval_policy="never"',
+];
+
+/**
+ * A chat turn. `cwd` is Brian's scratch folder. Codex's command and image tools are off: the turn has
+ * Brian's tools through its MCP server and nothing else, like a chat turn on Claude Code. The one
+ * exception is an account with skills (`skillsDir`): Codex reads a skill's files with its command tool,
+ * so that stays, in a sandbox that reads the skills folder and the scratch folder and writes nothing.
+ *
+ * `exec` never prompts for approval. `exec resume` has no --sandbox flag; the profile comes in as -c
+ * overrides on both.
+ */
+export function codexArgs(req: TurnRequest, run: { cwd: string; skillsDir: string | null }): string[] {
+  const common = [...COMMON, ...codexSandboxArgs({ read: [run.cwd, ...(run.skillsDir ? [run.skillsDir] : [])] }), '--disable', 'view_image'];
+  if (!run.skillsDir) common.push('--disable', 'shell_tool');
   if (req.model) common.push('-m', req.model);
   if (req.system) common.push('-c', `developer_instructions=${JSON.stringify(req.system)}`);
   if (req.mcp?.tools.length) common.push(...codexMcpArgs(req.mcp));
@@ -210,26 +234,24 @@ export class CodexCliBackend implements ChatBackend {
   }
 
   /**
-   * Runs Codex as a coding agent in `cwd` (a throwaway worktree). `writable` = the
-   * workspace-write sandbox (edits and commands inside the worktree, no network); otherwise
-   * read-only. Like chat turns, the account's own config.toml is ignored.
+   * Runs Codex as a coding agent in `cwd` (a throwaway worktree). Its commands read `cwd` and
+   * `readDirs` and nothing else under the home folder, with no network; `writable` lets them edit
+   * `cwd` and, to build and test, read the toolchains on PATH. Like chat turns, the account's own
+   * config.toml is ignored.
    */
-  async *agent(
-    account: Account,
-    opts: { cwd: string; prompt: string; model: string | null; system: string; writable: boolean; effort?: string | null },
-    signal: AbortSignal,
-  ): AsyncIterable<StreamEvent> {
+  async *agent(account: Account, opts: CodexAgentOptions & { prompt: string }, signal: AbortSignal): AsyncIterable<StreamEvent> {
     const bin = await this.binary();
     if (!bin) {
       yield { type: 'error', kind: 'unavailable', message: 'codex CLI not found on PATH (npm i -g @openai/codex)' };
       return;
     }
     const parser = new CodexStreamParser();
+    const env = await this.env(account);
     yield* runNdjson({
       procs: this.ctx.procs,
       command: bin,
-      args: codexAgentArgs(opts),
-      env: await this.env(account),
+      args: codexAgentArgs(opts, env),
+      env,
       cwd: opts.cwd,
       stdin: opts.prompt,
       signal,
@@ -246,10 +268,13 @@ export class CodexCliBackend implements ChatBackend {
     }
     const parser = new CodexStreamParser();
     const prompt = req.resumeSessionId ? promptWithContext(req) : serializeForCli(req.history, promptWithContext(req));
+    // Codex loads the account's skills by itself; its own bundled ones are in a dot folder.
+    const skillsDir = join(cliConfigDir(req.account, this.ctx) ?? join(homedir(), '.codex'), 'skills');
+    const hasSkills = (await readdir(skillsDir).catch(() => [])).some((name) => !name.startsWith('.'));
     yield* runNdjson({
       procs: this.ctx.procs,
       command: bin,
-      args: codexArgs(req),
+      args: codexArgs(req, { cwd: this.ctx.cliWorkDir, skillsDir: hasSkills ? skillsDir : null }),
       env: await this.env(req.account),
       cwd: this.ctx.cliWorkDir,
       stdin: prompt,
@@ -266,8 +291,28 @@ export function codexEffort(e: string | null | undefined): string | null {
   return e === 'low' || e === 'medium' || e === 'high' ? e : 'high';
 }
 
-export function codexAgentArgs(opts: { model: string | null; system: string; writable: boolean; effort?: string | null }): string[] {
-  const args = ['exec', '--json', '--ignore-user-config', '--skip-git-repo-check', '-c', `sandbox_mode="${opts.writable ? 'workspace-write' : 'read-only'}"`];
+export interface CodexAgentOptions {
+  cwd: string;
+  model: string | null;
+  system: string;
+  writable: boolean;
+  effort?: string | null;
+  /** Other folders the run reads: related checkouts, and the clones the worktrees belong to (git reads them). */
+  readDirs?: string[];
+}
+
+/**
+ * An agent run. Skills are not listed in the prompt: Codex would add the ones in the checkout
+ * (`.codex/skills`, `.agents/skills`), which are the pull request author's text.
+ */
+export function codexAgentArgs(opts: CodexAgentOptions, env: NodeJS.ProcessEnv = {}): string[] {
+  const tools = opts.writable ? toolchainDirs(env.PATH ?? '') : { read: [], deny: [] };
+  const sandbox = codexSandboxArgs({
+    read: [...(opts.readDirs ?? []), ...tools.read, ...(opts.writable ? [] : [opts.cwd])],
+    write: opts.writable ? [opts.cwd] : [],
+    deny: tools.deny,
+  });
+  const args = ['exec', ...COMMON, ...sandbox, ...codexGitEnvArgs(env), '-c', 'skills.include_instructions=false'];
   if (opts.model) args.push('-m', opts.model);
   const effort = codexEffort(opts.effort);
   if (effort) args.push('-c', `model_reasoning_effort="${effort}"`);

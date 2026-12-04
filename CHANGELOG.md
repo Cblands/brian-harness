@@ -18,6 +18,13 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   Brian's own git tools (`repo_diff`, `repo_log`, `repo_show`, `repo_blame`), which take no
   options. Every Claude Code agent run also stopped loading the checkout's `.claude` settings
   (a committed settings file could run hooks and commands), skills and `CLAUDE.md` files.
+- **Codex cannot read your home folder**: Codex's read-only and workspace-write sandboxes stop
+  writes but let a command read any file, `~/.aws/credentials` included, and a Codex chat turn
+  kept Codex's command tool. Every Codex run now gets a permission profile: commands read the
+  system's tool folders and the run's own folders, nothing else under the home folder, and have
+  no network. Chat turns have no command tool, unless the account has skills, which Codex reads
+  with it. Codex also stopped loading `AGENTS.md` files and skills from a checkout. Runs that
+  edit code can still read the toolchains on your `PATH`.
 
 ### Fixed
 - **Brian opens after a proposal expired while it was closed**: startup marked the proposal
