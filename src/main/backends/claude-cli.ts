@@ -162,6 +162,7 @@ export function claudeArgs(req: TurnRequest, sessionId: string): string[] {
     'project',
   ];
   if (req.model) args.push('--model', req.model);
+  if (req.effort) args.push('--effort', req.effort);
   // Replace (not append) Claude Code's coding-agent prompt: chat behaves like the API
   // backends, and a turn costs ~200 input tokens instead of ~6.4k cache-creation tokens.
   if (req.system) args.push('--system-prompt', req.system);

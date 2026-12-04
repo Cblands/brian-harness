@@ -1,0 +1,67 @@
+import { ulid } from 'ulid';
+import type { PrReviewInfo } from '@shared/types';
+import type { DB } from '../db';
+import { bool, num, str, type Row } from './row';
+
+function toReview(r: Row): PrReviewInfo {
+  return {
+    id: String(r.id),
+    prId: String(r.pr_id),
+    headSha: str(r.head_sha),
+    noteId: str(r.note_id),
+    accountId: str(r.account_id),
+    modelId: str(r.model_id),
+    conversationId: str(r.conversation_id),
+    status: r.status as PrReviewInfo['status'],
+    errorText: str(r.error_text),
+    truncated: bool(r.truncated),
+    createdAt: Number(r.created_at),
+    finishedAt: num(r.finished_at),
+  };
+}
+
+export function createPrReviewsRepo(db: DB) {
+  const prReviews = {
+    create(r: { prId: string; headSha: string | null; personaId: string | null; truncated: boolean }): PrReviewInfo {
+      const id = ulid();
+      db.prepare(`INSERT INTO pr_reviews (id, pr_id, head_sha, persona_id, status, truncated, created_at) VALUES (?, ?, ?, ?, 'running', ?, ?)`).run(
+        id,
+        r.prId,
+        r.headSha,
+        r.personaId,
+        r.truncated ? 1 : 0,
+        Date.now(),
+      );
+      return this.get(id)!;
+    },
+    update(
+      id: string,
+      patch: Partial<Pick<PrReviewInfo, 'noteId' | 'accountId' | 'modelId' | 'conversationId' | 'status' | 'errorText' | 'truncated'>>,
+    ): PrReviewInfo {
+      const cur = this.get(id);
+      if (!cur) throw new Error(`Unknown review ${id}`);
+      const n = { ...cur, ...patch };
+      db.prepare(
+        `UPDATE pr_reviews SET note_id = ?, account_id = ?, model_id = ?, conversation_id = ?, status = ?, error_text = ?, truncated = ?,
+           finished_at = CASE WHEN ? != 'running' THEN COALESCE(finished_at, ?) ELSE NULL END WHERE id = ?`,
+      ).run(n.noteId, n.accountId, n.modelId, n.conversationId, n.status, n.errorText, n.truncated ? 1 : 0, n.status, Date.now(), id);
+      return this.get(id)!;
+    },
+    get(id: string): PrReviewInfo | null {
+      const r = db.prepare('SELECT * FROM pr_reviews WHERE id = ?').get(id) as Row | undefined;
+      return r ? toReview(r) : null;
+    },
+    forPr(prId: string): PrReviewInfo[] {
+      return (db.prepare('SELECT * FROM pr_reviews WHERE pr_id = ? ORDER BY created_at DESC, rowid DESC').all(prId) as Row[]).map(toReview);
+    },
+    /** Reviews left 'running' by a quit or crash. */
+    recoverInterrupted(): number {
+      return db
+        .prepare(
+          `UPDATE pr_reviews SET status = 'error', error_text = COALESCE(error_text, 'Interrupted (app quit)'), finished_at = ? WHERE status = 'running'`,
+        )
+        .run(Date.now()).changes;
+    },
+  };
+  return { prReviews };
+}

@@ -4,7 +4,11 @@ export type NavTarget =
   | { view: 'settings'; tab?: SettingsTab; accountId?: string }
   | { view: 'usage'; accountId?: string }
   | { view: 'metrics' }
+  | { view: 'prs'; prId?: string }
+  | { view: 'prReview'; reviewId: string }
+  /** A brain note. */
+  | { view: 'note'; id: string }
   | { view: 'personas' }
   | { view: 'search'; q?: string };
 
-export type SettingsTab = 'accounts' | 'providers' | 'models' | 'general';
+export type SettingsTab = 'accounts' | 'providers' | 'models' | 'github' | 'general';

@@ -47,6 +47,11 @@ export function PersonasView() {
           {personas.map((p) => (
             <button key={p.id} onClick={() => setSelected(p.id)} style={p.id === selected ? { borderColor: 'var(--accent)' } : undefined}>
               {p.name}
+              {p.builtinKey && (
+                <span className="chip" style={{ marginLeft: 6 }}>
+                  built in
+                </span>
+              )}
             </button>
           ))}
           <button className="link" onClick={() => setSelected(null)}>
@@ -60,7 +65,7 @@ export function PersonasView() {
             <button className="primary" disabled={!name.trim()} onClick={() => void save()}>
               {current ? 'Save' : 'Create'}
             </button>
-            {current && (
+            {current && !current.builtinKey && (
               <button className="danger" onClick={() => void remove()}>
                 Delete
               </button>

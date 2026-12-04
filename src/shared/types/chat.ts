@@ -40,6 +40,7 @@ export interface MessageMeta {
   skipped?: { accountId: string; reason: string }[];
   servedModel?: string;
   stopReason?: string;
+  origin?: TurnOrigin;
 }
 
 export interface Message {
@@ -56,6 +57,9 @@ export interface Message {
   meta: MessageMeta;
   createdAt: number;
 }
+
+/** Who initiated a turn. */
+export type TurnOrigin = { kind: 'user' } | { kind: 'pr_review'; prId: string; reviewId: string };
 
 export type ErrorKind = 'rate_limit' | 'auth' | 'unavailable' | 'overloaded' | 'aborted' | 'other';
 

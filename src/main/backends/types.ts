@@ -21,6 +21,8 @@ export interface TurnRequest {
   prompt: string;
   /** CLI only: continue this backend session instead of replaying history. */
   resumeSessionId: string | null;
+  /** claude-cli: --effort level; other backends ignore it. */
+  effort?: string | null;
 }
 
 export interface ChatBackend {

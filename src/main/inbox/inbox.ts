@@ -6,21 +6,27 @@ import type { NotificationRow, Repos } from '../db/repos/index';
  */
 export interface InboxSource {
   readonly kind: string;
-  list(): InboxItem[];
+  list(now: number): InboxItem[];
   /** What the badge, tray and popover count. */
-  count(): number;
+  count(now: number): number;
   resolve(localId: string): void;
+  /** Earliest future time at which count() may change without a write (auto-resolve). */
+  nextChangeAt(now: number): number | null;
 }
 
 export class NotificationsSource implements InboxSource {
   readonly kind = 'notification';
   constructor(private readonly repos: Repos) {}
 
-  list(): InboxItem[] {
-    return this.repos.notifications.listOpen().map((n) => this.single(n));
+  list(now: number): InboxItem[] {
+    return this.repos.notifications.listOpen(now).map((n) => this.single(n));
   }
 
   private single(n: NotificationRow): InboxItem {
+    // PR activity items deep-link to the PR row; they resolve on Ack or when the PR is opened
+    // on GitHub, not merely by jumping to the row.
+    const prItem = n.target?.view === 'prs' && !!n.target.prId;
+    const pr = n.target?.view === 'prs' && n.target.prId ? this.repos.prs.get(n.target.prId) : null;
     const actions: InboxItem['actions'] = n.target ? ['open'] : [];
     return {
       id: `${this.kind}:${n.id}`,
@@ -30,20 +36,27 @@ export class NotificationsSource implements InboxSource {
       createdAt: n.createdAt,
       actions,
       target: n.target,
+      priority: n.priority,
+      openResolves: !prItem,
       resolveLabel: 'Ack',
+      ...(pr ? { externalUrl: pr.url } : {}),
     };
   }
 
-  count() {
-    return this.repos.notifications.countOpen();
+  count(now: number) {
+    return this.repos.notifications.countOpen(now);
   }
   resolve(localId: string) {
     this.repos.notifications.markRead(localId);
+  }
+  nextChangeAt(now: number) {
+    return this.repos.notifications.nextAutoResolveAt(now);
   }
 }
 
 /** Aggregates sources, owns the attention count, and reports changes (tray, dock, UI). */
 export class Inbox {
+  private timer: NodeJS.Timeout | null = null;
   private lastCount = -1;
 
   constructor(
@@ -52,11 +65,13 @@ export class Inbox {
   ) {}
 
   list(): InboxItem[] {
-    return this.sources.flatMap((s) => s.list()).sort((a, b) => b.createdAt - a.createdAt);
+    const now = Date.now();
+    return this.sources.flatMap((s) => s.list(now)).sort((a, b) => b.createdAt - a.createdAt);
   }
 
   count(): number {
-    return this.sources.reduce((n, s) => n + s.count(), 0);
+    const now = Date.now();
+    return this.sources.reduce((n, s) => n + s.count(now), 0);
   }
 
   resolve(id: string): void {
@@ -86,12 +101,19 @@ export class Inbox {
     return n;
   }
 
-  /** Recounts and notifies listeners when the count moved. */
+  /** Recounts, notifies listeners when the count moved, and re-arms the next-change timer. */
   changed(force = false): void {
     const count = this.count();
     if (force || count !== this.lastCount) {
       this.lastCount = count;
       this.onChange(count);
+    }
+    if (this.timer) clearTimeout(this.timer);
+    const now = Date.now();
+    const next = this.sources.map((s) => s.nextChangeAt(now)).filter((t): t is number => t !== null);
+    if (next.length) {
+      const delay = Math.max(1000, Math.min(...next) - now + 50);
+      this.timer = setTimeout(() => this.changed(), Math.min(delay, 2_147_000_000));
     }
   }
 

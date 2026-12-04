@@ -11,11 +11,15 @@ import { PersonasView } from './views/Personas';
 import { SearchView } from './views/Search';
 import { SettingsView } from './views/Settings';
 import { MetricsView } from './views/Metrics';
+import { NoteView } from './views/Note';
+import { PrReviewView } from './views/PrReview';
+import { PrsView } from './views/Prs';
 import { UsageView } from './views/Usage';
 
 const NAV: { view: NavTarget['view']; label: string }[] = [
   { view: 'inbox', label: 'Inbox' },
   { view: 'chat', label: 'Chat' },
+  { view: 'prs', label: 'PRs' },
   { view: 'search', label: 'Search' },
   { view: 'usage', label: 'Usage' },
   { view: 'metrics', label: 'Metrics' },
@@ -77,7 +81,11 @@ function Shell() {
       </div>
       <nav className="nav">
         {NAV.map((n) => (
-          <button key={n.view} className={view.view === n.view ? 'active' : ''} onClick={() => navigate({ view: n.view } as NavTarget)}>
+          <button
+            key={n.view}
+            className={view.view === n.view || (n.view === 'prs' && (view.view === 'prReview' || view.view === 'note')) ? 'active' : ''}
+            onClick={() => navigate({ view: n.view } as NavTarget)}
+          >
             {n.label}
             {n.view === 'inbox' && inboxCount > 0 && <span className="badge">{inboxCount}</span>}
           </button>
@@ -98,6 +106,9 @@ function Shell() {
         {view.view === 'search' && <SearchView initial={view.q} />}
         {view.view === 'usage' && <UsageView focusId={view.accountId} />}
         {view.view === 'metrics' && <MetricsView />}
+        {view.view === 'prs' && <PrsView focusId={view.prId} />}
+        {view.view === 'prReview' && <PrReviewView reviewId={view.reviewId} />}
+        {view.view === 'note' && <NoteView id={view.id} />}
         {view.view === 'settings' && <SettingsView tab={view.tab} accountId={view.accountId} />}
         {view.view === 'personas' && <PersonasView />}
       </main>

@@ -48,7 +48,7 @@ export function InboxList({ compact = false, limit, onOpen }: { compact?: boolea
       {items.length === 0 ? (
         <div className="empty">
           <div style={{ fontSize: 15 }}>Nothing needs you.</div>
-          <div className="small">Failed chats, accounts that need signing in again and budget alerts land here.</div>
+          <div className="small">Review requests, changes requested, comments and CI failures on your PRs, and results from reviews land here.</div>
         </div>
       ) : (
         items.slice(0, limit).map(row)
@@ -58,8 +58,9 @@ export function InboxList({ compact = false, limit, onOpen }: { compact?: boolea
 }
 
 function Row({ it, compact, onOpen, act }: { it: InboxItem; compact: boolean; onOpen(target: NavTarget): void; act(p: Promise<unknown>): void }) {
+  const prId = it.target?.view === 'prs' ? it.target.prId : undefined;
   return (
-    <div className="inbox-item" data-kind={it.sourceKind}>
+    <div className={`inbox-item${it.priority === 'low' ? ' low' : ''}`} data-kind={it.sourceKind}>
       <div className="body">
         <div className="title">{it.title}</div>
         {it.body && <div className="muted">{it.body}</div>}
@@ -72,11 +73,23 @@ function Row({ it, compact, onOpen, act }: { it: InboxItem; compact: boolean; on
           <button
             onClick={() => {
               onOpen(it.target!);
-              act(api.invoke('inbox:resolve', { id: it.id }));
+              if (it.openResolves) act(api.invoke('inbox:resolve', { id: it.id }));
             }}
           >
             Open
           </button>
+        )}
+        {it.externalUrl && (
+          <a
+            className="button"
+            href={it.externalUrl}
+            target="_blank"
+            rel="noreferrer"
+            title="Open on GitHub (acknowledges this PR's items)"
+            onClick={() => act(prId ? api.invoke('prs:seen', { prId }) : api.invoke('inbox:resolve', { id: it.id }))}
+          >
+            GitHub ↗
+          </a>
         )}
         <button title={it.resolveLabel} onClick={() => act(api.invoke('inbox:resolve', { id: it.id }))}>
           {compact ? '✓' : it.resolveLabel}

@@ -1,5 +1,17 @@
 import { ulid } from 'ulid';
-import type { Account, ContentBlock, Message, MessageMeta, NavTarget, Provider, StreamEvent, TurnAttempt, TurnEvent, UsageReport } from '@shared/types';
+import type {
+  Account,
+  ContentBlock,
+  Message,
+  MessageMeta,
+  NavTarget,
+  Provider,
+  StreamEvent,
+  TurnAttempt,
+  TurnEvent,
+  TurnOrigin,
+  UsageReport,
+} from '@shared/types';
 import type { Repos } from '../db/repos/index';
 import type { BackendRegistry } from '../backends/registry';
 import type { ChatBackend, TurnRequest } from '../backends/types';
@@ -26,6 +38,8 @@ export interface Notifier {
     title: string;
     body?: string;
     target?: NavTarget | null;
+    priority?: 'low' | 'normal';
+    autoResolveAt?: number | null;
   }): boolean | void;
 }
 
@@ -52,6 +66,9 @@ export interface SendInput {
   providerId?: string | null;
   /** null = backend default (builtin providers) or the provider's first enabled model. */
   modelId: string | null;
+  origin?: TurnOrigin;
+  /** Claude Code --effort for this turn (CLI backends that support it; others ignore). */
+  effort?: string | null;
 }
 
 interface ActiveTurn {
@@ -85,8 +102,11 @@ export class Orchestrator {
       role: 'user',
       content: { blocks: [{ type: 'text', text: input.text }] },
       status: 'complete',
+      meta: { origin: input.origin ?? { kind: 'user' } },
     });
-    repos.messages.index(userMessage);
+    // Review prompts carry whole diffs; the review itself is indexed as a brain note instead.
+    const searchable = input.origin?.kind !== 'pr_review';
+    if (searchable) repos.messages.index(userMessage);
     const assistantMessage = repos.messages.append({
       conversationId: conv.id,
       role: 'assistant',
@@ -94,6 +114,7 @@ export class Orchestrator {
       status: 'streaming',
       accountId: input.accountId,
       modelId: input.modelId,
+      meta: { origin: input.origin ?? { kind: 'user' } },
     });
     if (conv.title === 'New chat') {
       repos.conversations.update(conv.id, { title: titleFrom(input.text) });
@@ -185,6 +206,7 @@ export class Orchestrator {
           history,
           prompt: input.text,
           resumeSessionId,
+          effort: input.effort ?? null,
         },
         signal,
         emit,
@@ -204,6 +226,7 @@ export class Orchestrator {
             history,
             prompt: input.text,
             resumeSessionId: null,
+            effort: input.effort ?? null,
           },
           signal,
           emit,
@@ -369,7 +392,7 @@ export class Orchestrator {
       refId: message.conversationId,
       accountId: message.accountId,
       modelId: message.modelId,
-      meta: { providerId, status: message.status },
+      meta: { providerId, status: message.status, origin: message.meta.origin?.kind ?? 'user' },
     });
     if (prev && providerId && (prev.meta.providerId !== providerId || prev.modelId !== message.modelId)) {
       tracker.track('model_switch', {
@@ -462,7 +485,7 @@ export class Orchestrator {
   ): Message {
     const { repos } = this.deps;
     const message = repos.messages.update(messageId, patch);
-    repos.messages.index(message);
+    if (message.meta.origin?.kind !== 'pr_review') repos.messages.index(message);
     repos.conversations.touch(message.conversationId);
     this.deps.emit(turnId, message.conversationId, message.id, { type: 'final', message });
     this.deps.onTurnFinished?.(message);

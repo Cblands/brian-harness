@@ -5,7 +5,7 @@ import { testDb } from './helpers/db';
 describe('database', () => {
   it('migrates to the latest version and seeds models, personas, settings', () => {
     const { db, repos } = testDb();
-    expect(db.pragma('user_version', { simple: true })).toBe(4);
+    expect(db.pragma('user_version', { simple: true })).toBe(6);
     expect(repos.models.get('anthropic', 'claude-sonnet-5')?.inPrice).toBe(2);
     expect(repos.personas.list().length).toBeGreaterThanOrEqual(1);
     expect(repos.settings.get('cheap_model_id')).toBe('claude-haiku-4-5');
@@ -55,7 +55,8 @@ describe('database', () => {
     const n2 = repos.notifications.create({ sourceKind: 'budget', dedupeKey: 'k1', title: 'x' });
     expect(n1).not.toBeNull();
     expect(n2).toBeNull();
-    expect(repos.notifications.countOpen()).toBe(1);
+    const now = Date.now();
+    expect(repos.notifications.countOpen(now)).toBe(1);
   });
 
   it('builds safe FTS queries', () => {

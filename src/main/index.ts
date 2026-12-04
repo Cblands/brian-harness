@@ -1,8 +1,12 @@
 import { join } from 'node:path';
 import { app } from 'electron';
+import { GhClient } from './github/client';
+import { MonitorScheduler } from './platform/monitors';
 import { ProcessRegistry } from './platform/procs';
+import { resolveShellPath } from './platform/shellEnv';
 import { wireAccounts, wireOrchestrator } from './app/chat';
 import { wireCore } from './app/core';
+import { wireGitHub, wireGitHubPolling } from './app/github';
 import { wireInbox } from './app/inbox';
 import { wireIpc } from './app/ipc';
 import { wireShutdown } from './app/lifecycle';
@@ -36,6 +40,12 @@ app.whenReady().then(() => {
   const { accounts, usageSync } = wireAccounts({ core });
   const orchestrator = wireOrchestrator({ core, notifier, usageSync });
 
+  // ---- GitHub ----
+  const gh = new GhClient(resolveShellPath);
+  const prs = wireGitHub({ core, gh, notifier, orchestrator });
+  const monitors = new MonitorScheduler();
+  const { rescheduleGitHub } = wireGitHubPolling({ core, monitors, github: prs.github });
+
   // ---- Tray, IPC, window ----
   const tray = new HarnessTray({
     ...paths,
@@ -51,11 +61,15 @@ app.whenReady().then(() => {
     accounts,
     usageSync,
     orchestrator,
+    gh,
+    prs,
+    rescheduleGitHub,
   });
 
   windows.create();
   inbox.changed(true);
   usageSync.schedule();
+  rescheduleGitHub();
 
   installTestHooks({ core, tray, paths });
 
@@ -66,6 +80,7 @@ app.whenReady().then(() => {
     core,
     setQuitting: () => (quitting = true),
     usageSync,
+    monitors,
     orchestrator,
   });
 });

@@ -1,11 +1,13 @@
 import { dialog, nativeTheme, shell } from 'electron';
 import type { Orchestrator } from '../chat/orchestrator';
+import type { GhClient } from '../github/client';
 import type { Inbox } from '../inbox/inbox';
 import { createHandlers } from '../ipc/handlers';
 import { registerIpc } from '../ipc/register';
 import type { AccountsService } from '../providers/accounts';
 import type { UsageSync } from '../usage/usageSync';
 import type { Core } from './context';
+import type { GitHubWiring } from './github';
 import type { MainWindowController } from './window';
 
 /** Everything the IPC handlers reach, grouped by the stage that built it. */
@@ -18,13 +20,17 @@ export interface IpcDeps {
   accounts: AccountsService;
   usageSync: UsageSync;
   orchestrator: Orchestrator;
+  gh: GhClient;
+  prs: GitHubWiring;
+  rescheduleGitHub(): void;
 }
 
 /** Assembles the handler deps (adding the dialogs, the theme switch and a few adapters) and registers every channel. */
 export function wireIpc(d: IpcDeps): void {
   const { db, repos, registry, secrets, ctx, tracker, adminKeys, push, changed } = d.core;
   const { openMain } = d.windows;
-  const { inbox, accounts, usageSync, orchestrator } = d;
+  const { inbox, accounts, usageSync, orchestrator, gh, rescheduleGitHub } = d;
+  const { github, reviewer } = d.prs;
 
   registerIpc(
     createHandlers({
@@ -41,6 +47,11 @@ export function wireIpc(d: IpcDeps): void {
       tracker,
       usageSync,
       adminKeys,
+      github,
+      gh,
+      reviewer,
+      inboxChanged: () => inbox.changed(),
+      rescheduleGitHub,
       openPath: async (path) => {
         const err = await shell.openPath(path);
         if (err) throw new Error(err);

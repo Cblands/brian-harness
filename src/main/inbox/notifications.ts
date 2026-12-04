@@ -21,7 +21,8 @@ export class NotificationCenter implements Notifier {
     const row = this.repos.notifications.create(n);
     if (!row) return false;
     this.hooks.onCreated({ id: row.id, sourceKind: row.sourceKind, sourceId: row.sourceId, title: row.title, body: row.body });
-    this.banner(row.title, row.body, row.target);
+    // Low-priority items (e.g. a PR merged) go to the inbox quietly.
+    if (row.priority !== 'low') this.banner(row.title, row.body, row.target);
     return true;
   }
 

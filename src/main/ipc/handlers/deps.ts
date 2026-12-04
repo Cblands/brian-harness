@@ -6,6 +6,9 @@ import type { BackendContext } from '../../backends/types';
 import type { Orchestrator } from '../../chat/orchestrator';
 import type { DB } from '../../db/db';
 import type { Repos } from '../../db/repos/index';
+import type { GhClient } from '../../github/client';
+import type { GitHubPrMonitor } from '../../github/monitor';
+import type { PrReviewer } from '../../github/reviews';
 import type { Inbox } from '../../inbox/inbox';
 import type { Tracker } from '../../metrics/metrics';
 import type { AccountsService } from '../../providers/accounts';
@@ -23,10 +26,15 @@ export interface HandlerDeps {
   openMain(target?: NavTarget): void;
   hidePopover(): void;
   setTheme(theme: ThemePref): void;
-  changed(what: 'accounts' | 'conversations' | 'usage' | 'providers' | 'models'): void;
+  changed(what: 'accounts' | 'conversations' | 'usage' | 'providers' | 'models' | 'prs'): void;
   db: DB;
   tracker: Tracker;
   usageSync: UsageSync;
+  github: GitHubPrMonitor;
+  gh: GhClient;
+  reviewer: PrReviewer;
+  inboxChanged(): void;
+  rescheduleGitHub(): void;
   adminKeys: AdminKeys;
   openPath(path: string): Promise<void>;
   /** File dialogs; resolve null when cancelled. */

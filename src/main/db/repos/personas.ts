@@ -1,13 +1,14 @@
 import { ulid } from 'ulid';
 import type { Persona } from '@shared/types';
 import type { DB } from '../db';
-import type { Row } from './row';
+import { str, type Row } from './row';
 
 function toPersona(r: Row): Persona {
   return {
     id: String(r.id),
     name: String(r.name),
     systemPrompt: String(r.system_prompt),
+    builtinKey: str(r.builtin_key),
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
   };
@@ -36,7 +37,13 @@ export function createPersonasRepo(db: DB) {
       return this.get(id)!;
     },
     delete(id: string): void {
+      const p = this.get(id);
+      if (p?.builtinKey) throw new Error(`${p.name} is built in; you can edit it but not delete it`);
       db.prepare('DELETE FROM personas WHERE id = ?').run(id);
+    },
+    byBuiltinKey(key: string): Persona | null {
+      const r = db.prepare('SELECT * FROM personas WHERE builtin_key = ?').get(key) as Row | undefined;
+      return r ? toPersona(r) : null;
     },
     upsert(p: Pick<Persona, 'id' | 'name' | 'systemPrompt'>): void {
       const now = Date.now();

@@ -4,6 +4,9 @@ import { createAccountsRepo } from './accounts';
 import { createPersonasRepo } from './personas';
 import { createConversationsRepo } from './conversations';
 import { createUsageRepo } from './usage';
+import { createPrsRepo } from './prs';
+import { createPrReviewsRepo } from './prReviews';
+import { createBrainNotesRepo } from './brainNotes';
 import { createNotificationsRepo } from './notifications';
 import { createSettingsRepo } from './settings';
 import { createSearchRepo } from './search';
@@ -11,6 +14,7 @@ import { createSearchRepo } from './search';
 export { messageBodyText } from './conversations';
 export { toFtsQuery } from './search';
 export type { NotificationRow } from './notifications';
+export type { PrActivity } from './prs';
 
 export function createRepos(db: DB) {
   const { providers, models } = createProvidersRepo(db);
@@ -18,6 +22,9 @@ export function createRepos(db: DB) {
   const { personas } = createPersonasRepo(db);
   const { conversations, messages } = createConversationsRepo(db);
   const { usage, usageSync } = createUsageRepo(db);
+  const { prs } = createPrsRepo(db);
+  const { prReviews } = createPrReviewsRepo(db);
+  const { brainNotes } = createBrainNotesRepo(db);
   const { notifications } = createNotificationsRepo(db);
   const { settings } = createSettingsRepo(db);
   const { search } = createSearchRepo(db);
@@ -34,6 +41,9 @@ export function createRepos(db: DB) {
     usage,
     rateLimits,
     usageSync,
+    prs,
+    prReviews,
+    brainNotes,
     notifications,
     settings,
     search,

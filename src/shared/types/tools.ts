@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------- Command-line tools
 
-export type ToolId = 'claude' | 'codex' | 'git';
+export type ToolId = 'claude' | 'codex' | 'gh' | 'git';
 
 export interface ToolInfo {
   id: ToolId;

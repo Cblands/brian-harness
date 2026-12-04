@@ -36,11 +36,17 @@ export function SearchView({ initial }: { initial?: string }) {
             key={`${h.kind}-${h.messageId ?? h.conversationId}-${i}`}
             className="card"
             style={{ cursor: 'pointer' }}
-            onClick={() => navigate({ view: 'chat', conversationId: h.conversationId, messageId: h.messageId ?? undefined })}
+            onClick={() =>
+              h.kind === 'note'
+                ? h.reviewId
+                  ? navigate({ view: 'prReview', reviewId: h.reviewId })
+                  : h.noteId && navigate({ view: 'note', id: h.noteId })
+                : navigate({ view: 'chat', conversationId: h.conversationId, messageId: h.messageId ?? undefined })
+            }
           >
             <div className="row">
               <strong>{h.conversationTitle}</strong>
-              <span className="chip">{h.kind === 'conversation' ? 'title' : h.role}</span>
+              <span className="chip">{h.kind === 'conversation' ? 'title' : h.kind === 'note' ? `${h.role} note` : h.role}</span>
               <span className="spacer" />
               <span className="muted small">{formatTime(h.createdAt)}</span>
             </div>

@@ -4,12 +4,18 @@ import m001 from './migrations/001_core.sql?raw';
 import m002 from './migrations/002_providers.sql?raw';
 import m003 from './migrations/003_app_events.sql?raw';
 import m004 from './migrations/004_usage_sync.sql?raw';
+import m005 from './migrations/005_prs_brain.sql?raw';
+import m006 from './migrations/006_pr_notifications.sql?raw';
+import codeReviewEngineer from '../personas/code-review-engineer.md?raw';
 import { DEFAULT_PERSONAS, DEFAULT_SETTINGS, SEED_MODELS } from './seed';
 
 export type DB = Database.Database;
 
 /** Ordered migrations; index + 1 is the PRAGMA user_version after applying. Append only. */
-export const MIGRATIONS: string[] = [m001, m002, m003, m004];
+export const MIGRATIONS: string[] = [m001, m002, m003, m004, m005, m006];
+
+/** Built-in personas: inserted once by key; user edits are kept; they can't be deleted. */
+export const BUILTIN_PERSONAS = [{ key: 'code-review-engineer', name: 'Code Review Engineer', systemPrompt: codeReviewEngineer.trim() }];
 
 export function openDatabase(path: string): DB {
   const db = new Database(path);
@@ -62,10 +68,15 @@ function seed(db: DB): void {
   db.transaction(() => {
     for (const m of SEED_MODELS) upsertModel.run(m);
     for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) insertSetting.run(k, v);
-    const personaCount = (db.prepare('SELECT COUNT(*) AS n FROM personas').get() as { n: number }).n;
+    const personaCount = (db.prepare('SELECT COUNT(*) AS n FROM personas WHERE builtin_key IS NULL').get() as { n: number }).n;
     if (personaCount === 0) {
       const ins = db.prepare('INSERT INTO personas (id, name, system_prompt, created_at, updated_at) VALUES (?, ?, ?, ?, ?)');
       for (const p of DEFAULT_PERSONAS) ins.run(ulid(), p.name, p.systemPrompt, now, now);
     }
+    const insBuiltin = db.prepare(
+      `INSERT INTO personas (id, name, system_prompt, builtin_key, created_at, updated_at)
+       SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM personas WHERE builtin_key = ?)`,
+    );
+    for (const p of BUILTIN_PERSONAS) insBuiltin.run(ulid(), p.name, p.systemPrompt, p.key, now, now, p.key);
   })();
 }

@@ -2,10 +2,13 @@ import { accountsHandlers } from './accounts';
 import { appHandlers } from './app';
 import { chatHandlers } from './chat';
 import type { HandlerDeps, Handlers } from './deps';
+import { githubHandlers } from './github';
 import { createHelpers } from './helpers';
 import { inboxHandlers } from './inbox';
 import { metricsHandlers } from './metrics';
 import { modelsHandlers } from './models';
+import { notesHandlers } from './notes';
+import { prsHandlers } from './prs';
 import { settingsHandlers } from './settings';
 import { setupHandlers } from './setup';
 import { usageHandlers } from './usage';
@@ -22,9 +25,12 @@ export function createHandlers(d: HandlerDeps): Handlers {
     ...accountsHandlers(d, h),
     ...appHandlers(d),
     ...chatHandlers(d),
+    ...githubHandlers(d),
     ...inboxHandlers(d),
     ...metricsHandlers(d),
     ...modelsHandlers(d),
+    ...notesHandlers(d),
+    ...prsHandlers(d),
     ...settingsHandlers(d),
     ...setupHandlers(d, h),
     ...usageHandlers(d),

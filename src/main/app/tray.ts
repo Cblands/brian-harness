@@ -114,7 +114,7 @@ export class HarnessTray {
       webPreferences: { preload: this.deps.preload, sandbox: true, contextIsolation: true },
     });
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-    // Links open in the browser, never in an app window.
+    // Links (e.g. "GitHub ↗" on PR items) open in the browser, never in an app window.
     win.webContents.setWindowOpenHandler(({ url }) => {
       if (/^https?:/.test(url)) void shell.openExternal(url);
       return { action: 'deny' };

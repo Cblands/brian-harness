@@ -1,0 +1,26 @@
+import type { githubRequests } from '@shared/ipc/github';
+import { readGitHubSettings, resolveTeamMembers } from '../../github/monitor';
+import type { AreaHandlers, HandlerDeps } from './deps';
+
+export function githubHandlers(d: HandlerDeps) {
+  const { repos } = d;
+
+  return {
+    'github:myTeams': () => d.gh.myTeams(),
+    'github:teamMembers': (r) => resolveTeamMembers(repos, d.gh, readGitHubSettings(repos).teams, r?.refresh ?? false),
+    'github:status': () => d.github.status(),
+    'github:getSettings': () => readGitHubSettings(repos),
+    'github:setSettings': (r) => {
+      const map = { teammates: 'github_teammates', teams: 'github_teams', owners: 'github_owners', starred: 'github_starred' } as const;
+      for (const k of ['teammates', 'teams', 'owners', 'starred'] as const) {
+        if (r[k]) repos.settings.set(map[k], JSON.stringify([...new Set(r[k].map((x) => x.trim()).filter(Boolean))]));
+      }
+      if (r.pollMinutes !== undefined) repos.settings.set('github_poll_minutes', String(r.pollMinutes));
+      if (r.maxDiffChars !== undefined) repos.settings.set('github_max_diff_chars', String(r.maxDiffChars));
+      if (r.reviewEffort !== undefined) repos.settings.set('github_review_effort', r.reviewEffort);
+      if (r.autoTeammates !== undefined) repos.settings.set('github_auto_teammates', r.autoTeammates ? '1' : '0');
+      d.rescheduleGitHub();
+      return readGitHubSettings(repos);
+    },
+  } satisfies AreaHandlers<typeof githubRequests>;
+}

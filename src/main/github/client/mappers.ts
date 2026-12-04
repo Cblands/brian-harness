@@ -1,0 +1,140 @@
+import type { CiState, PrReviewer, PrReviewers, ReviewDecision } from '@shared/types';
+import type { GhPrActivity, GhPrStub, GhSearchPr } from './types';
+
+export interface RawPr {
+  id: string;
+  mergeable: string | null;
+  number: number;
+  title: string;
+  url: string;
+  isDraft: boolean;
+  createdAt: string;
+  updatedAt: string;
+  reviewDecision: string | null;
+  additions: number;
+  deletions: number;
+  changedFiles: number;
+  headRefName: string;
+  baseRefName: string;
+  headRefOid: string;
+  repository: { nameWithOwner: string };
+  author: { login: string } | null;
+  commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
+}
+
+export function ciStateOf(rollup: string | null | undefined): CiState {
+  if (!rollup) return null;
+  if (rollup === 'SUCCESS') return 'pass';
+  if (rollup === 'FAILURE' || rollup === 'ERROR') return 'fail';
+  return 'pending'; // PENDING, EXPECTED
+}
+
+export interface RawStub {
+  id: string;
+  number: number;
+  isDraft: boolean;
+  updatedAt: string;
+  headRefOid: string;
+  repository: { nameWithOwner: string };
+  author: { login: string } | null;
+}
+
+export function toStub(n: RawStub): GhPrStub {
+  return {
+    nodeId: n.id,
+    repo: n.repository.nameWithOwner,
+    number: n.number,
+    isDraft: n.isDraft,
+    updatedAt: Date.parse(n.updatedAt),
+    headSha: n.headRefOid,
+    authorLogin: n.author?.login ?? null,
+  };
+}
+
+export function toSearchPr(n: RawPr): GhSearchPr {
+  return {
+    nodeId: n.id,
+    mergeable: n.mergeable ?? null,
+    repo: n.repository.nameWithOwner,
+    number: n.number,
+    title: n.title,
+    url: n.url,
+    authorLogin: n.author?.login ?? null,
+    isDraft: n.isDraft,
+    createdAt: Date.parse(n.createdAt),
+    updatedAt: Date.parse(n.updatedAt),
+    reviewDecision: (n.reviewDecision as ReviewDecision) ?? null,
+    ciState: ciStateOf(n.commits.nodes[0]?.commit.statusCheckRollup?.state),
+    additions: n.additions,
+    deletions: n.deletions,
+    changedFiles: n.changedFiles,
+    headRef: n.headRefName,
+    baseRef: n.baseRefName,
+    headSha: n.headRefOid,
+  };
+}
+
+export interface RawActivity {
+  id: string;
+  state: 'OPEN' | 'MERGED' | 'CLOSED';
+  merged: boolean;
+  reviews?: { nodes: { id: string; state: string; submittedAt: string | null; author: RawActor | null }[] };
+  comments?: { totalCount: number; nodes: { id: string; createdAt: string; author: RawActor | null }[] };
+  reviewThreads?: { nodes: { comments: { nodes: { id: string; createdAt: string; author: RawActor | null }[] } }[] };
+}
+
+export interface RawActor {
+  __typename?: string;
+  login: string;
+}
+
+/** Bot accounts: GitHub's Bot type, or the "[bot]" login suffix. */
+export function isBotActor(a: RawActor | null | undefined): boolean {
+  return !!a && (a.__typename === 'Bot' || /\[bot\]$/i.test(a.login));
+}
+
+export function toActivity(n: RawActivity): GhPrActivity {
+  const comment = (c: { id: string; createdAt: string; author: RawActor | null }) => ({
+    id: c.id,
+    createdAt: Date.parse(c.createdAt),
+    author: c.author?.login ?? null,
+  });
+  const issue = (n.comments?.nodes ?? []).map(comment);
+  const inline = (n.reviewThreads?.nodes ?? []).flatMap((t) => t.comments.nodes.map(comment));
+  return {
+    state: n.merged ? 'MERGED' : n.state,
+    reviews: (n.reviews?.nodes ?? [])
+      .filter((r) => r.submittedAt)
+      .map((r) => ({ id: r.id, state: r.state, submittedAt: Date.parse(r.submittedAt!), author: r.author?.login ?? null })),
+    comments: [...issue, ...inline].sort((a, b) => a.createdAt - b.createdAt),
+    issueCommentCount: n.comments?.totalCount ?? issue.length,
+    reviewCommentCount: inline.length,
+  };
+}
+
+export interface RawReviewers {
+  reviewDecision?: PrReviewers['decision'];
+  latestOpinionatedReviews?: { nodes: ({ state: string; submittedAt: string | null; url: string | null; author: RawActor | null } | null)[] };
+  reviewRequests?: { nodes: ({ requestedReviewer: { __typename: string; login?: string; slug?: string; organization?: { login: string } } | null } | null)[] };
+}
+
+export function toReviewers(n: RawReviewers | null): PrReviewers {
+  const out: PrReviewers = { decision: n?.reviewDecision ?? null, approved: [], changesRequested: [], dismissed: [], requested: [] };
+  for (const r of n?.latestOpinionatedReviews?.nodes ?? []) {
+    if (!r?.author) continue;
+    const who = { login: r.author.login, isBot: isBotActor(r.author), at: r.submittedAt ? Date.parse(r.submittedAt) : null, url: r.url ?? null };
+    if (r.state === 'APPROVED') out.approved.push(who);
+    else if (r.state === 'CHANGES_REQUESTED') out.changesRequested.push(who);
+    else if (r.state === 'DISMISSED') out.dismissed.push(who);
+  }
+  for (const q of n?.reviewRequests?.nodes ?? []) {
+    const rr = q?.requestedReviewer;
+    if (!rr) continue;
+    if (rr.__typename === 'Team' && rr.slug) out.requested.push({ name: rr.organization ? `${rr.organization.login}/${rr.slug}` : rr.slug, team: true });
+    else if (rr.login) out.requested.push({ name: rr.login, team: false });
+  }
+  const newest = (a: PrReviewer, b: PrReviewer) => (b.at ?? 0) - (a.at ?? 0);
+  out.approved.sort(newest);
+  out.changesRequested.sort(newest);
+  return out;
+}

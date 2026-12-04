@@ -2,6 +2,7 @@ import type { SettingsTab } from '@shared/types';
 import { useData } from '../stores/data';
 import { AccountsPanel } from './Accounts';
 import { GeneralPanel } from './settings/GeneralPanel';
+import { GitHubPanel } from './settings/GitHubPanel';
 import { ModelsPanel } from './settings/ModelsPanel';
 import { ProvidersPanel } from './settings/ProvidersPanel';
 
@@ -9,6 +10,7 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'accounts', label: 'Accounts' },
   { id: 'providers', label: 'Providers' },
   { id: 'models', label: 'Models' },
+  { id: 'github', label: 'GitHub' },
   { id: 'general', label: 'General' },
 ];
 
@@ -36,6 +38,7 @@ export function SettingsView({ tab = 'accounts', accountId }: { tab?: SettingsTa
       {tab === 'accounts' && <AccountsPanel focusId={accountId} />}
       {tab === 'providers' && <ProvidersPanel />}
       {tab === 'models' && <ModelsPanel />}
+      {tab === 'github' && <GitHubPanel />}
       {tab === 'general' && <GeneralPanel />}
     </div>
   );

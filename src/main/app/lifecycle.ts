@@ -1,5 +1,6 @@
 import { app } from 'electron';
 import type { Orchestrator } from '../chat/orchestrator';
+import type { MonitorScheduler } from '../platform/monitors';
 import type { UsageSync } from '../usage/usageSync';
 import type { Core } from './context';
 
@@ -9,14 +10,16 @@ export function wireShutdown(d: {
   /** Windows stop hiding on close from here on. */
   setQuitting(): void;
   usageSync: UsageSync;
+  monitors: MonitorScheduler;
   orchestrator: Orchestrator;
 }): void {
   const { db, procs } = d.core;
-  const { usageSync, orchestrator } = d;
+  const { usageSync, monitors, orchestrator } = d;
 
   app.on('before-quit', (e) => {
     d.setQuitting();
     usageSync.stop();
+    monitors.stopAll();
     if (procs.size > 0) {
       e.preventDefault();
       orchestrator.abortAll();

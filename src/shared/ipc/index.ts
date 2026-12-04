@@ -2,9 +2,12 @@ import type { z } from 'zod';
 import { accountsRequests, type AccountsPushes, type AccountsResponses } from './accounts';
 import { appRequests, type AppPushes, type AppResponses } from './app';
 import { chatRequests, type ChatPushes, type ChatResponses } from './chat';
+import { githubRequests, type GithubResponses } from './github';
 import { inboxRequests, type InboxPushes, type InboxResponses } from './inbox';
 import { metricsRequests, type MetricsResponses } from './metrics';
 import { modelsRequests, type ModelsPushes, type ModelsResponses } from './models';
+import { notesRequests, type NotesResponses } from './notes';
+import { prsRequests, type PrsPushes, type PrsResponses } from './prs';
 import { settingsRequests, type SettingsPushes, type SettingsResponses } from './settings';
 import { setupRequests, type SetupResponses } from './setup';
 import { usageRequests, type UsagePushes, type UsageResponses } from './usage';
@@ -17,9 +20,12 @@ export const requestSchemas = {
   ...accountsRequests,
   ...appRequests,
   ...chatRequests,
+  ...githubRequests,
   ...inboxRequests,
   ...metricsRequests,
   ...modelsRequests,
+  ...notesRequests,
+  ...prsRequests,
   ...settingsRequests,
   ...setupRequests,
   ...usageRequests,
@@ -33,9 +39,12 @@ export interface InvokeResponses
     AccountsResponses,
     AppResponses,
     ChatResponses,
+    GithubResponses,
     InboxResponses,
     MetricsResponses,
     ModelsResponses,
+    NotesResponses,
+    PrsResponses,
     SettingsResponses,
     SetupResponses,
     UsageResponses {}
@@ -59,9 +68,12 @@ type _ContractChecks = Distinct<
       Area<typeof accountsRequests, AccountsResponses>,
       Area<typeof appRequests, AppResponses>,
       Area<typeof chatRequests, ChatResponses>,
+      Area<typeof githubRequests, GithubResponses>,
       Area<typeof inboxRequests, InboxResponses>,
       Area<typeof metricsRequests, MetricsResponses>,
       Area<typeof modelsRequests, ModelsResponses>,
+      Area<typeof notesRequests, NotesResponses>,
+      Area<typeof prsRequests, PrsResponses>,
       Area<typeof settingsRequests, SettingsResponses>,
       Area<typeof setupRequests, SetupResponses>,
       Area<typeof usageRequests, UsageResponses>,
@@ -70,7 +82,7 @@ type _ContractChecks = Distinct<
 >;
 
 /** Main → renderer push channels. */
-export interface PushPayloads extends AccountsPushes, AppPushes, ChatPushes, InboxPushes, ModelsPushes, SettingsPushes, UsagePushes {}
+export interface PushPayloads extends AccountsPushes, AppPushes, ChatPushes, InboxPushes, ModelsPushes, PrsPushes, SettingsPushes, UsagePushes {}
 
 export type PushChannel = keyof PushPayloads;
 

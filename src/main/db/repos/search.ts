@@ -1,6 +1,6 @@
 import type { SearchHit } from '@shared/types';
 import type { DB } from '../db';
-import type { Row } from './row';
+import { str, type Row } from './row';
 
 /**
  * Turns free text into a safe FTS5 MATCH expression: each term quoted, prefix match on
@@ -41,6 +41,29 @@ export function createSearchRepo(db: DB) {
             role: String(r.role),
             snippet: String(r.snip),
             createdAt: Number(r.created_at),
+          });
+        }
+      }
+      if (fts) {
+        const notes = db
+          .prepare(
+            `SELECT f.note_id, n.title, n.kind, n.updated_at, snippet(brain_notes_fts, 1, char(2), char(3), '…', 12) AS snip,
+                    (SELECT r.id FROM pr_reviews r WHERE r.note_id = n.id) AS review_id
+             FROM brain_notes_fts f JOIN brain_notes n ON n.id = f.note_id
+             WHERE brain_notes_fts MATCH ? ORDER BY bm25(brain_notes_fts) LIMIT ?`,
+          )
+          .all(fts, limit) as Row[];
+        for (const r of notes) {
+          hits.push({
+            kind: 'note',
+            noteId: String(r.note_id),
+            reviewId: str(r.review_id),
+            conversationId: '',
+            conversationTitle: String(r.title),
+            messageId: null,
+            role: String(r.kind),
+            snippet: String(r.snip),
+            createdAt: Number(r.updated_at),
           });
         }
       }

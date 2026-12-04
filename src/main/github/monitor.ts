@@ -1,0 +1,484 @@
+import { REVIEW_EFFORTS, type GitHubSettings, type GitHubStatus, type PrRow, type ReviewEffort, type TeamMembers } from '@shared/types';
+import type { Notifier } from '../chat/orchestrator';
+import type { PrActivity, Repos } from '../db/repos/index';
+import { readJsonSetting } from '../lib/jsonSetting';
+import type { Tracker } from '../metrics/metrics';
+import type { Monitor } from '../platform/monitors';
+import { GhError, mapLimit, type GhClient, type GhPrActivity, type GhPrStub, type GhSearchPr } from './client';
+
+export function readGitHubSettings(repos: Repos): GitHubSettings {
+  const list = (k: string) => {
+    try {
+      const v = JSON.parse(repos.settings.get(k) ?? '[]') as unknown;
+      return Array.isArray(v) ? v.map(String).filter(Boolean) : [];
+    } catch {
+      return [];
+    }
+  };
+  return {
+    teammates: list('github_teammates'),
+    teams: list('github_teams'),
+    owners: list('github_owners'),
+    pollMinutes: Number(repos.settings.get('github_poll_minutes') ?? 3) || 0,
+    maxDiffChars: Number(repos.settings.get('github_max_diff_chars') ?? 60000) || 60000,
+    reviewEffort: ((REVIEW_EFFORTS as readonly string[]).includes(repos.settings.get('github_review_effort') ?? '')
+      ? repos.settings.get('github_review_effort')
+      : 'high') as ReviewEffort,
+    autoTeammates: repos.settings.get('github_auto_teammates') !== '0',
+    starred: list('github_starred'),
+  };
+}
+
+/** GitHub search rejects queries over 256 characters. */
+export const MAX_QUERY_CHARS = 256;
+
+/**
+ * Search queries for one poll; `@me` is resolved to the login so nothing is hardcoded.
+ * Teammate authors are OR-combined (`author:a author:b …`) into as few queries as fit.
+ */
+export function buildQueries(
+  login: string,
+  s: Pick<GitHubSettings, 'teams' | 'owners'>,
+  authors: string[],
+): { key: 'mine' | 'requested' | 'teammate' | 'team'; q: string }[] {
+  const scope = s.owners.map((o) => `user:${o}`).join(' ');
+  const q = (x: string) => `is:pr is:open archived:false ${x}${scope ? ` ${scope}` : ''}`;
+  const me = login.toLowerCase();
+  const uniq = [...new Map(authors.filter((a) => a.toLowerCase() !== me).map((a) => [a.toLowerCase(), a])).values()].sort((x, y) =>
+    x.toLowerCase().localeCompare(y.toLowerCase()),
+  );
+  const authorQueries: string[] = [];
+  let chunk: string[] = [];
+  for (const a of uniq) {
+    const next = [...chunk, `author:${a}`];
+    if (chunk.length && q(next.join(' ')).length > MAX_QUERY_CHARS) {
+      authorQueries.push(q(chunk.join(' ')));
+      chunk = [`author:${a}`];
+    } else chunk = next;
+  }
+  if (chunk.length) authorQueries.push(q(chunk.join(' ')));
+  return [
+    { key: 'mine', q: q(`author:${login}`) },
+    { key: 'requested', q: q(`review-requested:${login}`) },
+    ...authorQueries.map((x) => ({ key: 'teammate' as const, q: x })),
+    ...s.teams.map((t) => ({ key: 'team' as const, q: q(`team-review-requested:${t}`) })),
+  ];
+}
+
+/** Others' PRs that didn't change still get fresh CI and mergeability this often. */
+export const DETAILS_TTL_MS = 30 * 60_000;
+/** A Refresh click re-fetches PRs active within this window (the PRs list's default filter). */
+const MANUAL_ACTIVE_MS = 7 * 86_400_000;
+/** At most this many PRs are refreshed per poll only because they went stale. */
+export const STALE_PER_POLL = 60;
+
+/** A search hit rebuilt from its stored row (nothing changed on GitHub but what the stub carries). */
+export function fromStored(prev: PrRow, stub: GhPrStub): GhSearchPr {
+  return {
+    nodeId: stub.nodeId,
+    mergeable: prev.mergeable,
+    repo: stub.repo,
+    number: stub.number,
+    title: prev.title,
+    url: prev.url,
+    authorLogin: stub.authorLogin,
+    isDraft: stub.isDraft,
+    createdAt: prev.createdAt,
+    updatedAt: stub.updatedAt,
+    reviewDecision: prev.reviewDecision,
+    ciState: prev.ciState,
+    additions: prev.additions ?? 0,
+    deletions: prev.deletions ?? 0,
+    changedFiles: prev.changedFiles ?? 0,
+    headRef: prev.headRef ?? '',
+    baseRef: prev.baseRef ?? '',
+    headSha: stub.headSha,
+  };
+}
+
+const MEMBERS_TTL_MS = 12 * 3_600_000;
+
+/**
+ * Members of the selected teams, cached in settings for 12 h (and re-fetched when the team
+ * selection changes). A failed refresh keeps serving the last good list.
+ */
+export async function resolveTeamMembers(repos: Repos, gh: GhClient, teams: string[], force = false): Promise<TeamMembers> {
+  // A corrupt cache counts as none.
+  const stored = readJsonSetting<object>(repos.settings, 'github_team_members', {});
+  const cached: TeamMembers & { key?: string } = { members: {}, fetchedAt: null, error: null, ...stored };
+  const key = [...teams].sort().join(',');
+  const fresh = cached.key === key && cached.fetchedAt !== null && Date.now() - cached.fetchedAt < MEMBERS_TTL_MS;
+  if (fresh && !force) return { members: cached.members, fetchedAt: cached.fetchedAt, error: cached.error };
+  const members: Record<string, string[]> = {};
+  try {
+    for (const t of teams) members[t] = (await gh.teamMembers(t)).filter((l) => !/\[bot\]$/.test(l));
+    const next = { key, members, fetchedAt: Date.now(), error: null };
+    repos.settings.set('github_team_members', JSON.stringify(next));
+    return { members, fetchedAt: next.fetchedAt, error: null };
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    // Keep only the still-selected teams from the stale cache.
+    const stale = Object.fromEntries(Object.entries(cached.members).filter(([t]) => teams.includes(t)));
+    return { members: stale, fetchedAt: cached.fetchedAt, error };
+  }
+}
+
+/** Everyone whose PRs are subscribed: manual teammates, starred, and (optionally) team members. */
+export function subscribedAuthors(s: Pick<GitHubSettings, 'teammates' | 'starred' | 'autoTeammates'>, members: TeamMembers): string[] {
+  return [...s.teammates, ...s.starred, ...(s.autoTeammates ? Object.values(members.members).flat() : [])];
+}
+
+export type PrEventKind =
+  | 'pr_approved'
+  | 'pr_changes_requested'
+  | 'pr_new_comment'
+  | 'pr_ci_failed'
+  | 'pr_merge_conflict'
+  | 'pr_merged'
+  | 'pr_closed'
+  | 'pr_review_requested'
+  | 'pr_new_team_pr';
+
+/** One change on a PR. Every event goes to `onEvent` and to the inbox. */
+export interface PrEvent {
+  kind: PrEventKind;
+  pr: Pick<PrRow, 'id' | 'repo' | 'number' | 'title'>;
+  /** Dedupe marker: the same (pr, kind, marker) never notifies twice. */
+  marker: string;
+  title: string;
+  body: string;
+  priority: 'low' | 'normal';
+}
+
+const DAY = 86_400_000;
+
+type Classified = GhSearchPr & { isMine: boolean; inTeam: boolean; myReviewRequested: boolean };
+
+/**
+ * Pure diff of one PR between polls → inbox events. `prev` is the stored row (undefined =
+ * first time seen); `activity`/`prevActivity` are reviews+comments (my PRs only).
+ */
+export function diffPr(args: {
+  login: string;
+  cur: Classified;
+  prev: PrRow | undefined;
+  activity: GhPrActivity | undefined;
+  prevActivity: PrActivity | null;
+  lastPollAt: number | null;
+}): PrEvent[] {
+  const { login, cur, prev, activity, prevActivity, lastPollAt } = args;
+  const ref = `${cur.repo}#${cur.number}`;
+  const pr = { id: ref, repo: cur.repo, number: cur.number, title: cur.title };
+  const ev = (kind: PrEventKind, marker: string, title: string, body = cur.title): PrEvent => ({ kind, pr, marker, title, body, priority: 'normal' });
+  const out: PrEvent[] = [];
+  const me = login.toLowerCase();
+  const fromOthers = <T extends { author: string | null }>(xs: T[]) => xs.filter((x) => (x.author ?? '').toLowerCase() !== me);
+
+  if (!cur.isMine) {
+    // A PR seen for the first time only notifies if it had activity since the last look, so
+    // widening what's shown (bots, owners) can't flood the inbox with old requests.
+    const freshEnough = !!prev || (lastPollAt !== null && cur.updatedAt >= lastPollAt - 60_000);
+    if (cur.myReviewRequested && !prev?.myReviewRequested && freshEnough) {
+      out.push(ev('pr_review_requested', `requested@${cur.updatedAt}`, `Review requested: ${ref}`, `${cur.authorLogin ?? 'someone'} · ${cur.title}`));
+    }
+    // Only PRs opened since the last look, so widening team settings doesn't flood the inbox.
+    // Drafts are skipped; they announce themselves once marked ready for review.
+    const teamCandidate = cur.inTeam && !cur.myReviewRequested && !cur.isDraft;
+    if (teamCandidate && !prev && lastPollAt !== null && cur.createdAt >= lastPollAt - 60_000) {
+      out.push(ev('pr_new_team_pr', 'opened', `New team PR: ${ref}`, `${cur.authorLogin ?? 'someone'} · ${cur.title}`));
+    }
+    if (teamCandidate && prev?.isDraft) {
+      out.push(ev('pr_new_team_pr', 'ready', `Ready for review: ${ref}`, `${cur.authorLogin ?? 'someone'} · ${cur.title}`));
+    }
+    return out;
+  }
+
+  // My PR. Nothing on first sight: that poll records the baseline.
+  if (!prev) return out;
+  if (cur.ciState === 'fail' && prev.ciState !== 'fail') out.push(ev('pr_ci_failed', cur.headSha, `CI failed: ${ref}`));
+  if (cur.mergeable === 'CONFLICTING' && prev.mergeable !== 'CONFLICTING') out.push(ev('pr_merge_conflict', cur.headSha, `Merge conflict: ${ref}`));
+
+  // Reviews/comments need a baseline from an earlier activity fetch.
+  if (activity && prevActivity?.activityAt) {
+    const sinceReview = prevActivity.lastReviewAt ?? 0;
+    for (const r of fromOthers(activity.reviews)) {
+      if (r.submittedAt <= sinceReview) continue;
+      const who = r.author ?? 'someone';
+      if (r.state === 'APPROVED') out.push(ev('pr_approved', r.id, `Approved by ${who}: ${ref}`));
+      if (r.state === 'CHANGES_REQUESTED') out.push(ev('pr_changes_requested', r.id, `Changes requested by ${who}: ${ref}`));
+    }
+    const fresh = fromOthers(activity.comments).filter((c) => c.createdAt > (prevActivity.lastCommentAt ?? 0));
+    if (fresh.length) {
+      const who = [...new Set(fresh.map((c) => c.author ?? 'someone'))];
+      out.push(ev('pr_new_comment', fresh[fresh.length - 1]!.id, `${fresh.length} new comment${fresh.length === 1 ? '' : 's'} from ${who.join(', ')}: ${ref}`));
+    }
+  }
+  return out;
+}
+
+/** Baseline markers from an activity fetch (newest review/comment by anyone). */
+export function activityBaseline(a: GhPrActivity): Omit<PrActivity, 'activityAt'> {
+  const lastReview = a.reviews.reduce<GhPrActivity['reviews'][number] | null>((m, r) => (!m || r.submittedAt > m.submittedAt ? r : m), null);
+  const lastComment = a.comments[a.comments.length - 1] ?? null;
+  return {
+    commentCount: a.issueCommentCount,
+    reviewCommentCount: a.reviewCommentCount,
+    lastCommentId: lastComment?.id ?? null,
+    lastCommentAt: lastComment?.createdAt ?? null,
+    lastReviewId: lastReview?.id ?? null,
+    lastReviewAt: lastReview?.submittedAt ?? null,
+  };
+}
+
+/**
+ * Polls GitHub via `gh` for my PRs, PRs requesting my review, and my team's PRs, keeps the
+ * prs table current (dedupe by repo#number; unseen rows are closed), and turns changes into
+ * inbox items. The very first successful poll only records baselines.
+ */
+export class GitHubPrMonitor implements Monitor {
+  readonly id = 'github-prs';
+  private state: GitHubStatus = { ghAvailable: false, loggedIn: false, login: null, detail: null, lastPollAt: null, lastPollError: null, polling: false };
+  private current: Promise<void> | null = null;
+  private again = false;
+  /** Poll stamps strictly increase so "not seen this poll" works even within one millisecond. */
+  private lastStamp = 0;
+
+  constructor(
+    private readonly deps: {
+      repos: Repos;
+      gh: GhClient;
+      notifySetup(detail: string): void;
+      onChanged(): void;
+      notifier?: Notifier;
+      tracker?: Pick<Tracker, 'track'>;
+      /** Every PR event. */
+      onEvent?(e: PrEvent): void;
+    },
+  ) {}
+
+  status(): GitHubStatus {
+    return { ...this.state };
+  }
+
+  /** When each PR's full details were last fetched (in memory: a restart fetches everything once). */
+  private readonly detailsAt = new Map<string, number>();
+
+  /**
+   * Whether a PR's full details must be fetched this poll. A PR's updatedAt doesn't move when its
+   * checks finish or its mergeability changes (the base moved), so beyond new and changed PRs: my
+   * PRs every poll, PRs with checks still pending or mergeability unknown, and the rest at least
+   * every DETAILS_TTL_MS.
+   */
+  private needsDetails(stub: GhPrStub, prev: PrRow | null | undefined, login: string, now: number): 'changed' | 'stale' | null {
+    if (!prev?.nodeId || prev.updatedAt !== stub.updatedAt || prev.headSha !== stub.headSha || prev.isDraft !== stub.isDraft) return 'changed';
+    if ((stub.authorLogin ?? '').toLowerCase() === login.toLowerCase()) return 'changed';
+    if (prev.ciState === 'pending' || prev.mergeable === 'UNKNOWN' || !prev.mergeable) return 'changed';
+    return now - (this.detailsAt.get(stub.nodeId) ?? 0) > DETAILS_TTL_MS ? 'stale' : null;
+  }
+
+  /**
+   * Callers during a running poll (manual Refresh, settings change, the timer) share it and
+   * trigger one follow-up poll, so the promise resolves on data that reflects their request.
+   */
+  /**
+   * `manual` (the Refresh button): also re-fetch details of every
+   * PR active in the last 7 days (what the list shows by default), so badges are current at once.
+   */
+  poll(opts: { manual?: boolean } = {}): Promise<void> {
+    if (opts.manual) this.manualPending = true;
+    if (this.current) {
+      this.again = true;
+      return this.current;
+    }
+    this.state.polling = true;
+    this.deps.onChanged();
+    this.current = (async () => {
+      do {
+        this.again = false;
+        const manual = this.manualPending;
+        this.manualPending = false;
+        await this.pollOnce(manual);
+      } while (this.again);
+    })().finally(() => {
+      this.current = null;
+      this.state.polling = false;
+      this.deps.onChanged();
+    });
+    return this.current;
+  }
+
+  private manualPending = false;
+
+  private async pollOnce(manual = false): Promise<void> {
+    const { repos, gh } = this.deps;
+    let login: string;
+    try {
+      login = await gh.login();
+      this.state = { ...this.state, ghAvailable: true, loggedIn: true, login, detail: null };
+    } catch (e) {
+      const ge = e instanceof GhError ? e : new GhError('other', String(e));
+      this.state = {
+        ...this.state,
+        ghAvailable: ge.kind !== 'missing',
+        loggedIn: false,
+        login: null,
+        detail: ge.message,
+        lastPollAt: Date.now(),
+        lastPollError: ge.kind === 'other' ? ge.message : null,
+      };
+      if (ge.kind !== 'other') this.deps.notifySetup(ge.message);
+      return;
+    }
+
+    const settings = readGitHubSettings(repos);
+    const members =
+      settings.autoTeammates && settings.teams.length ? await resolveTeamMembers(repos, gh, settings.teams) : { members: {}, fetchedAt: null, error: null };
+    const seen = new Map<string, { pr: GhSearchPr; keys: Set<string> }>();
+    try {
+      // Light searches (ids, update time, head; 100 a page, three at a time), then full details only
+      // for PRs that need them (needsDetails); the rest reuse their stored row.
+      const stubs = new Map<string, { stub: GhPrStub; keys: Set<string> }>();
+      const queries = buildQueries(login, settings, subscribedAuthors(settings, members));
+      const results = await mapLimit(queries, 3, async ({ key, q }) => ({ key, list: await gh.searchPrStubs(q) }));
+      for (const { key, list } of results) {
+        for (const stub of list) {
+          const id = `${stub.repo}#${stub.number}`;
+          const entry = stubs.get(id) ?? { stub, keys: new Set<string>() };
+          entry.keys.add(key);
+          stubs.set(id, entry);
+        }
+      }
+      const fetchedAt = Date.now();
+      const reasons = [...stubs].map(([id, { stub }]) => {
+        const why = this.needsDetails(stub, repos.prs.get(id), login, fetchedAt);
+        // A Refresh click: everything the list shows by default is fetched fresh.
+        return { nodeId: stub.nodeId, why: manual && why !== 'changed' && fetchedAt - stub.updatedAt < MANUAL_ACTIVE_MS ? ('changed' as const) : why };
+      });
+      // Stale-only refreshes are spread over polls (oldest first), so they don't all land on one poll.
+      const stale = reasons
+        .filter((r) => r.why === 'stale')
+        .sort((a, b) => (this.detailsAt.get(a.nodeId) ?? 0) - (this.detailsAt.get(b.nodeId) ?? 0))
+        .slice(0, STALE_PER_POLL);
+      const need = [...reasons.filter((r) => r.why === 'changed').map((r) => r.nodeId), ...stale.map((r) => r.nodeId)];
+      const details = need.length ? await gh.prSnapshots(need) : new Map<string, GhSearchPr>();
+      for (const nodeId of details.keys()) this.detailsAt.set(nodeId, fetchedAt);
+      for (const [id, { stub, keys }] of stubs) {
+        const prev = repos.prs.get(id);
+        const pr = details.get(stub.nodeId) ?? (prev ? fromStored(prev, stub) : null);
+        if (pr) seen.set(id, { pr, keys });
+      }
+    } catch (e) {
+      // Keep the last good snapshot; don't close rows or raise events on a failed poll.
+      this.state = { ...this.state, lastPollAt: Date.now(), lastPollError: e instanceof Error ? e.message : String(e) };
+      return;
+    }
+
+    const baselineAt = Number(repos.settings.get('github_baseline_at') || 0) || null;
+    const lastPollAt = Number(repos.settings.get('github_last_poll_at') || 0) || null;
+    const now = (this.lastStamp = Math.max(Date.now(), this.lastStamp + 1));
+    let pollError: string | null = null;
+
+    // Classify and snapshot the previous state before writing.
+    const rows = [...seen].map(([id, { pr, keys }]) => {
+      const isMine = (pr.authorLogin ?? '').toLowerCase() === login.toLowerCase();
+      const cur: Classified = { ...pr, isMine, inTeam: !isMine && (keys.has('teammate') || keys.has('team')), myReviewRequested: keys.has('requested') };
+      return { id, cur, prev: repos.prs.get(id) ?? undefined, prevActivity: repos.prs.activity(id) };
+    });
+
+    // Reviews/comments only for my PRs whose updatedAt advanced (or never fetched).
+    const needActivity = rows.filter((r) => r.cur.isMine && (!r.prev || !r.prevActivity?.activityAt || r.cur.updatedAt > r.prev.updatedAt));
+    let activity = new Map<string, GhPrActivity>();
+    if (needActivity.length) {
+      try {
+        activity = await gh.prActivity(needActivity.map((r) => r.cur.nodeId));
+      } catch (e) {
+        pollError = `Activity lookup failed: ${e instanceof Error ? e.message : String(e)}`;
+      }
+    }
+
+    const events: PrEvent[] = [];
+    for (const r of rows) {
+      const act = activity.get(r.cur.nodeId);
+      if (baselineAt) {
+        events.push(...diffPr({ login, cur: r.cur, prev: r.prev, activity: act, prevActivity: r.prevActivity, lastPollAt }));
+      }
+      const pr = r.cur;
+      repos.prs.upsert(
+        {
+          id: r.id,
+          repo: pr.repo,
+          number: pr.number,
+          title: pr.title,
+          url: pr.url,
+          authorLogin: pr.authorLogin,
+          isMine: pr.isMine,
+          inTeam: pr.inTeam,
+          isDraft: pr.isDraft,
+          reviewDecision: pr.reviewDecision,
+          myReviewRequested: pr.myReviewRequested,
+          ciState: pr.ciState,
+          additions: pr.additions,
+          deletions: pr.deletions,
+          changedFiles: pr.changedFiles,
+          headRef: pr.headRef,
+          baseRef: pr.baseRef,
+          headSha: pr.headSha,
+          mergeable: pr.mergeable,
+          nodeId: pr.nodeId,
+          createdAt: pr.createdAt,
+          updatedAt: pr.updatedAt,
+        },
+        now,
+      );
+      repos.prs.setNodeAndMergeable(r.id, pr.nodeId, pr.mergeable);
+      if (act) repos.prs.setActivity(r.id, activityBaseline(act), now);
+    }
+
+    // My PRs that left the open set: merged or closed (informational, fades after 24 h).
+    const gone = repos.prs.closeUnseen(now).filter((p) => p.isMine && p.nodeId);
+    if (gone.length && baselineAt) {
+      try {
+        const finals = await gh.prActivity(gone.map((p) => p.nodeId!));
+        for (const p of gone) {
+          const f = finals.get(p.nodeId!);
+          if (!f || f.state === 'OPEN') continue;
+          const merged = f.state === 'MERGED';
+          repos.prs.setFinalState(p.id, merged ? 'merged' : 'closed');
+          events.push({
+            kind: merged ? 'pr_merged' : 'pr_closed',
+            pr: p,
+            marker: 'final',
+            title: `${merged ? 'Merged' : 'Closed'}: ${p.repo}#${p.number}`,
+            body: p.title,
+            priority: 'low',
+          });
+        }
+      } catch {
+        /* informational only */
+      }
+    }
+
+    for (const e of events) this.raise(e, now);
+    if (!baselineAt) repos.settings.set('github_baseline_at', String(now));
+    repos.settings.set('github_last_poll_at', String(now));
+    this.state = { ...this.state, lastPollAt: now, lastPollError: pollError };
+  }
+
+  /** Every event goes to onEvent and to the inbox. */
+  private raise(e: PrEvent, now: number): void {
+    this.deps.onEvent?.(e);
+    const { notifier } = this.deps;
+    if (!notifier) return;
+    const created = notifier.notify({
+      sourceKind: e.kind,
+      sourceId: e.pr.id,
+      dedupeKey: `${e.pr.id}|${e.kind}|${e.marker}`,
+      title: e.title,
+      body: e.body,
+      target: { view: 'prs', prId: e.pr.id },
+      priority: e.priority,
+      autoResolveAt: e.priority === 'low' ? now + DAY : null,
+    });
+    if (created) this.deps.tracker?.track('pr_notification', { refKind: 'pr', refId: e.pr.id, meta: { kind: e.kind } });
+  }
+}

@@ -202,8 +202,55 @@ th.num {
 .chip.danger {
   color: var(--danger);
 }
+.chip.accent {
+  color: var(--accent);
+  border-color: var(--accent);
+}
 .nowrap {
   white-space: nowrap;
+}
+button.star {
+  border: none;
+  background: none;
+  padding: 0 4px 0 0;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1;
+}
+button.star:hover {
+  color: var(--warn);
+  background: none;
+}
+button.star.on {
+  color: var(--warn);
+}
+table.people td {
+  padding: 4px 8px;
+}
+table.prs {
+  table-layout: auto;
+}
+table.prs td {
+  vertical-align: middle;
+}
+table.prs td.pr-id {
+  max-width: 150px;
+  overflow-wrap: anywhere;
+}
+table.prs a {
+  color: var(--text);
+  text-decoration: none;
+}
+table.prs a:hover {
+  text-decoration: underline;
+}
+.review-pop {
+  position: absolute;
+  right: 0;
+  top: 30px;
+  z-index: 6;
+  min-width: 280px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
 }
 .card {
   background: var(--bg-elev);
@@ -654,6 +701,35 @@ input.price {
   gap: 4px;
   align-items: flex-start;
 }
+.inbox-item.low {
+  opacity: 0.6;
+}
+a.button {
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  border-radius: 6px;
+  padding: 4px 10px;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+}
+a.button:hover {
+  background: var(--bg-hover);
+}
+tr.highlight td {
+  background: var(--bg-hover);
+}
+.dot {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
 .popover {
   height: 100%;
   display: flex;
@@ -684,11 +760,97 @@ body.popover-body {
   background: transparent;
 }
 
+/* PR actions */
+button.chip {
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  line-height: 18px;
+}
+button.chip.danger:hover {
+  background: var(--danger);
+  color: #fff;
+}
+button.small-btn {
+  padding: 2px 8px;
+  font-size: 12px;
+}
 .actions {
   display: flex;
   flex-direction: column;
   gap: 4px;
   align-items: flex-start;
+}
+.actions > .row {
+  gap: 6px;
+}
+
+/* PR table: fixed columns so state changes never reflow it */
+table.prs {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 880px;
+}
+table.prs col.c-pr {
+  width: 118px;
+}
+table.prs col.c-age {
+  width: 104px;
+}
+table.prs col.c-status {
+  width: 196px;
+}
+table.prs col.c-actions {
+  width: 272px;
+}
+table.prs td {
+  overflow-wrap: anywhere;
+}
+table.prs td.pr-title a {
+  overflow-wrap: anywhere;
+}
+table.prs .pr-author {
+  margin-top: 2px;
+}
+table.prs td .row.wrap {
+  max-width: none;
+}
+.actions-cell .actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: stretch;
+}
+.act-status {
+  min-height: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.act-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  min-width: 0;
+}
+.act-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+button.link.act-text {
+  padding: 0;
+}
+.act-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 26px;
+  align-items: center;
 }
 
 /* Settings › General: command-line tools */
@@ -710,6 +872,69 @@ table.tools .tools-detail {
 table.tools .tools-detail button.link {
   text-align: left;
   padding: 0;
+}
+
+/* Row actions menu */
+.menu-wrap {
+  position: relative;
+  display: inline-block;
+}
+.menu-btn {
+  white-space: nowrap;
+}
+.menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  min-width: 270px;
+  max-width: 340px;
+  padding: 4px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+}
+.menu-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: none;
+  border-radius: 5px;
+  padding: 6px 8px;
+  color: var(--text);
+  font-size: 13px;
+}
+.menu-item:hover:not(:disabled) {
+  background: var(--bg-sunken);
+}
+.menu-item:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+.menu-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: normal;
+}
+.menu-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 2px;
+}
+.actions-cell .review-pop {
+  right: 0;
+  top: auto;
+  margin-top: 4px;
+}
+.actions-cell .actions {
+  position: relative;
 }
 
 /* Title-bar crane and its speech bubble */
@@ -783,6 +1008,97 @@ table.tools .tools-detail button.link {
   }
 }
 
+/* A failed PR refresh */
+.poll-error {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--danger);
+  border-left-width: 3px;
+  border-radius: 6px;
+  background: var(--bg-elev);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+}
+.poll-error strong {
+  color: var(--danger);
+}
+.poll-error-summary {
+  overflow-wrap: anywhere;
+}
+.poll-error-detail {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 200px;
+  overflow: auto;
+  font-size: 11.5px;
+  background: var(--bg-sunken);
+  border-radius: 4px;
+  padding: 8px;
+  margin: 4px 0 0;
+}
+
+/* Review chip popover: who approved / requested changes / is still requested */
+.rv-wrap {
+  position: relative;
+  display: inline-flex;
+}
+button.chip-button {
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  line-height: 18px;
+}
+button.chip-button:hover {
+  filter: brightness(1.15);
+}
+.rv-pop {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  z-index: 25;
+  width: 270px;
+  padding: 8px 10px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+  white-space: normal;
+}
+.rv-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.rv-title {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+.rv-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.rv-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.rv-foot {
+  font-size: 11px;
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+.rv-pop.up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
 /* "How this works" help at the top of a page */
 details.howto > summary {
   cursor: pointer;

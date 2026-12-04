@@ -37,6 +37,15 @@ const TOOLS: ToolSpec[] = [
     npm: '@openai/codex',
   },
   {
+    id: 'gh',
+    label: 'GitHub CLI',
+    usedFor: 'The PRs tab (reads, and writes you approve)',
+    command: 'gh',
+    brewName: 'gh',
+    otherUpdate: 'gh upgrade instructions: https://cli.github.com',
+    install: 'brew install gh',
+  },
+  {
     id: 'git',
     label: 'Git',
     usedFor: 'Conflict resolution (fetch, worktrees, push)',
@@ -47,7 +56,7 @@ const TOOLS: ToolSpec[] = [
   },
 ];
 
-/** "2.1.212 (Claude Code)", "codex-cli 0.158.0", "git version 2.50.1 (…)" → x.y.z */
+/** "2.1.212 (Claude Code)", "codex-cli 0.158.0", "gh version 2.83.0 (…)", "git version 2.50.1 (…)" → x.y.z */
 export function parseVersion(output: string): string | null {
   return /(\d+\.\d+(?:\.\d+)?)/.exec(output)?.[1] ?? null;
 }
@@ -132,8 +141,8 @@ function run(bin: string, args: string[], path: string): Promise<string> {
 }
 
 /**
- * Which binary Brian actually runs for each CLI (same PATH lookup as the backends) and its
- * version. `recentErrors` lets a "needs version X" failure flag the
+ * Which binary Brian actually runs for each CLI (same PATH lookup as the backends and the
+ * GitHub client) and its version. `recentErrors` lets a "needs version X" failure flag the
  * installed CLI as outdated until it is updated.
  */
 export async function toolVersions(path: string, recentErrors: string[] = [], fetchImpl: typeof fetch = fetch): Promise<ToolInfo[]> {
@@ -141,7 +150,8 @@ export async function toolVersions(path: string, recentErrors: string[] = [], fe
   return Promise.all(
     TOOLS.map(async (t): Promise<ToolInfo> => {
       const channelsP = t.npm ? fetchChannels(t.npm, fetchImpl) : Promise.resolve(null);
-      const bin = await which(t.command, path);
+      const override = t.id === 'gh' ? process.env.BRIAN_GH_BIN : undefined;
+      const bin = override || (await which(t.command, path));
       const base = { id: t.id, label: t.label, usedFor: t.usedFor, install: t.install };
       const none = { latest: null, stable: null, newer: null, channel: null, note: null };
       if (!bin) {

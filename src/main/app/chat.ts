@@ -22,7 +22,7 @@ export function wireAccounts(d: { core: Core }) {
   return { accounts, usageSync };
 }
 
-/** The chat orchestrator: every turn runs through it. */
+/** The chat orchestrator: every turn (chat, reviews) runs through it. */
 export function wireOrchestrator(d: { core: Core; notifier: NotificationCenter; usageSync: UsageSync }): Orchestrator {
   const { repos, registry, secrets, push, tracker, changed } = d.core;
   const { notifier, usageSync } = d;

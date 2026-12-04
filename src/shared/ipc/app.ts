@@ -7,7 +7,7 @@ export const appRequests = {
   'backends:status': z.void(),
   'app:openMain': z.object({ target: navTarget.optional() }).optional(),
   'app:hidePopover': z.void(),
-  /** Versions of the CLIs Brian runs (claude, codex, git). */
+  /** Versions of the CLIs Brian runs (claude, codex, gh, git). */
   'tools:versions': z.void(),
   'app:openDataFolder': z.void(),
 } as const;

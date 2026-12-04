@@ -9,7 +9,7 @@ import type { KeychainSecrets } from '../providers/secrets';
 import type { AdminKeys } from '../usage/usageSync';
 
 /** Tells every renderer that one of the app-wide lists changed. */
-export type Changed = (what: 'accounts' | 'conversations' | 'usage' | 'providers' | 'models') => void;
+export type Changed = (what: 'accounts' | 'conversations' | 'usage' | 'providers' | 'models' | 'prs') => void;
 
 /**
  * What nearly every wiring stage needs: storage, the push bus to the renderers, metrics, the
