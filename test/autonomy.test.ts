@@ -18,22 +18,34 @@ function upgradedWith(writeEnabled: string | null) {
 }
 
 describe('autonomy dial', () => {
-  it('seeds every known task kind at its default on a fresh install', () => {
+  it('ships every known task kind at observe on a fresh install', () => {
     const { repos } = testDb();
     const list = repos.autonomy.list();
     expect(list.map((t) => t.kind)).toEqual(TASK_KINDS.map((k) => k.kind));
-    // Raised by default: brain.write (local), and clicks that are their own approval (open a fix PR,
-    // reply in or approve from review follow-up); resolving verified-fixed threads runs on its own.
-    const raised: Record<string, string> = {
-      'brain.write': 'act_and_report',
-      'github.open_pr': 'act_with_approval',
-      'github.thread_reply': 'act_with_approval',
-      'github.pr_approve': 'act_with_approval',
-      'github.thread_resolve': 'act_and_report',
-    };
-    expect(list.every((t) => t.autonomy === (raised[t.kind] ?? 'observe'))).toBe(true);
+    expect(TASK_KINDS.every((k) => k.def === 'observe')).toBe(true);
+    expect(list.every((t) => t.autonomy === 'observe')).toBe(true);
     expect(list.find((t) => t.kind === 'slack.post')?.placeholder).toBe(true);
     expect(repos.autonomy.level('never.heard.of')).toBe('observe');
+  });
+
+  it('an existing install keeps its levels, including ones the old seeds raised', () => {
+    const db = new Database(':memory:');
+    migrate(db, 37);
+    db.prepare(
+      "INSERT INTO task_types (kind, autonomy, updated_at) VALUES ('github.thread_resolve', 'act_and_report', 1), ('github.open_pr', 'act_with_approval', 1), ('brain.write', 'act_and_report', 1)",
+    ).run();
+    createRepos(db).accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max', config: {} });
+    migrate(db);
+    const repos = createRepos(db);
+    repos.autonomy.seed();
+    expect(repos.autonomy.level('github.thread_resolve')).toBe('act_and_report');
+    expect(repos.autonomy.level('github.open_pr')).toBe('act_with_approval');
+    expect(repos.autonomy.level('brain.write')).toBe('act_and_report');
+    expect(repos.autonomy.level('github.pr_approve')).toBe('observe'); // missing before: seeded at the new default
+    // It has accounts, so the first-run choice never shows.
+    expect(repos.settings.get('first_run_choice')).toBe('existing_install');
+    // A fresh install has no choice recorded yet.
+    expect(testDb().repos.settings.get('first_run_choice')).toBeNull();
   });
 
   it('maps the old GitHub write switch: on → act_with_approval, off → propose; removes the setting', () => {
@@ -67,7 +79,7 @@ describe('autonomy dial', () => {
     const { repos } = testDb();
     repos.autonomy.set('github.merge', 'act_and_report');
     repos.autonomy.set('github.close', 'propose');
-    expect(repos.autonomy.allToObserve()).toBe(7);
+    expect(repos.autonomy.allToObserve()).toBe(2);
     expect(repos.autonomy.list().every((t) => t.autonomy === 'observe')).toBe(true);
   });
 });

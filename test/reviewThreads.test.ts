@@ -59,6 +59,10 @@ function stubGh() {
 
 function setup(settings: Partial<ReviewFollowUpSettings> = {}) {
   const { repos, tracker } = testDb();
+  // Everything ships at Observe; these tests run follow-up with its kinds raised.
+  repos.autonomy.set('github.thread_resolve', 'act_and_report');
+  repos.autonomy.set('github.thread_reply', 'act_with_approval');
+  repos.autonomy.set('github.pr_approve', 'act_with_approval');
   const jobs = new Jobs(repos, () => {});
   const proposals = new Proposals({ repos, jobs, tracker, onChanged: () => {} });
   let now = 1_800_000_000_000;

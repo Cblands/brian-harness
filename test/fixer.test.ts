@@ -66,6 +66,8 @@ const PLAN = (repo = 'acme/orders') =>
 
 function setup(name: string, opts: { applyValue?: string } = {}) {
   const { db, repos, tracker } = testDb();
+  // Ships at Observe; the Open PR button needs Act with approval (its click and confirm are the approval).
+  repos.autonomy.set('github.open_pr', 'act_with_approval');
   const { origin, checkout } = makeOrders(name);
   repos.codeRepos.create({ slug: 'acme/orders', localPath: checkout, defaultBranch: 'main', testCommand: 'sh test.sh' });
   const account = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Claude', config: {} }) as Account;

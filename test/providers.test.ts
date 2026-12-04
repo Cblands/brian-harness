@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { mkdtempSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -132,6 +133,53 @@ describe('providers and models', () => {
     expect(imported).toMatchObject({ label: 'Max', budgetUsd: 50, config: { configDir: `/new/profile/${cli.id}` } });
     expect(dst.secrets.has(cli.id)).toBe(false);
     expect(() => importConfig(dst, { format: 'something-else' }, () => '', dbDst)).toThrow(/Not a Brian config/);
+  });
+
+  it('carries autonomy levels: export lists every kind, import sets them and counts what it raised', () => {
+    const { repos: src } = testDb();
+    src.autonomy.set('github.merge', 'act_with_approval');
+    src.autonomy.set('opsgenie.auto_ack', 'act_and_report');
+    const out = exportConfig(src);
+    expect(out.autonomy).toContainEqual({ kind: 'github.merge', level: 'act_with_approval' });
+    expect(out.autonomy).toContainEqual({ kind: 'slack.post', level: 'observe' });
+
+    const { db: dbDst, repos: dst } = testDb();
+    dst.autonomy.set('github.close', 'propose');
+    const summary = importConfig(dst, JSON.parse(JSON.stringify(out)), () => '', dbDst);
+    expect(summary).toMatchObject({ autonomy: out.autonomy!.length, autonomyRaised: 2 });
+    expect(dst.autonomy.level('github.merge')).toBe('act_with_approval');
+    expect(dst.autonomy.level('opsgenie.auto_ack')).toBe('act_and_report');
+    // The file's level wins, lower too (github.close was propose here, observe in the file).
+    expect(dst.autonomy.level('github.close')).toBe('observe');
+
+    // Files from before autonomy was exported still import, changing no level.
+    const old = { ...JSON.parse(JSON.stringify(out)), autonomy: undefined };
+    dst.autonomy.set('github.merge', 'propose');
+    expect(importConfig(dst, old, () => '', dbDst)).toMatchObject({ autonomy: 0, autonomyRaised: 0 });
+    expect(dst.autonomy.level('github.merge')).toBe('propose');
+    // Unknown levels are refused.
+    expect(() => importConfig(dst, { format: 'brian-config', version: 1, autonomy: [{ kind: 'github.merge', level: 'yolo' }] }, () => '', dbDst)).toThrow(
+      /Not a Brian config/,
+    );
+  });
+
+  it('an autonomy-only preset (test/fixtures/autonomy-preset.json) imports on its own and raises only its five kinds', () => {
+    const preset = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'autonomy-preset.json'), 'utf8')) as unknown;
+    const { db, repos } = testDb();
+    expect(importConfig(repos, preset, () => '', db)).toEqual({ providers: 0, models: 0, personas: 0, accounts: 0, autonomy: 5, autonomyRaised: 5 });
+    expect(
+      repos.autonomy
+        .list()
+        .filter((t) => t.autonomy !== 'observe')
+        .map((t) => `${t.kind}=${t.autonomy}`)
+        .sort(),
+    ).toEqual([
+      'brain.write=act_and_report',
+      'github.open_pr=act_with_approval',
+      'github.pr_approve=act_with_approval',
+      'github.thread_reply=act_with_approval',
+      'github.thread_resolve=act_and_report',
+    ]);
   });
 });
 

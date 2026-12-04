@@ -14,6 +14,8 @@ export interface ConfigExport {
   models: ModelInfo[];
   personas: Pick<Persona, 'id' | 'name' | 'systemPrompt'>[];
   accounts: Pick<AccountRecord, 'id' | 'provider' | 'kind' | 'label' | 'enabled' | 'priority' | 'budgetUsd' | 'budgetPeriod'>[];
+  /** Settings › Autonomy levels per task kind (older files have none). */
+  autonomy?: { kind: string; level: import('../autonomy').AutonomyLevel }[];
 }
 
 export interface ImportSummary {
@@ -21,4 +23,7 @@ export interface ImportSummary {
   models: number;
   personas: number;
   accounts: number;
+  /** Task kinds whose autonomy level the file set, and how many of those it raised. */
+  autonomy: number;
+  autonomyRaised: number;
 }

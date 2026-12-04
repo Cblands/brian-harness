@@ -1,0 +1,12 @@
+{
+  "format": "brian-config",
+  "version": 1,
+  "exportedAt": 0,
+  "autonomy": [
+    { "kind": "brain.write", "level": "act_and_report" },
+    { "kind": "github.open_pr", "level": "act_with_approval" },
+    { "kind": "github.thread_reply", "level": "act_with_approval" },
+    { "kind": "github.pr_approve", "level": "act_with_approval" },
+    { "kind": "github.thread_resolve", "level": "act_and_report" }
+  ]
+}

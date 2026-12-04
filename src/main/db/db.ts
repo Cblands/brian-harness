@@ -37,6 +37,7 @@ import m034 from './migrations/034_brain_retrieval.sql?raw';
 import m035 from './migrations/035_brain_digests.sql?raw';
 import m036 from './migrations/036_brain_episodic.sql?raw';
 import m037 from './migrations/037_brain_agents.sql?raw';
+import m038 from './migrations/038_autonomy_defaults_observe.sql?raw';
 import prCommentResolver from '../personas/pr-comment-resolver.md?raw';
 import codeReviewEngineer from '../personas/code-review-engineer.md?raw';
 import reviewValidator from '../personas/review-validator.md?raw';
@@ -91,6 +92,7 @@ export const MIGRATIONS: string[] = [
   m035,
   m036,
   m037,
+  m038,
 ];
 
 /** Built-in personas: inserted once by key; user edits are kept; they can't be deleted. */

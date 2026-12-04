@@ -8,6 +8,8 @@ import type { Helpers } from './helpers';
 export function setupHandlers(d: HandlerDeps, h: Helpers) {
   const { repos } = d;
   const { allocateCliDir } = h;
+  /** The one-time start choice shows on a first run: no accounts and no choice made yet. */
+  const firstRunPending = () => !d.repos.settings.get('first_run_choice') && d.repos.accounts.list().length === 0;
   const importFile = async (given?: string): Promise<{ path: string; summary: ImportSummary } | null> => {
     const path = given ?? (await d.pickOpenPath());
     if (!path) return null;
@@ -19,6 +21,7 @@ export function setupHandlers(d: HandlerDeps, h: Helpers) {
     }
     const summary = importConfig(d.repos, raw, allocateCliDir, d.db);
     for (const what of ['providers', 'models', 'accounts'] as const) d.changed(what);
+    if (summary.autonomy) d.autonomyChanged();
     return { path, summary };
   };
 
@@ -31,5 +34,19 @@ export function setupHandlers(d: HandlerDeps, h: Helpers) {
       return { path, config };
     },
     'config:import': async (r) => importFile(r?.path),
+    'setup:firstRun': () => ({ pending: firstRunPending() }),
+    'setup:choose': async (r) => {
+      if (!firstRunPending()) return { pending: false, imported: null };
+      if (r.choice === 'observe') {
+        repos.autonomy.allToObserve();
+        repos.settings.set('first_run_choice', 'observe');
+        d.autonomyChanged();
+        return { pending: false, imported: null };
+      }
+      const imported = await importFile(r.path);
+      if (!imported) return { pending: true, imported: null }; // cancelled: the choice stays open
+      repos.settings.set('first_run_choice', 'import');
+      return { pending: false, imported };
+    },
   } satisfies AreaHandlers<typeof setupRequests>;
 }

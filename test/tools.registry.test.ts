@@ -55,6 +55,7 @@ describe('tool registry', () => {
 
   it('writes go through proposals: act_and_report runs, propose waits, observe refuses', async () => {
     const { reg, repos } = setup();
+    repos.autonomy.set('brain.write', 'act_and_report');
     const put = { kind: 'note', title: 'Deploy day', body: 'Deploys are on Tuesdays.' };
     const ran = await reg.call('brain_put', put, chat);
     expect(ran).toMatchObject({ isError: false, output: expect.stringMatching(/^Saved brain note/) });
