@@ -49,7 +49,7 @@ export const DEFAULT_RUNBOOK_BODY = [
   '',
   '## What to check',
   '1. The alert itself: its description, details, notes and activity log (alert_notes, alert_logs), and how many alerts this incident holds.',
-  "2. AWS ({{env}}) with aws_cli: find the service's log groups (logs describe-log-groups --log-group-name-prefix …), look for errors around the alert time (logs filter-log-events, or logs start-query + get-query-results for counts), check the resource's state and metrics (ecs describe-services, rds describe-db-instances, cloudwatch get-metric-statistics), and recent changes (the deployments in ecs describe-services, describe-/list- commands on the resource).",
+  "2. AWS ({{env}}) with aws_cli: find the service's log groups (logs describe-log-groups --log-group-name-prefix …), look for errors around the alert time (logs filter-log-events, or logs start-query + get-query-results for counts), check the resource's state and metrics (ecs describe-services, rds describe-db-instances, cloudwatch get-metric-statistics), and recent changes (the deployments in ecs describe-services, rds describe-events, autoscaling describe-scaling-activities).",
   '3. If New Relic is configured, check recent incidents (nr_recent_incidents) and the error rate or latency of the entity named in the alert (nr_entity_search, then nr_nrql).',
   '',
   '## Safe first actions',

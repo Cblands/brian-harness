@@ -195,10 +195,11 @@ Two tools have their own input rules:
   so the addresses checked are the ones connected to and a name cannot answer differently for
   the check and the connection. It checks again on each of at most 5 redirects, and stops at 20
   seconds or 5 MB.
-- **`aws_cli`** runs without a shell and only for an allowlist of read operations. It refuses
-  reads that return secrets, refuses shell syntax and `file://` arguments, and accepts only the
-  profiles and regions of environments you configured. The full rules are in
-  [On-call](guide/on-call.md#log-tools).
+- **`aws_cli`** runs without a shell and only for an allowlist of exact read operations whose
+  output cannot hold secrets, each with the exact flags it may take. It refuses any other
+  operation or flag, abbreviated flags, positional arguments, shell syntax and `file://`
+  arguments, and accepts only the profiles and regions of environments you configured. The full
+  rules are in [On-call](guide/on-call.md#log-tools).
 
 ## What leaves your Mac
 

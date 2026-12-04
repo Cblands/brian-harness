@@ -194,24 +194,42 @@ When the AWS CLI is installed, investigations use `aws_cli`. It runs one AWS CLI
 configured environment. No shell is involved. Brian adds the profile, the region, JSON output
 and no pager, and keeps AWS credentials from its own environment out of the command.
 
-Only these commands run; everything else is refused with the reason:
+Only the operations below run, each with a fixed set of flags that select or limit what it reads.
+Everything else is refused, and the error names what is allowed.
 
-- operations starting with `describe-`, `get-` or `list-`;
-- CloudWatch Logs `filter-log-events`, `start-query`, `get-query-results`, `stop-query` and
-  `tail`;
-- `sts get-caller-identity`.
+| Service | Operations |
+| --- | --- |
+| `logs` | `describe-log-groups`, `describe-log-streams`, `describe-metric-filters`, `filter-log-events`, `get-log-events`, `start-query`, `get-query-results`, `stop-query` |
+| `cloudwatch` | `get-metric-statistics`, `get-metric-data`, `list-metrics`, `describe-alarms`, `describe-alarm-history`, `describe-alarms-for-metric` |
+| `ecs` | `list-clusters`, `describe-clusters`, `list-services`, `describe-services`, `list-tasks`, `describe-container-instances` |
+| `eks` | `list-clusters`, `list-nodegroups`, `describe-nodegroup`, `list-updates`, `describe-update` |
+| `ec2` | `describe-instances`, `describe-instance-status`, `describe-security-groups`, `describe-subnets` |
+| `rds` | `describe-db-instances`, `describe-db-clusters`, `describe-events` |
+| `elbv2` | `describe-load-balancers`, `describe-target-groups`, `describe-target-health` |
+| `autoscaling` | `describe-auto-scaling-groups`, `describe-auto-scaling-instances`, `describe-scaling-activities` |
+| `lambda` | `get-function-concurrency`, `list-event-source-mappings` |
+| `sqs` | `list-queues`, `get-queue-url`, `get-queue-attributes` |
+| `dynamodb` | `list-tables`, `describe-table` |
+| `sts` | `get-caller-identity` |
 
-Within that list, reads that reveal secrets or credentials are still refused. This covers Secrets
-Manager `get-secret-value`, SSM parameters and `--with-decryption`, Lambda function
-configuration, ECS task definitions, S3 object reads, any operation with a word such as password,
-token, secret, credential or login in its name, and the `kms`, `configure` and `sso` services.
+An operation is on the list only if its output cannot hold secrets, credentials, environment
+variables or user data. That is why some obvious reads are missing: Lambda's `list-functions` and
+`get-function-configuration` and ECS's `describe-tasks` and `describe-task-definition` can return
+environment variables, and EC2 instance attributes and launch templates return user data.
 
 Further rules:
 
-- A `--profile` or `--region` in the command must belong to a configured environment.
+- A flag must be one the operation lists, spelled out in full. The AWS CLI accepts abbreviations,
+  so an abbreviated flag is refused like any other unlisted one.
+- Every command also takes `--profile`, `--region`, `--output` (ignored; output is always JSON),
+  `--query`, `--no-paginate`, `--max-items`, `--page-size` and `--starting-token`. A `--profile`
+  or `--region` must belong to a configured environment. Flags such as `--endpoint-url`,
+  `--cli-input-json` and `--debug` are refused.
+- Positional arguments are refused: every value follows its flag. This also rules out operations
+  that write their output to a local file.
 - Shell syntax (pipes, redirects, `;`, `&`, `$` and backticks) is refused, except inside the
   values of `--query`, `--query-string` and `--filter-pattern`, where those characters are normal.
-- `file://` arguments and flags such as `--endpoint-url`, `--follow` and `--debug` are refused.
+- `file://` and `fileb://` arguments are refused.
 
 Without the AWS CLI, investigations fall back to four tools built on the AWS SDK:
 `cw_list_log_groups`, `cw_filter_logs`, `cw_insights_query` and `cw_metric`. These stay available

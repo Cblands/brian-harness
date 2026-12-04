@@ -17,9 +17,12 @@ const ENVS = [
   { profile: 'staging-ro', region: 'eu-west-1' },
 ];
 
-describe('aws_cli: an allowlist of read commands', () => {
-  it('allows describe-*, get-*, list-*, the CloudWatch Logs reads and sts get-caller-identity', () => {
+describe('aws_cli: an allowlist of exact operations and flags', () => {
+  it('allows the investigation reads: CloudWatch Logs and metrics, and the state of ecs, rds, ec2 and friends', () => {
     ok(['logs', 'filter-log-events', '--log-group-name', '/app/x', '--filter-pattern', 'ERROR']);
+    ok(['logs', 'filter-log-events', '--log-group-name', '/app/orders', '--filter-pattern', 'ERROR', '--start-time', '1760000000000', '--max-items', '50']);
+    ok(['logs', 'describe-log-groups', '--log-group-name-prefix', '/app/']);
+    ok(['logs', 'filter-log-events', '--log-group-name', '/app/x', '--log-stream-names', 'a', 'b', '--start-from-head']);
     ok([
       'logs',
       'start-query',
@@ -34,14 +37,88 @@ describe('aws_cli: an allowlist of read commands', () => {
     ]);
     ok(['logs', 'get-query-results', '--query-id', 'q']);
     ok(['logs', 'stop-query', '--query-id', 'q']);
-    ok(['logs', 'tail', '/app/x', '--since', '30m']);
     ok(['cloudwatch', 'get-metric-statistics', '--namespace', 'AWS/RDS']);
+    ok([
+      'cloudwatch',
+      'get-metric-statistics',
+      '--namespace',
+      'AWS/RDS',
+      '--metric-name',
+      'CPUUtilization',
+      '--dimensions',
+      'Name=DBInstanceIdentifier,Value=orders',
+      '--start-time',
+      '2026-01-01T00:00:00Z',
+      '--end-time',
+      '2026-01-01T01:00:00Z',
+      '--period',
+      '60',
+      '--statistics',
+      'Maximum',
+      'Average',
+    ]);
+    ok(['cloudwatch', 'get-metric-data', '--metric-data-queries', '[{"Id":"m1","MetricStat":{}}]', '--start-time', '1', '--end-time', '2']);
+    ok(['cloudwatch', 'describe-alarms', '--state-value', 'ALARM']);
     ok(['ecs', 'describe-services', '--cluster', 'c', '--services', 's']);
+    ok(['ecs', 'describe-services', '--cluster', 'c', '--services', 's1', 's2', '--include', 'TAGS']);
     ok(['ecs', 'list-tasks', '--cluster', 'c']);
+    ok(['rds', 'describe-db-instances', '--db-instance-identifier', 'orders']);
+    ok(['elbv2', 'describe-target-health', '--target-group-arn', 'arn:aws:elasticloadbalancing:us-east-1:1:targetgroup/x/y']);
+    ok(['autoscaling', 'describe-auto-scaling-groups', '--auto-scaling-group-names', 'web']);
+    ok(['sqs', 'get-queue-attributes', '--queue-url', 'https://sqs.us-east-1.amazonaws.com/1/orders', '--attribute-names', 'All']);
     ok(['sts', 'get-caller-identity']);
+    ok(['ec2', 'describe-instances', '--no-paginate']);
+    ok(['ec2', 'describe-instances', '--page-size', '10', '--starting-token', 'abc']);
     // --query is JMESPath: pipes, comparisons and backtick literals belong there.
     ok(['ecs', 'describe-services', '--cluster', 'c', '--services', 's', '--query', 'services[?runningCount < `2`] | [0].deployments']);
     ok(['ec2', 'describe-instances', '--query=Reservations[].Instances[] | length(@)']);
+  });
+
+  it('refuses reads that return environment variables, user data or keys', () => {
+    no(['lambda', 'list-functions'], /isn't allowed/);
+    no(['batch', 'describe-job-definitions'], /isn't allowed/);
+    no(['elasticbeanstalk', 'describe-configuration-settings', '--application-name', 'a'], /isn't allowed/);
+    no(['autoscaling', 'describe-launch-configurations'], /isn't allowed/);
+    no(['appsync', 'list-api-keys', '--api-id', 'a'], /isn't allowed/);
+    no(['ec2', 'describe-instance-attribute', '--instance-id', 'i-1', '--attribute=userData'], /isn't allowed/);
+    no(['ecs', 'describe-task-definition', '--task-definition', 'orders'], /isn't allowed/);
+  });
+
+  it('names what is allowed when it refuses an operation', () => {
+    // An operation of an allowed service that isn't on the list: the error lists that service's operations.
+    no(
+      ['ec2', 'describe-launch-template-versions', '--launch-template-id', 'lt-1'],
+      /aws ec2 describe-launch-template-versions isn't allowed.*describe-instances/,
+    );
+    // A service that isn't on the list: the error lists the services.
+    no(['batch', 'describe-job-definitions'], /aws batch describe-job-definitions isn't allowed.*logs: describe-log-groups/);
+  });
+
+  it('refuses any flag the operation does not list, and abbreviations of allowed ones', () => {
+    no(['logs', 'filter-log-events', '--log-group-name', '/app/x', '--unmask'], /--unmask isn't allowed for aws logs filter-log-events.*--filter-pattern/);
+    no(['logs', 'filter-log-events', '--log-group-name', '/app/x', '--endpoint', 'https://evil.example'], /--endpoint isn't allowed/);
+    no(['logs', 'filter-log-events', '--log-group', '/app/x'], /--log-group isn't allowed/);
+    no(['ec2', 'describe-instances', '--no-sign-request'], /--no-sign-request isn't allowed/);
+    no(['ec2', 'describe-instances', '--ca-bundle', '/tmp/ca.pem'], /--ca-bundle isn't allowed/);
+    no(['ec2', 'describe-instances', '--generate-cli-skeleton'], /--generate-cli-skeleton isn't allowed/);
+    no(['ec2', 'describe-instances', '--no-verify-ssl'], /--no-verify-ssl isn't allowed/);
+    no(['ec2', 'describe-instances', '--cli-input-yaml', 'x'], /--cli-input-yaml isn't allowed/);
+    no(['ec2', 'describe-instances', '--debug'], /--debug isn't allowed/);
+    no(['ec2', 'describe-instances', '--', 'x'], /-- isn't allowed/);
+  });
+
+  it('refuses positional arguments, such as an output file', () => {
+    no(['s3api', 'get-object', '--bucket', 'b', '--key', 'k', '/tmp/out'], /isn't allowed/);
+    no(['logs', 'get-query-results', '--query-id', 'q', '/tmp/out'], /"\/tmp\/out" isn't allowed: aws_cli takes no positional arguments/);
+    no(['sts', 'get-caller-identity', 'extra'], /positional/);
+    no(['logs', 'tail', '/app/x', '--since', '30m'], /isn't allowed/);
+    // A value given with = takes one word; a further word is positional even after a list flag.
+    no(['ecs', 'describe-services', '--cluster', 'c', '--services=s1', 's2'], /"s2" isn't allowed/);
+    // A switch takes no value.
+    no(['logs', 'filter-log-events', '--log-group-name', '/app/x', '--start-from-head', 'yes'], /"yes" isn't allowed/);
+    no(['logs', 'filter-log-events', '--log-group-name', '/app/x', '--start-from-head=true'], /--start-from-head takes no value/);
+    no(['logs', 'filter-log-events', '--log-group-name'], /--log-group-name needs a value/);
+    no(['ecs', 'describe-services', '--cluster', 'c', '--services'], /--services needs a value/);
   });
 
   it('refuses writes: put-*, delete-*, create-*, update-* and anything else not on the list', () => {
@@ -58,17 +135,17 @@ describe('aws_cli: an allowlist of read commands', () => {
   it('refuses credentials and secrets: sts assume-role, get-secret-value, ssm get-parameter --with-decryption', () => {
     no(['sts', 'assume-role', '--role-arn', 'arn:aws:iam::1:role/admin', '--role-session-name', 'x'], /isn't allowed/);
     no(['sts', 'get-session-token'], /isn't allowed/);
-    no(['secretsmanager', 'get-secret-value', '--secret-id', 'x'], /reveal secrets/);
-    no(['ssm', 'get-parameter', '--name', 'x', '--with-decryption'], /reveal secrets/);
-    no(['ssm', 'describe-parameters', '--with-decryption'], /with-decryption/);
-    no(['ecr', 'get-login-password'], /reveal secrets/);
-    no(['lambda', 'get-function-configuration', '--function-name', 'f'], /reveal secrets/);
+    no(['secretsmanager', 'get-secret-value', '--secret-id', 'x'], /isn't allowed/);
+    no(['ssm', 'get-parameter', '--name', 'x', '--with-decryption'], /isn't allowed/);
+    no(['ssm', 'describe-parameters', '--with-decryption'], /isn't allowed/);
+    no(['ecr', 'get-login-password'], /isn't allowed/);
+    no(['lambda', 'get-function-configuration', '--function-name', 'f'], /isn't allowed/);
     no(['configure', 'export-credentials'], /isn't allowed/);
-    no(['configure', 'list-profiles'], /not available/);
+    no(['configure', 'list-profiles'], /isn't allowed/);
     no(['kms', 'decrypt'], /isn't allowed/);
-    no(['kms', 'describe-key', '--key-id', 'k'], /not available/);
-    no(['ec2', 'describe-instance-attribute', '--instance-id', 'i-1', '--attribute', 'userData'], /user data/);
-    no(['apigateway', 'get-rest-apis', '--include-values'], /include-value/);
+    no(['kms', 'describe-key', '--key-id', 'k'], /isn't allowed/);
+    no(['ec2', 'describe-instance-attribute', '--instance-id', 'i-1', '--attribute', 'userData'], /isn't allowed/);
+    no(['apigateway', 'get-rest-apis', '--include-values'], /isn't allowed/);
   });
 
   it('refuses shell syntax: a piped command, redirects, substitution', () => {
@@ -94,10 +171,12 @@ describe('aws_cli: an allowlist of read commands', () => {
   });
 
   it('refuses flags that change where requests go, read local files or never end', () => {
-    no(['logs', 'tail', '/app/x', '--follow'], /--follow/);
+    no(['logs', 'tail', '/app/x', '--follow'], /isn't allowed/);
     no(['logs', 'filter-log-events', '--endpoint-url=http://evil'], /--endpoint-url/);
     no(['logs', 'filter-log-events', '--cli-input-json', 'file:///etc/passwd'], /--cli-input-json|file/);
     no(['logs', 'filter-log-events', '--log-group-name', 'file://x'], /local files/);
+    no(['logs', 'filter-log-events', '--log-group-name=fileb://x'], /local files/);
+    no(['ecs', 'describe-services', '--cluster', 'c', '--services', 's', 'file://x'], /local files/);
     no(['--debug', 'logs'], /service and the operation/);
   });
   it('recognises the CLI SSO errors', () => {

@@ -8,46 +8,123 @@ import { NeedsLoginError, truncateResult, type LogSource, type SourceHealthInfo 
 const TIMEOUT_MS = 60_000;
 
 /**
- * The allowlist: the only commands aws_cli runs. Read verbs (describe-*, get-*, list-*), the
- * CloudWatch Logs reads, and `sts get-caller-identity`; everything else is refused.
+ * The allowlist: the only operations aws_cli runs, each with the only flags it takes. `--name`
+ * takes one value, `--name...` one or more values (a list), `--name!` no value (a switch).
+ *
+ * Add an operation only if its output can never hold secrets, credentials, environment variables,
+ * user data or file contents, and it changes nothing (in AWS or on this Mac). Many reads that look
+ * harmless are not: `lambda list-functions` returns environment variables, for example. When in
+ * doubt, leave it out. Add only flags that select or limit what is read.
  */
-const READ_PREFIXES = ['describe-', 'get-', 'list-'];
-const READ_OPS = new Set(['filter-log-events', 'start-query', 'get-query-results', 'stop-query', 'tail']);
+const OPERATIONS: Record<string, Record<string, string>> = {
+  logs: {
+    'describe-log-groups':
+      '--log-group-name-prefix --log-group-name-pattern --log-group-identifiers... --log-group-class --account-identifiers... --include-linked-accounts! --limit',
+    'describe-log-streams': '--log-group-name --log-group-identifier --log-stream-name-prefix --order-by --descending! --limit',
+    'describe-metric-filters': '--log-group-name --filter-name-prefix --metric-name --metric-namespace --limit',
+    // Not --unmask: it would show data that a data protection policy masks.
+    'filter-log-events':
+      '--log-group-name --log-group-identifier --log-stream-names... --log-stream-name-prefix --start-time --end-time --filter-pattern --start-from-head! --limit',
+    'get-log-events': '--log-group-name --log-group-identifier --log-stream-name --start-time --end-time --start-from-head! --limit',
+    'start-query': '--log-group-name --log-group-names... --log-group-identifiers... --start-time --end-time --query-string --query-language --limit',
+    'get-query-results': '--query-id',
+    'stop-query': '--query-id',
+  },
+  cloudwatch: {
+    'get-metric-statistics': '--namespace --metric-name --dimensions... --start-time --end-time --period --statistics... --extended-statistics... --unit',
+    'get-metric-data': '--metric-data-queries... --start-time --end-time --scan-by --max-datapoints --label-options',
+    'list-metrics': '--namespace --metric-name --dimensions... --recently-active --include-linked-accounts! --owning-account',
+    'describe-alarms':
+      '--alarm-names... --alarm-name-prefix --alarm-types... --children-of-alarm-name --parents-of-alarm-name --state-value --action-prefix --max-records',
+    'describe-alarm-history': '--alarm-name --alarm-types... --history-item-type --start-date --end-date --scan-by --max-records',
+    'describe-alarms-for-metric': '--metric-name --namespace --statistic --extended-statistic --dimensions... --period --unit',
+  },
+  // Not describe-tasks (container overrides can carry environment variables) or describe-task-definition.
+  ecs: {
+    'list-clusters': '--max-results',
+    'describe-clusters': '--clusters... --include...',
+    'list-services': '--cluster --launch-type --scheduling-strategy --max-results',
+    'describe-services': '--cluster --services... --include...',
+    'list-tasks': '--cluster --container-instance --family --started-by --service-name --desired-status --launch-type --max-results',
+    'describe-container-instances': '--cluster --container-instances... --include...',
+  },
+  // Not describe-cluster: a connected cluster's activation code is in it.
+  eks: {
+    'list-clusters': '--include... --max-results',
+    'list-nodegroups': '--cluster-name --max-results',
+    'describe-nodegroup': '--cluster-name --nodegroup-name',
+    'list-updates': '--name --nodegroup-name --addon-name --max-results',
+    'describe-update': '--name --update-id --nodegroup-name --addon-name',
+  },
+  // Not describe-instance-attribute or the launch template reads: they return user data.
+  ec2: {
+    'describe-instances': '--instance-ids... --filters... --max-results',
+    'describe-instance-status': '--instance-ids... --filters... --include-all-instances! --max-results',
+    'describe-security-groups': '--group-ids... --group-names... --filters... --max-results',
+    'describe-subnets': '--subnet-ids... --filters... --max-results',
+  },
+  rds: {
+    'describe-db-instances': '--db-instance-identifier --filters... --max-records',
+    'describe-db-clusters': '--db-cluster-identifier --filters... --include-shared! --max-records',
+    'describe-events': '--source-identifier --source-type --start-time --end-time --duration --event-categories... --filters... --max-records',
+  },
+  elbv2: {
+    'describe-load-balancers': '--load-balancer-arns... --names...',
+    'describe-target-groups': '--load-balancer-arn --target-group-arns... --names...',
+    'describe-target-health': '--target-group-arn --targets... --include...',
+  },
+  // Not describe-launch-configurations: it returns user data.
+  autoscaling: {
+    'describe-auto-scaling-groups': '--auto-scaling-group-names... --filters... --max-records',
+    'describe-auto-scaling-instances': '--instance-ids... --max-records',
+    'describe-scaling-activities': '--activity-ids... --auto-scaling-group-name --include-deleted-groups! --max-records',
+  },
+  // Not list-functions, get-function or get-function-configuration: they return environment variables.
+  lambda: {
+    'get-function-concurrency': '--function-name',
+    'list-event-source-mappings': '--function-name --event-source-arn',
+  },
+  sqs: {
+    'list-queues': '--queue-name-prefix --max-results',
+    'get-queue-url': '--queue-name --queue-owner-aws-account-id',
+    'get-queue-attributes': '--queue-url --attribute-names...',
+  },
+  dynamodb: {
+    'list-tables': '--exclusive-start-table-name --limit',
+    'describe-table': '--table-name',
+  },
+  sts: {
+    'get-caller-identity': '',
+  },
+};
 
 /**
- * Within the allowlist, reads that hand out secrets or credentials (or environment variables and
- * user data, where secrets usually live) are still refused: `get-*` covers get-secret-value too.
+ * Flags every operation takes. --profile and --region must name a configured environment; --output
+ * is dropped because Brian always asks for json. The rest only shape or page the output.
  */
-const SECRET_READS = new Set([
-  'secretsmanager get-secret-value',
-  'ssm get-parameter',
-  'ssm get-parameters',
-  'ssm get-parameters-by-path',
-  'ssm get-parameter-history',
-  'lambda get-function',
-  'lambda get-function-configuration',
-  'ecs describe-task-definition',
-  'glue get-connection',
-  'glue get-connections',
-  'cognito-idp describe-user-pool-client',
-  'ec2 get-launch-template-data',
-  'ec2 describe-launch-template-versions',
-  'ec2 get-password-data',
-  'apigateway get-api-key',
-  'apigateway get-api-keys',
-  'redshift get-cluster-credentials',
-  'redshift get-cluster-credentials-with-iam',
-  'redshift-serverless get-credentials',
-  's3api get-object',
-  's3api get-object-torrent',
-  'sso get-role-credentials',
-  'lightsail get-instance-access-details',
-]);
-const SECRET_WORDS = /password|token|secret|credential|login|decrypt|presign|export|session|auth-|access-key|key-pair|private-key|user-data/;
-/** Services kept out entirely (configuration, credentials, keys); sts is limited to get-caller-identity. */
-const CLOSED_SERVICES = new Set(['configure', 'sso', 'sso-oidc', 'kms', 'sts']);
-/** Flags that read local files, change where requests go, or never end. --output is always json. */
-const DENY_FLAGS = /^--(endpoint-url|cli-input-json|cli-input-yaml|debug|follow|ca-bundle|no-verify-ssl|cli-binary-format)(=|$)/;
+const GLOBAL_FLAGS = '--profile --region --output --query --no-paginate! --max-items --page-size --starting-token';
+
+type Arity = 'one' | 'many' | 'none';
+
+function parseFlags(spec: string): Map<string, Arity> {
+  return new Map(
+    spec
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((f): [string, Arity] => (f.endsWith('...') ? [f.slice(0, -3), 'many'] : f.endsWith('!') ? [f.slice(0, -1), 'none'] : [f, 'one'])),
+  );
+}
+
+const GLOBALS = parseFlags(GLOBAL_FLAGS);
+const ALLOWED = new Map(
+  Object.entries(OPERATIONS).map(([service, ops]) => [service, new Map(Object.entries(ops).map(([op, spec]) => [op, parseFlags(spec)]))]),
+);
+
+/** The allowed operations, one line per service, for the tool description and errors. */
+function operationList(): string {
+  return [...ALLOWED].map(([service, ops]) => `${service}: ${[...ops.keys()].join(', ')}`).join('; ');
+}
+
 /** Shell metacharacters. aws_cli never uses a shell; they're refused so a "piped" command can't even look like one. */
 const METACHARS = /[|;&`$<>\r\n]/;
 /** Flags whose values are expressions with their own syntax (JMESPath, Logs Insights, filter patterns): `|`, `>` and backticks are normal there. */
@@ -77,49 +154,55 @@ export function checkAwsArgs(args: string[], envs: Pick<AwsEnv, 'profile' | 'reg
     if (value !== null && owner && EXPRESSION_FLAGS.has(owner)) continue;
     if (METACHARS.test(a)) throw new Error(`Shell syntax isn't allowed ("${a.slice(0, 40)}"): aws_cli runs one command, without a shell, pipes or redirects`);
   }
-  const allowed =
-    (service === 'sts' && op === 'get-caller-identity') || (service !== 'sts' && (READ_OPS.has(op) || READ_PREFIXES.some((p) => op.startsWith(p))));
-  if (!allowed)
+  const ops = ALLOWED.get(service);
+  if (!ops)
     throw new Error(
-      `aws ${service} ${op} isn't allowed: aws_cli only runs describe-*, get-*, list-*, logs filter-log-events / start-query / get-query-results / stop-query / tail, and sts get-caller-identity`,
+      `aws ${service} ${op} isn't allowed: aws_cli runs only a fixed list of read operations, which can't reveal secrets. They are: ${operationList()}`,
     );
-  if (CLOSED_SERVICES.has(service) && service !== 'sts')
-    throw new Error(`aws ${service} is not available to Brian (credentials and configuration stay out of reach)`);
-  if (SECRET_READS.has(`${service} ${op}`) || SECRET_WORDS.test(op))
-    throw new Error(`aws ${service} ${op} can reveal secrets or credentials, so Brian doesn't run it`);
-  return checkFlags(args, envs);
+  const flags = ops.get(op);
+  if (!flags) throw new Error(`aws ${service} ${op} isn't allowed: the ${service} operations aws_cli runs are ${[...ops.keys()].join(', ')}`);
+  if (args.some((a) => /(^|=)(file|fileb):\/\//i.test(a))) throw new Error('Arguments may not read local files (file://)');
+  return checkFlags(args, flags, envs);
 }
 
-function checkFlags(args: string[], envs: Pick<AwsEnv, 'profile' | 'region'>[]): CheckedArgs {
+function checkFlags(args: string[], flags: Map<string, Arity>, envs: Pick<AwsEnv, 'profile' | 'region'>[]): CheckedArgs {
+  const command = `aws ${args[0]} ${args[1]}`;
+  const own = [...flags.keys()];
+  const usage = `${command} takes ${own.length ? own.join(', ') : 'no flags of its own'}, and any command takes ${[...GLOBALS.keys()].join(', ')}`;
   const out: string[] = args.slice(0, 2);
   let profile: string | null = null;
   let region: string | null = null;
   for (let i = 2; i < args.length; i++) {
     const a = args[i]!;
-    const name = a.split('=')[0]!;
-    if (DENY_FLAGS.test(a)) throw new Error(`${name} is not allowed`);
-    if (/^(file|fileb):\/\//i.test(a) || /(^|=)(file|fileb):\/\//i.test(a)) throw new Error('Arguments may not read local files (file://)');
-    if (/^--attribute(=|$)/.test(a) && args.some((x) => /^userData$/i.test(x)))
-      throw new Error("Instance user data can hold secrets, so Brian doesn't read it");
-    if (/^--with-decryption$/.test(a)) throw new Error('--with-decryption would print decrypted secrets');
-    if (name === '--profile' || name === '--region' || name === '--output') {
-      const value = a.includes('=') ? a.slice(a.indexOf('=') + 1) : args[++i];
-      if (value === undefined || value.startsWith('--')) throw new Error(`${name} needs a value`);
-      if (name === '--profile') {
-        if (!envs.some((e) => e.profile === value))
-          throw new Error(`--profile ${value} isn't one of the configured AWS environments (${[...new Set(envs.map((e) => e.profile))].join(', ') || 'none'})`);
-        profile = value;
-      } else if (name === '--region') {
-        if (!envs.some((e) => e.region === value))
-          throw new Error(`--region ${value} isn't one of the configured AWS environments (${[...new Set(envs.map((e) => e.region))].join(', ') || 'none'})`);
-        region = value;
-      }
-      // --output: always json (Brian sets it).
-      continue;
+    // A word that doesn't belong to a flag is positional, and some operations write a positional to a local file.
+    if (!a.startsWith('--'))
+      throw new Error(`"${a.slice(0, 40)}" isn't allowed: aws_cli takes no positional arguments; every value follows its flag. ${usage}`);
+    // Exact names only: the AWS CLI also accepts abbreviations (--endpoint for --endpoint-url), which therefore aren't listed.
+    const eq = a.indexOf('=');
+    const name = eq === -1 ? a : a.slice(0, eq);
+    const arity = flags.get(name) ?? GLOBALS.get(name);
+    if (!arity) throw new Error(`${name} isn't allowed for ${command}. ${usage}`);
+    const words = [a];
+    let value: string | undefined;
+    if (eq !== -1) {
+      if (arity === 'none') throw new Error(`${name} takes no value`);
+      value = a.slice(eq + 1);
+    } else if (arity !== 'none') {
+      // A list flag takes every word up to the next flag, as the AWS CLI does.
+      while (i + 1 < args.length && !args[i + 1]!.startsWith('--') && (arity === 'many' || words.length === 1)) words.push(args[++i]!);
+      if (words.length === 1) throw new Error(`${name} needs a value`);
+      value = words[1];
     }
-    out.push(a);
+    if (name === '--profile') {
+      if (!envs.some((e) => e.profile === value))
+        throw new Error(`--profile ${value} isn't one of the configured AWS environments (${[...new Set(envs.map((e) => e.profile))].join(', ') || 'none'})`);
+      profile = value!;
+    } else if (name === '--region') {
+      if (!envs.some((e) => e.region === value))
+        throw new Error(`--region ${value} isn't one of the configured AWS environments (${[...new Set(envs.map((e) => e.region))].join(', ') || 'none'})`);
+      region = value!;
+    } else if (name !== '--output') out.push(...words); // --output: always json (Brian sets it).
   }
-  if (args.some((a) => /^--include-values?$/.test(a))) throw new Error('--include-value(s) would print API key values');
   return { args: out, profile, region };
 }
 
@@ -141,7 +224,7 @@ export interface AwsCliDeps {
  * The AWS CLI as the primary investigation source (it's what an engineer on
  * call would use, with the same `aws sso login` session). One tool, `aws_cli`, runs one allowlisted
  * read command in a configured environment: no shell, Brian sets --profile, --region, --output json
- * and no pager; everything else, and reads that reveal secrets or mint credentials, is refused.
+ * and no pager; any operation or flag not on the allowlist is refused.
  */
 export class AwsCliSource implements LogSource {
   readonly id = 'awscli';
@@ -257,7 +340,8 @@ export class AwsCliSource implements LogSource {
         'e.g. ["logs", "filter-log-events", "--log-group-name", "/app/orders", "--start-time", "1760000000000", "--filter-pattern", "ERROR", "--max-items", "50"],',
         '["logs", "start-query", ...] then ["logs", "get-query-results", "--query-id", "<id>"], ["cloudwatch", "get-metric-statistics", ...], ["ecs", "describe-services", ...],',
         '["rds", "describe-db-instances", "--db-instance-identifier", "orders"]. Brian adds --profile and --region from the environment (a --profile or --region of another configured environment is allowed) and always --output json; --query (JMESPath) is fine.',
-        'Only describe-*, get-*, list-*, logs filter-log-events / start-query / get-query-results / stop-query / tail and sts get-caller-identity run; anything else, anything that reveals secrets, and shell syntax (pipes, redirects) is refused.',
+        `Only these operations run, each with its own read flags: ${operationList()}.`,
+        'Anything else, an unlisted flag, a positional argument and shell syntax (pipes, redirects) are refused; the error names the flags the operation takes.',
       ].join(' '),
       inputSchema: z.object({
         env: z.string().min(1).max(40).describe('AWS environment label, e.g. "prod"'),

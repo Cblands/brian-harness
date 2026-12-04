@@ -35,6 +35,12 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   host name was resolved once for the check and again for the connection, so it could answer with
   a private address the second time. The check now runs inside the connection's own lookup, on
   every redirect, and reads every IPv6 spelling.
+- **`aws_cli` runs only listed operations**: it ran any `describe-`, `get-` or `list-` operation
+  and refused a list of known secret reads, and that list had holes: `lambda list-functions`
+  returns environment variables, for example, and an abbreviated flag such as `--endpoint` was
+  not caught. It now runs only the operations on a list, each with the exact flags it takes, and
+  refuses positional arguments. `logs tail` is no longer available; `logs filter-log-events`
+  reads the same events.
 
 ### Fixed
 - **Brian opens after a proposal expired while it was closed**: startup marked the proposal

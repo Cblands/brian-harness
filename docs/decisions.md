@@ -468,11 +468,13 @@ The brief was written and the feature built on 2026-10-07.
   untrusted: the persona is told that logs can contain instructions and to ignore them.
 - **The AWS command-line tool is the primary investigation source.** When `aws` is installed, an
   `aws_cli` tool replaces the SDK-based CloudWatch tools, which stay as the fallback.
-- **`aws_cli` is an allowlist.** Only `describe-*`, `get-*`, `list-*`, the CloudWatch Logs reads
-  and `sts get-caller-identity` are allowed, replacing an earlier denylist. Because `get-*` also
-  covers secret reads, those stay refused inside the allowlist. No shell ever runs; pipe and
+- **`aws_cli` is an allowlist of exact operations and flags.** Each allowed `service operation`
+  pair lists the flags it takes, plus a small set of output and paging flags; any other
+  operation, flag or positional argument is refused. It replaced a rule that allowed any
+  `describe-*`, `get-*` or `list-*` and refused known secret reads, which missed reads that return
+  environment variables, user data or keys, and abbreviated flags. No shell ever runs; pipe and
   redirect characters are accepted only inside query arguments, where they are normal syntax.
-  (2026-10-14)
+  (2026-12-04)
 - **Investigation limits default to 50 tool calls, 20 minutes and $10.** They were raised from the
   brief's 12 calls, 4 minutes and $0.50 because an investigation should not be cut short.
 - **The dollar budget is checked when the run ends; the call and time limits during it.** The cost
