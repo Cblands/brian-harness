@@ -17,6 +17,7 @@ import { processesHandlers } from './processes';
 import { prsHandlers } from './prs';
 import { settingsHandlers } from './settings';
 import { setupHandlers } from './setup';
+import { skillsHandlers } from './skills';
 import { usageHandlers } from './usage';
 
 export type { HandlerDeps, Handlers } from './deps';
@@ -45,6 +46,7 @@ export function createHandlers(d: HandlerDeps): Handlers {
     ...prsHandlers(d, h),
     ...settingsHandlers(d),
     ...setupHandlers(d, h),
+    ...skillsHandlers(d),
     ...usageHandlers(d),
   };
 }

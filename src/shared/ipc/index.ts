@@ -16,6 +16,7 @@ import { processesRequests, type ProcessesPushes, type ProcessesResponses } from
 import { prsRequests, type PrsPushes, type PrsResponses } from './prs';
 import { settingsRequests, type SettingsPushes, type SettingsResponses } from './settings';
 import { setupRequests, type SetupResponses } from './setup';
+import { skillsRequests, type SkillsPushes, type SkillsResponses } from './skills';
 import { usageRequests, type UsagePushes, type UsageResponses } from './usage';
 
 /**
@@ -40,6 +41,7 @@ export const requestSchemas = {
   ...prsRequests,
   ...settingsRequests,
   ...setupRequests,
+  ...skillsRequests,
   ...usageRequests,
 } as const;
 
@@ -65,6 +67,7 @@ export interface InvokeResponses
     PrsResponses,
     SettingsResponses,
     SetupResponses,
+    SkillsResponses,
     UsageResponses {}
 
 export type InvokeResponse<C extends InvokeChannel> = InvokeResponses[C];
@@ -100,6 +103,7 @@ type _ContractChecks = Distinct<
       Area<typeof prsRequests, PrsResponses>,
       Area<typeof settingsRequests, SettingsResponses>,
       Area<typeof setupRequests, SetupResponses>,
+      Area<typeof skillsRequests, SkillsResponses>,
       Area<typeof usageRequests, UsageResponses>,
     ]
   >
@@ -119,6 +123,7 @@ export interface PushPayloads
     ProcessesPushes,
     PrsPushes,
     SettingsPushes,
+    SkillsPushes,
     UsagePushes {}
 
 export type PushChannel = keyof PushPayloads;

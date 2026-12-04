@@ -46,11 +46,14 @@ export function AutonomyPanel() {
         <h4>How this fits with tools and agents</h4>
         <ul>
           <li>
-            MCP tools you tick as <b>write</b> (Settings › Tools) appear here as <code>mcp.&lt;server&gt;.&lt;tool&gt;</code>, starting at Observe. Tools left
-            unticked are read-only and don&apos;t pass through here.
+            MCP tools you tick as <b>write</b> (Settings › Tools &amp; skills) appear here as <code>mcp.&lt;server&gt;.&lt;tool&gt;</code>, starting at Observe.
+            Tools left unticked are read-only and don&apos;t pass through here.
           </li>
           <li>
             Agents can never go past a kind&apos;s level. An agent marked <b>trusted</b> only skips your approval click at Act with approval.
+          </li>
+          <li>
+            <code>skills.use</code> is the one switch for skills in chats and agents.
           </li>
           <li>Every write is recorded in the audit log.</li>
         </ul>
@@ -213,6 +216,7 @@ function OnItsOwn({ taskTypes }: { taskTypes: TaskTypeInfo[] }) {
   const trusted = agents.filter((a) => a.trusted && a.enabled);
   const readOnlyMcp = tools.filter((t) => t.source.startsWith('mcp:') && t.readOnly);
   const servers = [...new Set(readOnlyMcp.map((t) => t.source.slice(4)))];
+  const skills = taskTypes.find((t) => t.kind === 'skills.use')?.autonomy ?? 'observe';
   return (
     <div className="card stack small" data-testid="on-its-own">
       <strong>What can Brian do on its own?</strong>
@@ -230,9 +234,12 @@ function OnItsOwn({ taskTypes }: { taskTypes: TaskTypeInfo[] }) {
       <div>
         <b>Read-only tools</b> run whenever a chat or agent you set up calls them: Brian&apos;s own (PRs, brain, web pages)
         {servers.length
-          ? `, and ${readOnlyMcp.length} from MCP servers (${servers.join(', ')}); if any of those change things, tick them as writes in Settings › Tools`
+          ? `, and ${readOnlyMcp.length} from MCP servers (${servers.join(', ')}); if any of those change things, tick them as writes in Settings › Tools & skills`
           : ''}
         .
+      </div>
+      <div>
+        <b>Skills</b>: {skills === 'observe' ? 'off' : 'on for chats and agents that pick them'}.
       </div>
     </div>
   );

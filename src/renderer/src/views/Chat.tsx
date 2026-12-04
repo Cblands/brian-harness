@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AccountView, ContentBlock, Conversation, Message, ModelInfo, ProviderInfo, TurnAttempt } from '@shared/types';
 import type { BrianToolInfo } from '@shared/tools';
+import { runnerFor, type SkillOption } from '@shared/skills';
 import { worstWindow } from '@shared/limits';
 import { api, formatRelative, formatTime } from '../api';
 import { Markdown } from '../components/Markdown';
@@ -109,6 +110,7 @@ function Thread({ conversation, highlightId }: { conversation: Conversation; hig
         providerId: choice?.providerId || null,
         modelId: choice?.modelId ?? null,
         tools: conversation.tools,
+        skills: conversation.skills,
       });
     } catch (e) {
       setText(body);
@@ -195,6 +197,7 @@ function Thread({ conversation, highlightId }: { conversation: Conversation; hig
           />
           <ModelPicker models={models} providers={providers} account={account} value={modelChoice} onChange={setModelChoice} />
           <ToolsChip conversation={conversation} />
+          <SkillsChip conversation={conversation} account={account} />
           <span className="spacer" />
           {liveTurn ? (
             <button className="danger" onClick={() => void useChat.getState().abort(liveTurn.turnId).catch(showError)}>
@@ -318,7 +321,7 @@ function MessageView({ message, live, accounts, highlight }: { message: Message;
             <pre>{thinking}</pre>
           </details>
         )}
-        {blocks.some((b) => b.type === 'tool_use') ? (
+        {blocks.some((b) => b.type === 'tool_use' || b.type === 'file') ? (
           <ToolTranscript blocks={blocks} streaming={streaming} />
         ) : text || !streaming ? (
           <Markdown text={text} streaming={streaming} />
@@ -342,6 +345,11 @@ function MessageView({ message, live, accounts, highlight }: { message: Message;
         ))}
         {message.status === 'aborted' && <span className="chip warn">stopped</span>}
         {message.meta.stopReason === 'refusal' && <span className="chip danger">refused</span>}
+        {!!message.meta.skills?.length && (
+          <span className="chip" title={message.meta.skills.join(', ')}>
+            {message.meta.skills.length} skill{message.meta.skills.length === 1 ? '' : 's'}
+          </span>
+        )}
         {!!message.meta.tools?.length && (
           <span className="chip" title={message.meta.tools.join(', ')}>
             {message.meta.tools.length} tool{message.meta.tools.length === 1 ? '' : 's'}
@@ -361,6 +369,7 @@ function ToolTranscript({ blocks, streaming }: { blocks: ContentBlock[]; streami
     <>
       {blocks.map((b, i) => {
         if (b.type === 'text') return b.text.trim() ? <Markdown key={i} text={b.text} streaming={streaming && i === lastText} /> : null;
+        if (b.type === 'file') return <FileChip key={i} file={b} />;
         if (b.type !== 'tool_use') return null;
         const r = results.get(b.id);
         const input = JSON.stringify(b.input ?? {});
@@ -450,6 +459,110 @@ function ToolsChip({ conversation }: { conversation: Conversation }) {
           <span className="muted small">Writes follow Settings › Autonomy; at Observe they don&apos;t run.</span>
           <button className="link small" onClick={() => navigate({ view: 'settings', tab: 'mcp' })}>
             Add MCP servers…
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FileChip({ file }: { file: Extract<ContentBlock, { type: 'file' }> }) {
+  const { showError } = useData();
+  const kb = file.size < 1024 ? `${file.size} B` : file.size < 1_048_576 ? `${Math.round(file.size / 1024)} KB` : `${(file.size / 1_048_576).toFixed(1)} MB`;
+  return (
+    <button
+      className="chip file-chip"
+      data-file={file.name}
+      title={file.path}
+      onClick={() => void api.invoke('app:openFile', { path: file.path }).catch(showError)}
+    >
+      📄 {file.name} · {kb}
+    </button>
+  );
+}
+
+/**
+ * The composer's Skills chip: skills and provider tools for this conversation. Options the
+ * picked account can't run are disabled with the reason; the chip is off while skills.use is
+ * at Observe.
+ */
+function SkillsChip({ conversation, account }: { conversation: Conversation; account: AccountView | null }) {
+  const { skillOptions, taskTypes, showError, navigate } = useData();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const level = taskTypes.find((t) => t.kind === 'skills.use')?.autonomy ?? 'observe';
+  const runner = account ? runnerFor(account.family, account.kind, account.providerBuiltin) : null;
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+  const why = (o: SkillOption): string | null => {
+    if (!account) return null; // Auto: decided per serving account at send time
+    if (!runner || !o.runners.includes(runner))
+      return o.kind === 'custom' && runner && runner !== 'openai-api' ? `not synced to ${account.label}` : `${account.label} can't run it`;
+    return null;
+  };
+  const save = (next: string[]) =>
+    api
+      .invoke('conversations:update', { id: conversation.id, patch: { skills: next } })
+      .then(() => useData.getState().loadConversations())
+      .catch(showError);
+  if (level === 'observe') {
+    return (
+      <button
+        className="chip"
+        data-testid="skills-chip"
+        title="Skills are off: skills.use is set to Observe. Click to change it in Settings › Autonomy."
+        onClick={() => navigate({ view: 'settings', tab: 'autonomy' })}
+      >
+        Skills off
+      </button>
+    );
+  }
+  const n = conversation.skills.length;
+  return (
+    <div className="menu-wrap" ref={ref}>
+      <button
+        className={`chip${n ? ' accent' : ''}`}
+        data-testid="skills-chip"
+        onClick={() => setOpen(!open)}
+        title="Skills and provider tools for this conversation"
+      >
+        Skills{n ? ` · ${n}` : ''}
+      </button>
+      {open && (
+        <div className="card review-pop stack tools-pop" role="dialog" aria-label="Skills">
+          <strong className="small">Skills for this conversation</strong>
+          {(['custom', 'builtin', 'provider_tool'] as const).map((kind) => {
+            const list = skillOptions.filter((o) => o.kind === kind);
+            if (!list.length) return null;
+            return (
+              <div key={kind} className="stack" style={{ gap: 2 }}>
+                <span className="muted small">{kind === 'custom' ? 'Your skills' : kind === 'builtin' ? 'Provider skills' : 'OpenAI built-in tools'}</span>
+                {list.map((o) => {
+                  const reason = why(o);
+                  return (
+                    <label key={o.id} className={`row small${reason ? ' muted' : ''}`} title={reason ?? o.description} data-skill={o.id}>
+                      <input
+                        type="checkbox"
+                        disabled={!!reason && !conversation.skills.includes(o.id)}
+                        checked={conversation.skills.includes(o.id)}
+                        onChange={(e) => void save(e.target.checked ? [...conversation.skills, o.id] : conversation.skills.filter((x) => x !== o.id))}
+                      />
+                      {o.label}
+                      {reason && <span className="muted">({reason})</span>}
+                    </label>
+                  );
+                })}
+              </div>
+            );
+          })}
+          <button className="link small" onClick={() => navigate({ view: 'settings', tab: 'skills' })}>
+            Manage skills…
           </button>
         </div>
       )}

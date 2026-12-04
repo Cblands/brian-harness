@@ -12,6 +12,8 @@ export const appRequests = {
   'tools:versions': z.void(),
   /** Brian's tool registry (built-ins and connected MCP servers). */
   'tools:list': z.void(),
+  /** Opens a file a model produced (only inside the attachments folder). */
+  'app:openFile': z.object({ path: z.string().min(1).max(2000) }),
   'app:openDataFolder': z.void(),
 } as const;
 
@@ -21,6 +23,7 @@ export interface AppResponses {
   'app:hidePopover': void;
   'tools:versions': ToolInfo[];
   'tools:list': BrianToolInfo[];
+  'app:openFile': void;
   'app:openDataFolder': void;
 }
 

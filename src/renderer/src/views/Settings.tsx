@@ -4,6 +4,7 @@ import { useData } from '../stores/data';
 import { AccountsPanel } from './Accounts';
 import { AutonomyPanel } from './Autonomy';
 import { McpServersPanel } from './McpServers';
+import { SkillsPanel } from './Skills';
 import { GeneralPanel } from './settings/GeneralPanel';
 import { GitHubPanel } from './settings/GitHubPanel';
 import { ModelsPanel } from './settings/ModelsPanel';
@@ -14,17 +15,17 @@ const TABS: { id: SettingsTab; label: string }[] = [
   { id: 'providers', label: 'Providers' },
   { id: 'models', label: 'Models' },
   { id: 'github', label: 'GitHub' },
-  { id: 'tools', label: 'Tools' },
+  { id: 'tools', label: 'Tools & skills' },
   { id: 'autonomy', label: 'Autonomy' },
   { id: 'general', label: 'General' },
 ];
 
 export function SettingsView({ tab: asked = 'accounts', accountId }: { tab?: SettingsTab; accountId?: string }) {
   const { navigate } = useData();
-  // MCP servers live in the Tools tab; older links (e.g. re-auth Inbox items) name the section.
-  const tab: SettingsTab = asked === 'mcp' ? 'tools' : asked;
+  // MCP servers and Skills share one tab; older links (e.g. re-auth Inbox items) name a section.
+  const tab: SettingsTab = asked === 'mcp' || asked === 'skills' ? 'tools' : asked;
   useEffect(() => {
-    if (asked === 'mcp') requestAnimationFrame(() => document.getElementById(`section-${asked}`)?.scrollIntoView({ block: 'start' }));
+    if (asked === 'mcp' || asked === 'skills') requestAnimationFrame(() => document.getElementById(`section-${asked}`)?.scrollIntoView({ block: 'start' }));
   }, [asked]);
   return (
     <div className="page">
@@ -54,6 +55,10 @@ export function SettingsView({ tab: asked = 'accounts', accountId }: { tab?: Set
           <section id="section-mcp" className="stack">
             <h2 style={{ margin: 0 }}>MCP servers</h2>
             <McpServersPanel />
+          </section>
+          <section id="section-skills" className="stack">
+            <h2 style={{ margin: 0 }}>Skills</h2>
+            <SkillsPanel />
           </section>
         </div>
       )}

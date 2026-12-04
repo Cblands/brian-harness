@@ -32,6 +32,12 @@ export const TASK_KINDS = [
   { kind: 'github.close', integration: 'github', label: 'Close my PR', def: 'observe' },
   { kind: 'github.push', integration: 'github', label: 'Push a local commit (conflict resolution) to my PR branch', def: 'observe' },
   { kind: 'brain.write', integration: 'brain', label: 'Save a note to the brain (local only)', def: 'act_and_report' },
+  {
+    kind: 'skills.use',
+    integration: 'skills',
+    label: 'Use skills in chats and agents (on Claude Code this also turns on its skill and file tools, limited to the chat’s attachments folder)',
+    def: 'observe',
+  },
   { kind: 'slack.post', integration: 'slack', label: 'Post a Slack reply', def: 'observe', placeholder: true },
   { kind: 'gmail.label', integration: 'gmail', label: 'Label an email', def: 'observe', placeholder: true },
   { kind: 'gmail.send', integration: 'gmail', label: 'Send an email', def: 'observe', placeholder: true },

@@ -152,6 +152,7 @@ describe('Anthropic API tool loop', () => {
       accountId: acct.id,
       modelId: 'mock-claude',
       tools: ['brain_put'],
+      skills: [],
       trusted: true,
       action: 'turn',
     });

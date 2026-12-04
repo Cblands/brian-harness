@@ -17,6 +17,7 @@ import { wireIpc } from './app/ipc';
 import { wireJobs } from './app/jobs';
 import { wireShutdown } from './app/lifecycle';
 import { wireMcpBridge, wireMcpClients } from './app/mcp';
+import { wireSkills } from './app/skills';
 import { installTestHooks } from './app/testHooks';
 import { wireBuiltinTools, wireToolRegistry } from './app/tools';
 import { HarnessTray, rendererPaths } from './app/tray';
@@ -50,7 +51,8 @@ app.whenReady().then(() => {
   const { accounts, usageSync } = wireAccounts({ core });
   const tools = wireToolRegistry({ core });
   const mcpBridge = wireMcpBridge({ core, tools, mainDir: __dirname });
-  const orchestrator = wireOrchestrator({ core, tools, mcpBridge, notifier, usageSync });
+  const skills = wireSkills({ core });
+  const orchestrator = wireOrchestrator({ core, tools, mcpBridge, skills, notifier, usageSync });
   const jobs = wireJobs({ core });
 
   // ---- GitHub, proposals, tools ----
@@ -88,6 +90,7 @@ app.whenReady().then(() => {
     jobs,
     tools,
     mcp,
+    skills,
     gh,
     prs,
     proposals,

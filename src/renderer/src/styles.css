@@ -1235,6 +1235,9 @@ details.tool-call pre {
   color: var(--accent);
   border-color: var(--accent);
 }
+.file-chip {
+  margin: 4px 6px 4px 0;
+}
 
 /* A failed PR refresh */
 .poll-error {

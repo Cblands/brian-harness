@@ -12,6 +12,7 @@ function toConversation(r: Row): Conversation {
     defaultProviderId: str(r.default_provider_id),
     defaultModelId: str(r.default_model_id),
     tools: r.tools_json ? (JSON.parse(String(r.tools_json)) as string[]) : [],
+    skills: r.skills_json ? (JSON.parse(String(r.skills_json)) as string[]) : [],
     archived: bool(r.archived),
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
@@ -72,14 +73,14 @@ export function createConversationsRepo(db: DB) {
     },
     update(
       id: string,
-      patch: Partial<Pick<Conversation, 'title' | 'personaId' | 'defaultAccountId' | 'defaultProviderId' | 'defaultModelId' | 'archived' | 'tools'>>,
+      patch: Partial<Pick<Conversation, 'title' | 'personaId' | 'defaultAccountId' | 'defaultProviderId' | 'defaultModelId' | 'archived' | 'tools' | 'skills'>>,
     ): Conversation {
       const cur = this.get(id);
       if (!cur) throw new Error(`Unknown conversation ${id}`);
       const next = { ...cur, ...patch };
       db.prepare(
         `UPDATE conversations SET title = ?, persona_id = ?, default_account_id = ?, default_provider_id = ?, default_model_id = ?,
-           archived = ?, tools_json = ?, updated_at = ? WHERE id = ?`,
+           archived = ?, tools_json = ?, skills_json = ?, updated_at = ? WHERE id = ?`,
       ).run(
         next.title,
         next.personaId,
@@ -88,6 +89,7 @@ export function createConversationsRepo(db: DB) {
         next.defaultModelId,
         next.archived ? 1 : 0,
         JSON.stringify(next.tools),
+        JSON.stringify(next.skills),
         Date.now(),
         id,
       );

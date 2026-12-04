@@ -463,7 +463,7 @@ export class McpClients {
   private async callTool(id: string, tool: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
     const s = this.row(id);
     if (!this.conns.has(id)) {
-      if (s.status === 'needs_login') throw new Error(`${s.name} needs you to log in again (Settings › Tools)`);
+      if (s.status === 'needs_login') throw new Error(`${s.name} needs you to log in again (Settings › Tools & skills)`);
       await this.connect(id);
     }
     const conn = this.conns.get(id);
@@ -481,7 +481,7 @@ export class McpClients {
         await this.disconnect(id, false);
         this.needsLogin(id);
         this.deps.onChanged();
-        throw new Error(`${s.name} needs you to log in again (Settings › Tools)`, { cause: e });
+        throw new Error(`${s.name} needs you to log in again (Settings › Tools & skills)`, { cause: e });
       }
       throw e;
     }

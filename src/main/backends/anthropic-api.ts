@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
+import { saveProducedFile } from './files';
 import { sdkErrorEvent } from './errors';
 import { runToolCalls } from './toolLoop';
 import { MAX_TOOL_CALLS, apiBaseUrl, apiKeyFor, type BackendContext, type ChatBackend, type TranscriptTurn, type TurnRequest } from './types';
@@ -92,6 +93,9 @@ export class AnthropicApiBackend implements ChatBackend {
     const official = req.account.providerBuiltin && !apiBaseUrl(req.account);
     const fallback = official && wantsRefusalFallback(model);
     const tools = req.tools?.length && req.runTool ? req.tools : null;
+    const skills = req.skills?.anthropic?.length ? req.skills.anthropic : null;
+    let containerId: string | null = null;
+    const producedFileIds: string[] = [];
     const messages = toAnthropicMessages(req.history, req.prompt);
     const total = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     const raw: unknown[] = [];
@@ -106,18 +110,27 @@ export class AnthropicApiBackend implements ChatBackend {
           stream: true,
           ...(req.system ? { system: req.system } : {}),
           ...(supportsAdaptiveThinking(model) ? { thinking: { type: 'adaptive', display: 'summarized' } } : {}),
-          ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
-          ...(tools
+          ...(fallback || skills
+            ? { betas: [...(fallback ? ['server-side-fallback-2026-07-01'] : []), ...(skills ? ['code-execution-2025-08-25'] : [])] }
+            : {}),
+          ...(fallback ? { fallbacks: 'default' } : {}),
+          // Skills run in Anthropic's code execution container; the container carries over
+          // between steps of one turn.
+          ...(skills ? { container: { skills, ...(containerId ? { id: containerId } : {}) } } : {}),
+          ...(tools || skills
             ? {
-                tools: tools.map((t) => ({
-                  name: t.name,
-                  description: t.description,
-                  input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema,
-                  // Large inputs stream as generated; the registry validates every input.
-                  ...(official ? { eager_input_streaming: true } : {}),
-                })),
+                tools: [
+                  ...(skills ? [{ type: 'code_execution_20260521' as const, name: 'code_execution' as const }] : []),
+                  ...(tools ?? []).map((t) => ({
+                    name: t.name,
+                    description: t.description,
+                    input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema,
+                    // Large inputs stream as generated; the registry validates every input.
+                    ...(official ? { eager_input_streaming: true } : {}),
+                  })),
+                ],
                 // Past the call limit the model must answer with what it has.
-                ...(calls >= MAX_TOOL_CALLS ? { tool_choice: { type: 'none' as const } } : {}),
+                ...(tools && calls >= MAX_TOOL_CALLS ? { tool_choice: { type: 'none' as const } } : {}),
               }
             : {}),
         };
@@ -141,6 +154,13 @@ export class AnthropicApiBackend implements ChatBackend {
         total.cacheWrite += u.cache_creation_input_tokens ?? 0;
         raw.push(...final.content);
         wroteText ||= started;
+        containerId = (final as { container?: { id?: string } | null }).container?.id ?? containerId;
+        for (const b of final.content) {
+          const r = (b as { type: string; content?: { type?: string; content?: { type?: string; file_id?: string }[] } }).content;
+          if ((b.type === 'bash_code_execution_tool_result' || b.type === 'text_editor_code_execution_tool_result') && Array.isArray(r?.content)) {
+            for (const f of r.content) if (f.file_id && !producedFileIds.includes(f.file_id)) producedFileIds.push(f.file_id);
+          }
+        }
         if (tools && final.stop_reason === 'tool_use') {
           const uses = final.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');
           messages.push({ role: 'assistant', content: final.content as Anthropic.Beta.BetaContentBlockParam[] });
@@ -154,6 +174,18 @@ export class AnthropicApiBackend implements ChatBackend {
         if (final.stop_reason === 'pause_turn') {
           messages.push({ role: 'assistant', content: final.content as Anthropic.Beta.BetaContentBlockParam[] });
           continue;
+        }
+        // Files the skills made: download each into the conversation's attachments folder.
+        if (req.skills && producedFileIds.length) {
+          for (const id of producedFileIds) {
+            try {
+              const meta = await client.files.retrieveMetadata(id);
+              const res = await client.files.download(id);
+              yield await saveProducedFile(req.skills.attachDir, meta.filename, Buffer.from(await res.arrayBuffer()), meta.mime_type ?? null);
+            } catch (e) {
+              yield { type: 'text_delta', text: `\n\n[Could not download a produced file (${id}): ${e instanceof Error ? e.message : String(e)}]` };
+            }
+          }
         }
         yield { type: 'usage', usage: { ...total } };
         yield { type: 'done', stopReason: final.stop_reason ?? undefined, servedModel: final.model, raw: { blocks: raw } };

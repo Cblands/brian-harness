@@ -222,6 +222,7 @@ export class AgentRunner {
         modelId: agent.modelId,
         origin: { kind: 'agent', agentId: agent.id, runId },
         tools: agent.tools,
+        skills: agent.skills,
         toolCtx: { source: 'agent', agentId: agent.id, runId, trusted: agent.trusted },
       });
       job.onCancel(() => this.deps.orchestrator.abort(turn.turnId));

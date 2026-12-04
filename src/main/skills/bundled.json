@@ -1,0 +1,13 @@
+{
+  "note": "Skills that ship inside Claude Code, as seen in 2.1.28x. There is no supported way to list them from outside the CLI, so this list may be out of date.",
+  "skills": [
+    { "name": "code-review", "description": "Review the current diff or a PR for correctness bugs" },
+    { "name": "security-review", "description": "Security review of pending changes" },
+    { "name": "simplify", "description": "Review changed code for reuse, simplification and efficiency, then apply fixes" },
+    { "name": "init", "description": "Write a CLAUDE.md describing a codebase" },
+    { "name": "claude-api", "description": "Reference for the Claude API and Anthropic SDKs" },
+    { "name": "update-config", "description": "Configure Claude Code settings.json (hooks, permissions, env)" },
+    { "name": "loop", "description": "Run a prompt or command on a recurring interval" },
+    { "name": "schedule", "description": "Create and manage scheduled cloud agents" }
+  ]
+}

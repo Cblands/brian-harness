@@ -23,6 +23,9 @@ import { buildSystemPrompt } from './systemPrompt';
 import { buildHistory, resumableSession } from './transcript';
 import type { ToolCtx, ToolRegistry } from '../tools/registry';
 import type { McpBridge } from '../mcp/bridge';
+import type { SkillPlan, SkillsService } from '../skills/service';
+import { skillsDirOf } from '../skills/service';
+import { filesSince } from '../backends/files';
 
 /** Cooldown when a limit signal carries no reset time. */
 export const DEFAULT_COOLDOWN_MS = 15 * 60_000;
@@ -58,12 +61,16 @@ export interface OrchestratorDeps {
   notifier: Notifier;
   /** Streams turn events to the UI (batched by the caller). */
   emit(turnId: string, conversationId: string, messageId: string, event: TurnEvent): void;
+  /** Brian's data folder (Claude Code skills folders resolve from account config dirs). */
+  userDataDir?: string;
   /** Called after every finished turn (usage, accounts, conversations may have changed). */
   onTurnFinished?(message: Message): void;
   /** App activity log (Metrics). Optional so tests can omit it. */
   tracker?: Pick<Tracker, 'track' | 'last'>;
   /** Tool registry and the MCP bridge CLI accounts reach it through. */
   tools?: { registry: Pick<ToolRegistry, 'specs' | 'call'>; bridge: Pick<McpBridge, 'session'> | null };
+  /** Resolves selected skills per serving account. */
+  skills?: Pick<SkillsService, 'plan' | 'trackUsed'>;
   now?(): number;
 }
 
@@ -83,6 +90,8 @@ export interface SendInput {
   tools?: string[];
   /** Who is calling tools (agents pass their id and trust flag). Defaults to chat. */
   toolCtx?: Pick<ToolCtx, 'source' | 'agentId' | 'runId' | 'trusted'>;
+  /** Skills and provider tools picked for this turn (SkillOption ids). */
+  skills?: string[];
 }
 
 interface ActiveTurn {
@@ -255,6 +264,26 @@ export class Orchestrator {
               specs.map((t) => t.name),
             )
           : null;
+      // Skills this account can run; the rest are dropped with a note on the turn.
+      const skillPlan: SkillPlan | null = input.skills?.length && this.deps.skills ? this.deps.skills.plan(account, input.skills, conv.id) : null;
+      if (skillPlan) {
+        meta.skills = skillPlan.used;
+        for (const d of skillPlan.dropped) {
+          const note = `Skill ${d.label} skipped on ${account.label}: ${d.reason}`;
+          if (!meta.notices?.includes(note)) meta.notices = [...(meta.notices ?? []), note];
+        }
+      }
+      const skillReq = skillPlan?.used.length
+        ? {
+            skills: {
+              anthropic: skillPlan.anthropic,
+              openaiTools: skillPlan.openaiTools,
+              claude: skillPlan.claudeSkills ? { skillsDir: skillsDirOf(account, { userDataDir: this.deps.userDataDir ?? '' }) } : null,
+              attachDir: skillPlan.attachDir,
+            },
+          }
+        : {};
+      const attemptStart = this.now();
       const toolReq =
         specs.length && account.kind === 'api' && toolHost
           ? { tools: specs, runTool: (c: { name: string; input: unknown }) => toolHost.registry.call(c.name, c.input, toolCtx) }
@@ -271,6 +300,7 @@ export class Orchestrator {
           resumeSessionId,
           effort: input.effort ?? null,
           ...toolReq,
+          ...skillReq,
         },
         signal,
         emit,
@@ -299,6 +329,7 @@ export class Orchestrator {
             resumeSessionId: null,
             effort: input.effort ?? null,
             ...(again ? { mcp: again.launch } : toolReq),
+            ...skillReq,
           },
           signal,
           emit,
@@ -306,6 +337,15 @@ export class Orchestrator {
       }
 
       const { terminal, text, thinking, usage, sessionId, blocks: stepBlocks } = result;
+      // Claude Code skills write straight into the attachments folder; pick those files up.
+      if (skillPlan?.claudeSkills && terminal.type === 'done') {
+        for (const f of await filesSince(skillPlan.attachDir, attemptStart)) {
+          stepBlocks.push(f);
+          emit(f);
+        }
+      }
+      if (skillPlan?.used.length && terminal.type === 'done')
+        this.deps.skills!.trackUsed(skillPlan, { conversationId: conv.id, accountId: account.id, modelId });
       if (usage) this.recordUsage(placeholder.id, account, modelId, terminal, usage);
 
       if (terminal.type === 'done') {
@@ -407,6 +447,10 @@ export class Orchestrator {
           break;
         case 'tool_result':
           blocks.push({ type: 'tool_result', toolUseId: ev.toolUseId, output: ev.output, isError: ev.isError });
+          emit(ev);
+          break;
+        case 'file':
+          blocks.push({ type: 'file', name: ev.name, path: ev.path, mimeType: ev.mimeType, size: ev.size });
           emit(ev);
           break;
         case 'thinking_delta':

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { AccountView, BackendStatus, Conversation, JobInfo, ModelInfo, NavTarget, Persona, ProviderInfo } from '@shared/types';
 import type { AutonomyLevel, TaskTypeInfo } from '@shared/autonomy';
 import type { BrianToolInfo } from '@shared/tools';
+import type { SkillOption } from '@shared/skills';
 import { api } from '../api';
 
 interface DataState {
@@ -16,6 +17,8 @@ interface DataState {
   taskTypes: TaskTypeInfo[];
   /** Brian's tool registry (built-ins and connected MCP servers). */
   tools: BrianToolInfo[];
+  /** Skills and provider tools the Skills chip can offer. */
+  skillOptions: SkillOption[];
   /** Background work in flight (reviews, comment actions, conflict resolutions). */
   jobs: JobInfo[];
   view: NavTarget;
@@ -33,6 +36,7 @@ interface DataState {
   loadInboxCount(): Promise<void>;
   loadTaskTypes(): Promise<void>;
   loadTools(): Promise<void>;
+  loadSkillOptions(): Promise<void>;
 }
 
 export const useData = create<DataState>((set, get) => ({
@@ -45,6 +49,7 @@ export const useData = create<DataState>((set, get) => ({
   inboxCount: 0,
   taskTypes: [],
   tools: [],
+  skillOptions: [],
   jobs: [],
   view: { view: 'inbox' }, // home is the attention inbox (and the first-run setup card)
   toast: null,
@@ -67,6 +72,7 @@ export const useData = create<DataState>((set, get) => ({
   loadInboxCount: async () => set({ inboxCount: await api.invoke('inbox:count') }),
   loadTaskTypes: async () => set({ taskTypes: await api.invoke('autonomy:list') }),
   loadTools: async () => set({ tools: await api.invoke('tools:list') }),
+  loadSkillOptions: async () => set({ skillOptions: await api.invoke('skills:options') }),
 }));
 
 /** Loads everything once and keeps it fresh from main-process pushes. */
@@ -84,6 +90,7 @@ export function initDataSync(): () => void {
       s.loadInboxCount(),
       s.loadTaskTypes(),
       s.loadTools(),
+      s.loadSkillOptions(),
     ]),
   );
   void guard(api.invoke('jobs:list').then((jobs) => useData.setState({ jobs })));
@@ -97,6 +104,8 @@ export function initDataSync(): () => void {
     api.on('jobs:changed', (jobs) => useData.setState({ jobs })),
     api.on('autonomy:changed', () => void guard(s.loadTaskTypes())),
     api.on('mcp:changed', () => void guard(s.loadTools())),
+    api.on('skills:changed', () => void guard(s.loadSkillOptions())),
+    api.on('accounts:changed', () => void guard(s.loadSkillOptions())),
   ];
   const onFocus = () => void guard(s.loadAccounts());
   window.addEventListener('focus', onFocus);

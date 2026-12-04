@@ -25,6 +25,7 @@ interface ChatState {
     providerId: string | null;
     modelId: string | null;
     tools?: string[];
+    skills?: string[];
   }): Promise<void>;
   abort(turnId: string): Promise<void>;
   liveFor(conversationId: string): LiveTurn | undefined;
@@ -101,6 +102,9 @@ function applyEvent(batch: ChatEvent): void {
           break;
         case 'tool_result':
           live = { ...live, blocks: [...live.blocks, { type: 'tool_result', toolUseId: e.toolUseId, output: e.output, isError: e.isError }] };
+          break;
+        case 'file':
+          live = { ...live, blocks: [...live.blocks, { type: 'file', name: e.name, path: e.path, mimeType: e.mimeType, size: e.size }] };
           break;
         case 'thinking_delta':
           live = { ...live, thinking: live.thinking + e.text };

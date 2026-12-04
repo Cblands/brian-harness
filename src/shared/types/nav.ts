@@ -15,5 +15,5 @@ export type NavTarget =
   | { view: 'processes'; focusId?: string }
   | { view: 'search'; q?: string };
 
-/** 'mcp' is a section of the 'tools' tab (kept so older links still land there). */
-export type SettingsTab = 'accounts' | 'providers' | 'models' | 'github' | 'tools' | 'mcp' | 'autonomy' | 'general';
+/** 'mcp' and 'skills' are sections of the 'tools' tab (kept so older links still land there). */
+export type SettingsTab = 'accounts' | 'providers' | 'models' | 'github' | 'tools' | 'mcp' | 'skills' | 'autonomy' | 'general';

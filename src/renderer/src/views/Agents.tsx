@@ -17,6 +17,7 @@ const BLANK: AgentInput = {
   accountId: null,
   modelId: null,
   tools: [],
+  skills: [],
   trusted: false,
   action: 'turn',
 };
@@ -27,7 +28,7 @@ const list = (s: string) =>
     .map((x) => x.trim())
     .filter(Boolean);
 
-/** Agents: generalised cron + event runs of a prompt with a persona, account/model and tools. */
+/** Agents: generalised cron + event runs of a prompt with a persona, account/model, tools and skills. */
 export function AgentsView({ focusId }: { focusId?: string }) {
   const { showError, notify, navigate } = useData();
   const { data: agents, reload: load } = useIpcQuery('agents:list', { on: 'agents:changed', onError: showError });
@@ -59,7 +60,7 @@ export function AgentsView({ focusId }: { focusId?: string }) {
       <HowTo id="agents" title="How agents work">
         <p>
           An agent is a prompt Brian runs for you: on a schedule, when something happens on a PR, or when you click <b>Run now</b>. Each run is one model turn
-          with the agent&apos;s persona, account, model and tools, under the same account rules, budgets and failover as chat.
+          with the agent&apos;s persona, account, model, tools and skills, under the same account rules, budgets and failover as chat.
         </p>
         <h4>Example: the Morning PR digest (already here, off)</h4>
         <ol>
@@ -173,7 +174,7 @@ function AgentEditor({
   onDeleted(): void;
   onOpen: ReturnType<typeof useData.getState>['navigate'];
 }) {
-  const { personas, accounts, models: allModels, providers, showError, notify, tools: registry, taskTypes } = useData();
+  const { personas, accounts, models: allModels, providers, showError, notify, tools: registry, skillOptions, taskTypes } = useData();
   const models = useMemo(() => selectableModels(allModels, providers), [allModels, providers]);
   const [f, setF] = useState<AgentInput>(agent ? { ...BLANK, ...agent } : BLANK);
   const [runs, setRuns] = useState<AgentRun[]>([]);
@@ -346,6 +347,24 @@ function AgentEditor({
                   {n} (unavailable)
                 </span>
               ))}
+          </div>
+        </div>
+        <div className="stack small" style={{ gap: 2 }} data-testid="agent-skills">
+          <span>
+            Skills (used when the serving account can run them)
+            {levelOf(taskTypes, 'skills.use') === 'observe' && <span className="chip danger">off: skills.use is Observe (Settings › Autonomy)</span>}
+          </span>
+          <div className="row wrap">
+            {skillOptions.map((o) => (
+              <label key={o.id} className="row" title={o.description}>
+                <input
+                  type="checkbox"
+                  checked={f.skills.includes(o.id)}
+                  onChange={(e) => set({ skills: e.target.checked ? [...f.skills, o.id] : f.skills.filter((x) => x !== o.id) })}
+                />
+                {o.label}
+              </label>
+            ))}
           </div>
         </div>
         <label className="row small">

@@ -21,6 +21,7 @@ import type { McpClients } from '../../mcp/client';
 import type { Tracker } from '../../metrics/metrics';
 import type { AccountsService } from '../../providers/accounts';
 import type { KeychainSecrets } from '../../providers/secrets';
+import type { SkillsService } from '../../skills/service';
 import type { ToolRegistry } from '../../tools/registry';
 import type { AdminKeys, UsageSync } from '../../usage/usageSync';
 
@@ -52,6 +53,8 @@ export interface HandlerDeps {
   agentsChanged(): void;
   tools: ToolRegistry;
   mcp: McpClients;
+  skills: SkillsService;
+  pickFolder(): Promise<string | null>;
   inboxChanged(): void;
   autonomyChanged(): void;
   rescheduleGitHub(): void;

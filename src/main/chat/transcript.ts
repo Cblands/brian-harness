@@ -65,12 +65,13 @@ const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}… (${s.
  * later turn on any backend (or after a model switch) still sees what the tools returned.
  */
 export function transcriptText(content: MessageContent): string {
-  if (!content.blocks.some((b) => b.type === 'tool_use' || b.type === 'tool_result')) return messageBodyText(content);
+  if (!content.blocks.some((b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'file')) return messageBodyText(content);
   return content.blocks
     .map((b) => {
       if (b.type === 'text') return b.text;
       if (b.type === 'tool_use') return `[Called tool ${b.name} with ${cut(JSON.stringify(b.input ?? {}), 500)}]`;
       if (b.type === 'tool_result') return `[Tool result${b.isError ? ' (error)' : ''}: ${cut(b.output, 4000)}]`;
+      if (b.type === 'file') return `[File produced: ${b.name}]`;
       return '';
     })
     .filter((t) => t.trim())

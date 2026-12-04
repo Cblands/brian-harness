@@ -27,6 +27,7 @@ export const chatRequests = {
         defaultModelId: modelId.nullable(),
         archived: z.boolean(),
         tools: z.array(z.string().min(1).max(200)).max(200),
+        skills: z.array(z.string().min(1).max(300)).max(50),
       })
       .partial(),
   }),
@@ -42,6 +43,8 @@ export const chatRequests = {
     modelId: modelId.nullable(),
     /** Registry tools the model may call this turn. */
     tools: z.array(z.string().min(1).max(200)).max(200).optional(),
+    /** Skills and provider tools picked for this turn (SkillOption ids). */
+    skills: z.array(z.string().min(1).max(300)).max(50).optional(),
   }),
   'chat:abort': z.object({ turnId: id }),
   'chat:activeTurns': z.void(),

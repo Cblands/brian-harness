@@ -151,7 +151,15 @@ export function claudeMcpConfig(mcp: NonNullable<TurnRequest['mcp']>): string {
   return JSON.stringify({ mcpServers: { brian: { type: 'stdio', command: mcp.command, args: mcp.args, env: mcp.env } } });
 }
 
+/** Claude Code permission rules for skill turns: read skills and attachments, edit attachments only. */
+export function skillPathRules(attachDir: string, skillsDir: string): string[] {
+  const abs = (p: string) => `//${p.replace(/^\/+/, '')}/**`;
+  return [`Read(${abs(attachDir)})`, `Read(${abs(skillsDir)})`, `Edit(${abs(attachDir)})`, `Write(${abs(attachDir)})`];
+}
+
 export function claudeArgs(req: TurnRequest, sessionId: string): string[] {
+  const skills = req.skills?.claude ?? null;
+  const allowed = [...(req.mcp?.tools ?? []).map((t) => `${BRIAN_MCP_PREFIX}${t}`), ...(skills ? ['Skill'] : [])];
   const args = [
     '-p',
     '--output-format',
@@ -163,15 +171,31 @@ export function claudeArgs(req: TurnRequest, sessionId: string): string[] {
     // Only Brian's MCP server, and only the tools selected for this turn (dontAsk refuses
     // anything else); Claude Code's own tools stay off.
     '--strict-mcp-config',
-    ...(req.mcp?.tools.length
-      ? ['--mcp-config', claudeMcpConfig(req.mcp), '--allowedTools', req.mcp.tools.map((t) => `${BRIAN_MCP_PREFIX}${t}`).join(',')]
-      : []),
-    '--tools',
-    '',
-    // Only project settings, and cwd is an empty dir: the user's hooks and plugins from
-    // ~/.claude/settings.json don't run on harness turns.
-    '--setting-sources',
-    'project',
+    ...(req.mcp?.tools.length ? ['--mcp-config', claudeMcpConfig(req.mcp)] : []),
+    ...(allowed.length ? ['--allowedTools', allowed.join(',')] : []),
+    ...(skills
+      ? [
+          // Skills: the Skill tool plus file tools whose writes are confined to the
+          // conversation's attachments folder (path rules go in --settings: the folder's path
+          // has spaces, and --allowedTools splits on them).
+          '--tools',
+          'Skill,Read,Write,Edit',
+          '--settings',
+          JSON.stringify({ permissions: { allow: skillPathRules(req.skills!.attachDir, skills.skillsDir) } }),
+          '--add-dir',
+          req.skills!.attachDir,
+          // The user source is where the account's skills live (CLAUDE_CONFIG_DIR/skills).
+          '--setting-sources',
+          'user,project',
+        ]
+      : [
+          '--tools',
+          '',
+          // Only project settings, and cwd is an empty dir: the user's hooks and plugins from
+          // ~/.claude/settings.json don't run on harness turns.
+          '--setting-sources',
+          'project',
+        ]),
   ];
   if (req.model) args.push('--model', req.model);
   if (req.effort) args.push('--effort', req.effort);

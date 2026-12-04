@@ -2,6 +2,7 @@ import OpenAI from 'openai';
 import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
 import { MAX_TOOL_CALLS, apiBaseUrl, apiKeyFor, type BackendContext, type ChatBackend, type TranscriptTurn, type TurnRequest } from './types';
 import { errorEventFromText, sdkErrorEvent } from './errors';
+import { saveProducedFile } from './files';
 import { parseToolArguments, runToolCalls } from './toolLoop';
 
 export const DEFAULT_OPENAI_MODEL = 'gpt-5.5';
@@ -86,6 +87,8 @@ export class OpenAIApiBackend implements ChatBackend {
       return;
     }
     const tools = req.tools?.length && req.runTool ? req.tools : null;
+    const builtins = req.skills?.openaiTools ?? [];
+    const cited = new Map<string, { containerId: string; filename: string }>();
     const input = toOpenAIInput(req.history, req.prompt);
     const total = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     let calls = 0;
@@ -100,12 +103,23 @@ export class OpenAIApiBackend implements ChatBackend {
             ...(/^(gpt-5|gpt-6|o\d)/.test(model) ? { reasoning: { summary: 'auto' as const } } : {}),
             store: false,
             stream: true,
-            ...(tools
+            ...(tools || builtins.length
               ? {
-                  tools: tools.map((t) => ({ type: 'function' as const, name: t.name, description: t.description, parameters: t.inputSchema, strict: false })),
+                  tools: [
+                    ...builtins.map((b): OpenAI.Responses.Tool =>
+                      b === 'code_interpreter' ? { type: 'code_interpreter', container: { type: 'auto' } } : { type: 'web_search' },
+                    ),
+                    ...(tools ?? []).map((t) => ({
+                      type: 'function' as const,
+                      name: t.name,
+                      description: t.description,
+                      parameters: t.inputSchema,
+                      strict: false,
+                    })),
+                  ],
                   // With store: false, reasoning items must travel back encrypted between tool steps.
                   include: ['reasoning.encrypted_content' as const],
-                  ...(calls >= MAX_TOOL_CALLS ? { tool_choice: 'none' as const } : {}),
+                  ...(tools && calls >= MAX_TOOL_CALLS ? { tool_choice: 'none' as const } : {}),
                 }
               : {}),
           },
@@ -143,6 +157,16 @@ export class OpenAIApiBackend implements ChatBackend {
           return;
         }
         wroteText ||= started;
+        // Files code interpreter made are cited in the answer; remember them for download.
+        for (const item of final.output) {
+          if (item.type !== 'message') continue;
+          for (const part of item.content) {
+            if (part.type !== 'output_text') continue;
+            for (const a of part.annotations ?? []) {
+              if (a.type === 'container_file_citation') cited.set(a.file_id, { containerId: a.container_id, filename: a.filename });
+            }
+          }
+        }
         const u = final.usage;
         if (u) {
           const cached = u.input_tokens_details?.cached_tokens ?? 0;
@@ -158,6 +182,16 @@ export class OpenAIApiBackend implements ChatBackend {
             input.push({ type: 'function_call_output', call_id: c.id, output: r.isError ? `Error: ${r.output}` : r.output });
           });
           continue;
+        }
+        if (req.skills && cited.size) {
+          for (const [fileId, f] of cited) {
+            try {
+              const res = await client.containers.files.content.retrieve(fileId, { container_id: f.containerId });
+              yield await saveProducedFile(req.skills.attachDir, f.filename, Buffer.from(await res.arrayBuffer()), null);
+            } catch (e) {
+              yield { type: 'text_delta', text: `\n\n[Could not download ${f.filename}: ${e instanceof Error ? e.message : String(e)}]` };
+            }
+          }
         }
         yield { type: 'usage', usage: { ...total, cacheWrite: 0 } };
         yield { type: 'done', stopReason: incomplete ? (final.incomplete_details?.reason ?? 'incomplete') : 'completed', servedModel: final.model };

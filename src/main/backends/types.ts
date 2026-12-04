@@ -24,6 +24,17 @@ export interface ToolCall {
   input: unknown;
 }
 
+export interface TurnSkills {
+  /** Anthropic API: container.skills (with the code execution tool). */
+  anthropic?: { type: 'anthropic' | 'custom'; skill_id: string; version: string }[];
+  /** OpenAI Responses: built-in tools (code_interpreter, web_search). */
+  openaiTools?: string[];
+  /** Claude Code: Skill tool on, file tools confined to attachDir. */
+  claude?: { skillsDir: string } | null;
+  /** Where files the model makes are saved (the conversation's attachments folder). */
+  attachDir: string;
+}
+
 /** How a CLI spawns Brian's stdio MCP server for one turn (see src/main/mcp/bridge.ts). */
 export interface McpLaunch {
   command: string;
@@ -52,6 +63,8 @@ export interface TurnRequest {
   runTool?(call: ToolCall): Promise<{ output: string; isError: boolean }>;
   /** CLI backends: Brian's MCP server for this turn (null = no tools). */
   mcp?: McpLaunch | null;
+  /** Skills and provider tools the serving account runs with. */
+  skills?: TurnSkills | null;
   /** claude-cli: --effort level; other backends ignore it. */
   effort?: string | null;
 }

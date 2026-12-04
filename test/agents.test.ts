@@ -60,6 +60,7 @@ const base = {
   accountId: null,
   modelId: 'claude-haiku-4-5',
   tools: [],
+  skills: [],
   trusted: false,
   action: 'turn' as const,
 };

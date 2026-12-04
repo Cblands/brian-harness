@@ -15,7 +15,7 @@ const STATUS_LABEL: Record<McpServerInfo['status'], string> = {
   error: 'error',
 };
 
-/** Settings › Tools › MCP servers: external servers (stdio or remote HTTP with OAuth) and their tools. */
+/** Settings › Tools & skills › MCP servers: external servers (stdio or remote HTTP with OAuth) and their tools. */
 /** What a write tool's autonomy level means for its calls, in a few words. */
 export function levelNote(l: AutonomyLevel): string {
   return l === 'observe'

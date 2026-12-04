@@ -1,3 +1,4 @@
+import { isAbsolute, join as joinPath, relative as relativePath } from 'node:path';
 import type { appRequests } from '@shared/ipc/app';
 import { toolVersions } from '../../platform/cliTools';
 import type { AreaHandlers, HandlerDeps } from './deps';
@@ -21,6 +22,12 @@ export function appHandlers(d: HandlerDeps) {
       return toolVersions(await d.ctx.shellPath(), [...repos.processes.recentErrors(since), ...chatErrors]);
     },
     'tools:list': () => d.tools.list(),
+    'app:openFile': (r) => {
+      const root = joinPath(d.ctx.userDataDir, 'attachments');
+      const rel = relativePath(root, r.path);
+      if (!rel || rel.startsWith('..') || isAbsolute(rel)) throw new Error('Only files in the attachments folder can be opened from here');
+      return d.openPath(r.path);
+    },
     'app:openDataFolder': () => d.openPath(d.ctx.userDataDir),
   } satisfies AreaHandlers<typeof appRequests>;
 }

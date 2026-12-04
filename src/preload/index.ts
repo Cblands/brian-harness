@@ -17,6 +17,7 @@ const PUSH_CHANNEL_SET: Record<PushChannel, true> = {
   'autonomy:changed': true,
   'agents:changed': true,
   'mcp:changed': true,
+  'skills:changed': true,
 };
 const PUSH_CHANNELS = Object.keys(PUSH_CHANNEL_SET) as PushChannel[];
 

@@ -15,6 +15,7 @@ function toAgent(r: Row): Agent {
     accountId: str(r.account_id),
     modelId: str(r.model_id),
     tools: JSON.parse(String(r.tools_json)) as string[],
+    skills: JSON.parse(String(r.skills_json)) as string[],
     trusted: r.trusted === 1,
     action: (AGENT_ACTIONS as readonly string[]).includes(String(r.action)) ? (r.action as Agent['action']) : 'turn',
     seedKey: str(r.seed_key),
@@ -57,8 +58,8 @@ export function createAgentsRepo(db: DB) {
       const id = ulid();
       const now = Date.now();
       db.prepare(
-        `INSERT INTO agents (id, name, enabled, trigger_json, prompt, persona_id, provider_id, account_id, model_id, tools_json, trusted, action, seed_key, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO agents (id, name, enabled, trigger_json, prompt, persona_id, provider_id, account_id, model_id, tools_json, skills_json, trusted, action, seed_key, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         a.name,
@@ -70,6 +71,7 @@ export function createAgentsRepo(db: DB) {
         a.accountId,
         a.modelId,
         JSON.stringify(a.tools),
+        JSON.stringify(a.skills),
         a.trusted ? 1 : 0,
         a.action,
         a.seedKey ?? null,
@@ -84,7 +86,7 @@ export function createAgentsRepo(db: DB) {
       const n = { ...cur, ...patch };
       db.prepare(
         `UPDATE agents SET name = ?, enabled = ?, trigger_json = ?, prompt = ?, persona_id = ?, provider_id = ?, account_id = ?, model_id = ?,
-           tools_json = ?, trusted = ?, action = ?, updated_at = ? WHERE id = ?`,
+           tools_json = ?, skills_json = ?, trusted = ?, action = ?, updated_at = ? WHERE id = ?`,
       ).run(
         n.name,
         n.enabled ? 1 : 0,
@@ -95,6 +97,7 @@ export function createAgentsRepo(db: DB) {
         n.accountId,
         n.modelId,
         JSON.stringify(n.tools),
+        JSON.stringify(n.skills),
         n.trusted ? 1 : 0,
         n.action,
         Date.now(),

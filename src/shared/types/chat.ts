@@ -9,6 +9,8 @@ export interface Conversation {
   defaultModelId: string | null;
   /** Tools picked in the composer (registry names), remembered per conversation. */
   tools: string[];
+  /** Skills picked in the composer (SkillOption ids), remembered per conversation. */
+  skills: string[];
   archived: boolean;
   createdAt: number;
   updatedAt: number;
@@ -19,7 +21,9 @@ export type ContentBlock =
   | { type: 'thinking'; text: string }
   // Tool calls in chat.
   | { type: 'tool_use'; id: string; name: string; input: unknown }
-  | { type: 'tool_result'; toolUseId: string; output: string; isError: boolean };
+  | { type: 'tool_result'; toolUseId: string; output: string; isError: boolean }
+  /** A file the model produced (skills / code execution), saved under the conversation's attachments folder. */
+  | { type: 'file'; name: string; path: string; mimeType: string | null; size: number };
 
 export interface MessageContent {
   blocks: ContentBlock[];
@@ -50,8 +54,10 @@ export interface MessageMeta {
   origin?: TurnOrigin;
   /** Tools offered to the model this turn. */
   tools?: string[];
-  /** Small notes shown under the turn (e.g. tools dropped on failover). */
+  /** Small notes shown under the turn (e.g. tools or skills dropped on failover). */
   notices?: string[];
+  /** Skills (and provider tools) the serving account ran this turn with. */
+  skills?: string[];
 }
 
 export interface Message {
@@ -79,6 +85,7 @@ export type StreamEvent =
   | { type: 'thinking_delta'; text: string }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; toolUseId: string; output: string; isError: boolean }
+  | { type: 'file'; name: string; path: string; mimeType: string | null; size: number }
   | { type: 'usage'; usage: UsageReport }
   | { type: 'session'; sessionId: string }
   | { type: 'rate_limit_window'; kind: string; resetsAt: number | null; status: string | null; remaining?: number | null; label?: string | null }

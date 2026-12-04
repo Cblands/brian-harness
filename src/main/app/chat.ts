@@ -2,6 +2,7 @@ import { Orchestrator } from '../chat/orchestrator';
 import type { NotificationCenter } from '../inbox/notifications';
 import type { McpBridge } from '../mcp/bridge';
 import { AccountsService } from '../providers/accounts';
+import type { SkillsService } from '../skills/service';
 import type { ToolRegistry } from '../tools/registry';
 import { UsageSync } from '../usage/usageSync';
 import type { Core } from './context';
@@ -29,16 +30,19 @@ export function wireOrchestrator(d: {
   core: Core;
   tools: ToolRegistry;
   mcpBridge: McpBridge;
+  skills: SkillsService;
   notifier: NotificationCenter;
   usageSync: UsageSync;
 }): Orchestrator {
-  const { repos, registry, secrets, push, tracker, changed } = d.core;
-  const { tools, mcpBridge, notifier, usageSync } = d;
+  const { repos, registry, userDataDir, secrets, push, tracker, changed } = d.core;
+  const { tools, mcpBridge, skills, notifier, usageSync } = d;
 
   const orchestrator = new Orchestrator({
     repos,
     registry,
     tools: { registry: tools, bridge: mcpBridge },
+    skills,
+    userDataDir,
     secrets,
     notifier,
     emit: (turnId, conversationId, messageId, event) => push.chatEvent(turnId, conversationId, messageId, event),
