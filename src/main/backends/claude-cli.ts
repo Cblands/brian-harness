@@ -143,6 +143,14 @@ export class ClaudeStreamParser {
   }
 }
 
+/** Brian's MCP server as Claude Code names its tools: mcp__brian__<tool>. */
+export const BRIAN_MCP_PREFIX = 'mcp__brian__';
+
+/** --mcp-config JSON for Brian's stdio server (the token is in a 0600 file named by env, never argv). */
+export function claudeMcpConfig(mcp: NonNullable<TurnRequest['mcp']>): string {
+  return JSON.stringify({ mcpServers: { brian: { type: 'stdio', command: mcp.command, args: mcp.args, env: mcp.env } } });
+}
+
 export function claudeArgs(req: TurnRequest, sessionId: string): string[] {
   const args = [
     '-p',
@@ -152,8 +160,12 @@ export function claudeArgs(req: TurnRequest, sessionId: string): string[] {
     '--include-partial-messages',
     '--permission-mode',
     'dontAsk',
-    // No MCP servers, and Claude Code's own tools stay off.
+    // Only Brian's MCP server, and only the tools selected for this turn (dontAsk refuses
+    // anything else); Claude Code's own tools stay off.
     '--strict-mcp-config',
+    ...(req.mcp?.tools.length
+      ? ['--mcp-config', claudeMcpConfig(req.mcp), '--allowedTools', req.mcp.tools.map((t) => `${BRIAN_MCP_PREFIX}${t}`).join(',')]
+      : []),
     '--tools',
     '',
     // Only project settings, and cwd is an empty dir: the user's hooks and plugins from
@@ -342,6 +354,7 @@ export class ClaudeCliBackend implements ChatBackend {
       return;
     }
     const parser = new ClaudeStreamParser();
+    let afterTool = false;
     const sessionId = randomUUID();
     const prompt = req.resumeSessionId ? req.prompt : serializeForCli(req.history, req.prompt);
     yield* runNdjson({
@@ -352,7 +365,18 @@ export class ClaudeCliBackend implements ChatBackend {
       cwd: this.ctx.cliWorkDir,
       stdin: prompt,
       signal,
-      onLine: (obj) => parser.parse(obj),
+      onLine: (obj) => {
+        if (!req.mcp) return parser.parse(obj);
+        const tools = chatToolEvents(obj, BRIAN_MCP_PREFIX);
+        const events = parser.parse(obj);
+        if (tools.some((t) => t.type === 'tool_result')) afterTool = true;
+        // Text after a tool step starts a new paragraph.
+        if (afterTool && events[0]?.type === 'text_delta') {
+          afterTool = false;
+          events.unshift({ type: 'text_delta', text: '\n\n' });
+        }
+        return [...tools, ...events];
+      },
       onExit: (code, stderr) => cliExitEvent('claude', code, stderr),
     });
   }
@@ -360,22 +384,28 @@ export class ClaudeCliBackend implements ChatBackend {
 
 /** Tool calls and failed tool results from an agent run's stream-json (for its process log). */
 export function agentToolEvents(obj: unknown): StreamEvent[] {
+  return chatToolEvents(obj, '').filter((e) => e.type !== 'tool_result' || e.isError);
+}
+
+/** Every tool call and result in a chat turn's stream-json (MCP names shown without their prefix). */
+export function chatToolEvents(obj: unknown, prefix: string): StreamEvent[] {
   if (!obj || typeof obj !== 'object') return [];
   const o = obj as { type?: string; message?: { content?: unknown } };
   const content = Array.isArray(o.message?.content) ? (o.message!.content as Record<string, unknown>[]) : [];
+  const strip = (n: string) => (n.startsWith(prefix) ? n.slice(prefix.length) : n);
   if (o.type === 'assistant') {
     return content
       .filter((b) => b.type === 'tool_use')
-      .map((b) => ({ type: 'tool_use' as const, id: String(b.id ?? ''), name: String(b.name ?? 'tool'), input: b.input }));
+      .map((b) => ({ type: 'tool_use' as const, id: String(b.id ?? ''), name: strip(String(b.name ?? 'tool')), input: b.input }));
   }
   if (o.type === 'user') {
     return content
-      .filter((b) => b.type === 'tool_result' && b.is_error === true)
+      .filter((b) => b.type === 'tool_result')
       .map((b) => ({
         type: 'tool_result' as const,
         toolUseId: String(b.tool_use_id ?? ''),
         output: typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((c: { text?: string }) => c.text ?? '').join('') : '',
-        isError: true,
+        isError: b.is_error === true,
       }));
   }
   return [];

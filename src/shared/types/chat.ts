@@ -12,7 +12,12 @@ export interface Conversation {
   updatedAt: number;
 }
 
-export type ContentBlock = { type: 'text'; text: string } | { type: 'thinking'; text: string };
+export type ContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'thinking'; text: string }
+  // Tool calls in chat.
+  | { type: 'tool_use'; id: string; name: string; input: unknown }
+  | { type: 'tool_result'; toolUseId: string; output: string; isError: boolean };
 
 export interface MessageContent {
   blocks: ContentBlock[];
@@ -41,6 +46,10 @@ export interface MessageMeta {
   servedModel?: string;
   stopReason?: string;
   origin?: TurnOrigin;
+  /** Tools offered to the model this turn. */
+  tools?: string[];
+  /** Small notes shown under the turn (e.g. tools dropped on failover). */
+  notices?: string[];
 }
 
 export interface Message {

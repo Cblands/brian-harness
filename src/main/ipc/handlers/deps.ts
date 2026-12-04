@@ -20,6 +20,7 @@ import type { Jobs } from '../../jobs/jobs';
 import type { Tracker } from '../../metrics/metrics';
 import type { AccountsService } from '../../providers/accounts';
 import type { KeychainSecrets } from '../../providers/secrets';
+import type { ToolRegistry } from '../../tools/registry';
 import type { AdminKeys, UsageSync } from '../../usage/usageSync';
 
 export interface HandlerDeps {
@@ -48,6 +49,7 @@ export interface HandlerDeps {
   agentRunner: AgentRunner;
   agentScheduler: AgentScheduler;
   agentsChanged(): void;
+  tools: ToolRegistry;
   inboxChanged(): void;
   autonomyChanged(): void;
   rescheduleGitHub(): void;

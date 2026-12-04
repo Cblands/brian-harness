@@ -14,6 +14,8 @@ function toAgent(r: Row): Agent {
     providerId: str(r.provider_id),
     accountId: str(r.account_id),
     modelId: str(r.model_id),
+    tools: JSON.parse(String(r.tools_json)) as string[],
+    trusted: r.trusted === 1,
     action: (AGENT_ACTIONS as readonly string[]).includes(String(r.action)) ? (r.action as Agent['action']) : 'turn',
     seedKey: str(r.seed_key),
     conversationId: str(r.conversation_id),
@@ -55,8 +57,8 @@ export function createAgentsRepo(db: DB) {
       const id = ulid();
       const now = Date.now();
       db.prepare(
-        `INSERT INTO agents (id, name, enabled, trigger_json, prompt, persona_id, provider_id, account_id, model_id, action, seed_key, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO agents (id, name, enabled, trigger_json, prompt, persona_id, provider_id, account_id, model_id, tools_json, trusted, action, seed_key, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         a.name,
@@ -67,6 +69,8 @@ export function createAgentsRepo(db: DB) {
         a.providerId,
         a.accountId,
         a.modelId,
+        JSON.stringify(a.tools),
+        a.trusted ? 1 : 0,
         a.action,
         a.seedKey ?? null,
         now,
@@ -80,8 +84,22 @@ export function createAgentsRepo(db: DB) {
       const n = { ...cur, ...patch };
       db.prepare(
         `UPDATE agents SET name = ?, enabled = ?, trigger_json = ?, prompt = ?, persona_id = ?, provider_id = ?, account_id = ?, model_id = ?,
-           action = ?, updated_at = ? WHERE id = ?`,
-      ).run(n.name, n.enabled ? 1 : 0, JSON.stringify(n.trigger), n.prompt, n.personaId, n.providerId, n.accountId, n.modelId, n.action, Date.now(), id);
+           tools_json = ?, trusted = ?, action = ?, updated_at = ? WHERE id = ?`,
+      ).run(
+        n.name,
+        n.enabled ? 1 : 0,
+        JSON.stringify(n.trigger),
+        n.prompt,
+        n.personaId,
+        n.providerId,
+        n.accountId,
+        n.modelId,
+        JSON.stringify(n.tools),
+        n.trusted ? 1 : 0,
+        n.action,
+        Date.now(),
+        id,
+      );
       return this.get(id)!;
     },
     delete(id: string): void {

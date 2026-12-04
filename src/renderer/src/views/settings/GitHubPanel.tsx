@@ -136,7 +136,7 @@ export function GitHubPanel() {
         </div>
         <span className="muted small">
           Small diffs go into the prompt whole (cheaper than tool calls). Larger ones are not sent: the model gets the list of changed files and reads each
-          file&apos;s diff itself (git in a checkout).
+          file&apos;s diff itself (git in a checkout, or the pr_diff tool).
         </span>
         <div className="row wrap small">
           <label className="row">

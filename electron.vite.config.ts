@@ -7,6 +7,13 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   main: {
     resolve: { alias: { '@shared': resolve('src/shared') } },
+    build: {
+      rollupOptions: {
+        // Brian's stdio MCP server is its own entry: the claude/codex CLIs spawn it with
+        // ELECTRON_RUN_AS_NODE=1.
+        input: { index: resolve('src/main/index.ts'), 'mcp-server': resolve('src/main/mcp/server.ts') },
+      },
+    },
   },
   preload: {
     resolve: { alias: { '@shared': resolve('src/shared') } },

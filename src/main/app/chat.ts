@@ -1,6 +1,8 @@
 import { Orchestrator } from '../chat/orchestrator';
 import type { NotificationCenter } from '../inbox/notifications';
+import type { McpBridge } from '../mcp/bridge';
 import { AccountsService } from '../providers/accounts';
+import type { ToolRegistry } from '../tools/registry';
 import { UsageSync } from '../usage/usageSync';
 import type { Core } from './context';
 
@@ -23,13 +25,20 @@ export function wireAccounts(d: { core: Core }) {
 }
 
 /** The chat orchestrator: every turn (chat, agents, reviews) runs through it. */
-export function wireOrchestrator(d: { core: Core; notifier: NotificationCenter; usageSync: UsageSync }): Orchestrator {
+export function wireOrchestrator(d: {
+  core: Core;
+  tools: ToolRegistry;
+  mcpBridge: McpBridge;
+  notifier: NotificationCenter;
+  usageSync: UsageSync;
+}): Orchestrator {
   const { repos, registry, secrets, push, tracker, changed } = d.core;
-  const { notifier, usageSync } = d;
+  const { tools, mcpBridge, notifier, usageSync } = d;
 
   const orchestrator = new Orchestrator({
     repos,
     registry,
+    tools: { registry: tools, bridge: mcpBridge },
     secrets,
     notifier,
     emit: (turnId, conversationId, messageId, event) => push.chatEvent(turnId, conversationId, messageId, event),

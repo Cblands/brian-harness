@@ -21,6 +21,8 @@ import type { Tracker } from '../metrics/metrics';
 import { orderCandidates } from './accountPolicy';
 import { buildSystemPrompt } from './systemPrompt';
 import { buildHistory, resumableSession } from './transcript';
+import type { ToolCtx, ToolRegistry } from '../tools/registry';
+import type { McpBridge } from '../mcp/bridge';
 
 /** Cooldown when a limit signal carries no reset time. */
 export const DEFAULT_COOLDOWN_MS = 15 * 60_000;
@@ -60,6 +62,8 @@ export interface OrchestratorDeps {
   onTurnFinished?(message: Message): void;
   /** App activity log (Metrics). Optional so tests can omit it. */
   tracker?: Pick<Tracker, 'track' | 'last'>;
+  /** Tool registry and the MCP bridge CLI accounts reach it through. */
+  tools?: { registry: Pick<ToolRegistry, 'specs' | 'call'>; bridge: Pick<McpBridge, 'session'> | null };
   now?(): number;
 }
 
@@ -75,6 +79,10 @@ export interface SendInput {
   origin?: TurnOrigin;
   /** Claude Code --effort for this turn (CLI backends that support it; others ignore). */
   effort?: string | null;
+  /** Registry tools the model may call this turn (names; unknown ones are dropped). */
+  tools?: string[];
+  /** Who is calling tools (agents pass their id and trust flag). Defaults to chat. */
+  toolCtx?: Pick<ToolCtx, 'source' | 'agentId' | 'runId' | 'trusted'>;
 }
 
 interface ActiveTurn {
@@ -205,6 +213,14 @@ export class Orchestrator {
     });
     const meta: MessageMeta = { ...placeholder.meta, providerId: provider, attempts: [], skipped };
     const attempts = meta.attempts!;
+    const toolHost = this.deps.tools;
+    const specs = toolHost && input.tools?.length ? toolHost.registry.specs(input.tools) : [];
+    if (input.tools?.length) {
+      meta.tools = specs.map((t) => t.name);
+      const missing = input.tools.filter((n) => !specs.some((t) => t.name === n));
+      if (missing.length) meta.notices = [...(meta.notices ?? []), `Unavailable tools skipped: ${missing.join(', ')}`];
+    }
+    const toolCtx: ToolCtx = { source: 'chat', ...input.toolCtx, conversationId: conv.id, signal };
 
     if (candidates.length === 0) {
       const why = skipped.length ? skipped.map((s) => `${labelOf(allAccounts, s.accountId)}: ${s.reason}`).join('; ') : `no ${provider} accounts configured`;
@@ -226,6 +242,19 @@ export class Orchestrator {
       emit({ type: 'attempt', accountId: account.id, modelId: modelId });
       repos.messages.update(placeholder.id, { accountId: account.id, modelId: modelId, meta });
 
+      // API accounts run tools in-process; CLI accounts reach the same registry through
+      // Brian's stdio MCP server (a bridge session bound to this turn).
+      const session =
+        specs.length && account.kind === 'cli' && toolHost?.bridge
+          ? await toolHost.bridge.session(
+              toolCtx,
+              specs.map((t) => t.name),
+            )
+          : null;
+      const toolReq =
+        specs.length && account.kind === 'api' && toolHost
+          ? { tools: specs, runTool: (c: { name: string; input: unknown }) => toolHost.registry.call(c.name, c.input, toolCtx) }
+          : { mcp: session?.launch ?? null };
       let result = await this.attempt(
         backend,
         {
@@ -237,15 +266,23 @@ export class Orchestrator {
           prompt: input.text,
           resumeSessionId,
           effort: input.effort ?? null,
+          ...toolReq,
         },
         signal,
         emit,
-      );
+      ).finally(() => session?.close());
 
       // A stale CLI session (deleted or expired) shouldn't fail the turn: replay instead.
       if (resumeSessionId && result.terminal.type === 'error' && result.terminal.kind === 'other' && !result.text) {
         attempts.push(attemptOf(account, modelId, 'error', `resume failed, replaying: ${result.terminal.message}`, this.now()));
         emit({ type: 'failover', fromAccountId: account.id, reason: 'session resume failed; replaying history' });
+        const again =
+          specs.length && account.kind === 'cli' && toolHost?.bridge
+            ? await toolHost.bridge.session(
+                toolCtx,
+                specs.map((t) => t.name),
+              )
+            : null;
         result = await this.attempt(
           backend,
           {
@@ -257,13 +294,14 @@ export class Orchestrator {
             prompt: input.text,
             resumeSessionId: null,
             effort: input.effort ?? null,
+            ...(again ? { mcp: again.launch } : toolReq),
           },
           signal,
           emit,
-        );
+        ).finally(() => again?.close());
       }
 
-      const { terminal, text, thinking, usage, sessionId } = result;
+      const { terminal, text, thinking, usage, sessionId, blocks: stepBlocks } = result;
       if (usage) this.recordUsage(placeholder.id, account, modelId, terminal, usage);
 
       if (terminal.type === 'done') {
@@ -272,7 +310,8 @@ export class Orchestrator {
         meta.stopReason = terminal.stopReason;
         const blocks: ContentBlock[] = [];
         if (thinking) blocks.push({ type: 'thinking', text: thinking });
-        blocks.push({ type: 'text', text: text || (terminal.stopReason === 'refusal' ? '[The model declined to answer]' : '') });
+        if (stepBlocks.some((b) => b.type !== 'text')) blocks.push(...stepBlocks);
+        else blocks.push({ type: 'text', text: text || (terminal.stopReason === 'refusal' ? '[The model declined to answer]' : '') });
         return this.finish(turnId, placeholder.id, {
           status: 'complete',
           content: { blocks, raw: terminal.raw },
@@ -295,7 +334,8 @@ export class Orchestrator {
         attempts.push(attemptOf(account, modelId, 'aborted', undefined, this.now()));
         const blocks: ContentBlock[] = [];
         if (thinking) blocks.push({ type: 'thinking', text: thinking });
-        blocks.push({ type: 'text', text });
+        if (stepBlocks.some((b) => b.type !== 'text')) blocks.push(...stepBlocks);
+        else blocks.push({ type: 'text', text });
         return this.finish(turnId, placeholder.id, {
           status: 'aborted',
           content: { blocks },
@@ -345,10 +385,24 @@ export class Orchestrator {
     let usage: UsageReport | null = null;
     let sessionId: string | null = null;
     let terminal: Extract<StreamEvent, { type: 'done' | 'error' | 'rate_limited' }> | null = null;
+    // Text, tool calls and results in the order they happened (tool turns store all of them).
+    const blocks: ContentBlock[] = [];
     for await (const ev of backend.stream(req, signal)) {
       switch (ev.type) {
-        case 'text_delta':
+        case 'text_delta': {
           text += ev.text;
+          const last = blocks[blocks.length - 1];
+          if (last?.type === 'text') last.text += ev.text;
+          else blocks.push({ type: 'text', text: ev.text });
+          emit(ev);
+          break;
+        }
+        case 'tool_use':
+          blocks.push({ type: 'tool_use', id: ev.id, name: ev.name, input: ev.input });
+          emit(ev);
+          break;
+        case 'tool_result':
+          blocks.push({ type: 'tool_result', toolUseId: ev.toolUseId, output: ev.output, isError: ev.isError });
           emit(ev);
           break;
         case 'thinking_delta':
@@ -384,7 +438,7 @@ export class Orchestrator {
     terminal ??= signal.aborted
       ? { type: 'error', kind: 'aborted', message: 'Aborted' }
       : { type: 'error', kind: 'other', message: 'Backend ended without a result' };
-    return { terminal, text, thinking, usage, sessionId };
+    return { terminal, text, thinking, usage, sessionId, blocks };
   }
 
   private recordUsage(messageId: string | null, account: Account, requestedModel: string | null, terminal: StreamEvent, usage: UsageReport): number {

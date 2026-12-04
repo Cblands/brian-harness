@@ -26,6 +26,8 @@ const agentInput = z.object({
   providerId: providerId.nullable(),
   accountId: id.nullable(),
   modelId: modelId.nullable(),
+  tools: z.array(z.string().min(1).max(200)).max(200),
+  trusted: z.boolean(),
   action: z.enum(['turn', 'pr_review']),
 });
 

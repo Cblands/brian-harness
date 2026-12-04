@@ -34,6 +34,27 @@ const ErrorEv = z.object({ type: z.literal('error'), message: z.string() });
  */
 export class CodexStreamParser {
   private readonly emitted = new Map<string, number>();
+  private readonly toolsSeen = new Set<string>();
+
+  /** MCP tool calls (item type mcp_tool_call): a tool_use when it starts, a tool_result when it ends. */
+  private mcpCall(phase: string, item: Record<string, unknown>): StreamEvent[] {
+    const id = String(item.id);
+    const out: StreamEvent[] = [];
+    if (!this.toolsSeen.has(id)) {
+      this.toolsSeen.add(id);
+      out.push({ type: 'tool_use', id, name: String(item.tool ?? 'tool'), input: item.arguments ?? {} });
+    }
+    if (phase === 'item.completed') {
+      const result = item.result as { content?: { text?: string }[] } | null | undefined;
+      const error = item.error as { message?: string } | string | null | undefined;
+      const text = Array.isArray(result?.content) ? result!.content.map((c) => c.text ?? '').join('') : '';
+      const errText = typeof error === 'string' ? error : (error?.message ?? '');
+      out.push({ type: 'tool_result', toolUseId: id, output: errText || text, isError: !!errText || item.status === 'failed' });
+      // Text after a tool step starts a new paragraph.
+      if (this.messages > 0) this.messages = 1;
+    }
+    return out;
+  }
   private messages = 0;
   private usage: StreamEvent | null = null;
 
@@ -42,6 +63,7 @@ export class CodexStreamParser {
     if (ts.success) return [{ type: 'session', sessionId: ts.data.thread_id }];
 
     const it = Item.safeParse(obj);
+    if (it.success && it.data.item.type === 'mcp_tool_call') return this.mcpCall(it.data.type, it.data.item);
     if (it.success) {
       const { item } = it.data;
       if (!item.text || (item.type !== 'agent_message' && item.type !== 'reasoning')) return [];
@@ -84,14 +106,43 @@ export class CodexStreamParser {
   }
 }
 
+/** TOML string literal (JSON string escapes are valid TOML basic-string escapes). */
+const toml = (s: string) => JSON.stringify(s);
+
+/**
+ * Brian's MCP server for codex. The account's config.toml is ignored on Brian's turns
+ * (--ignore-user-config), so the server comes in as -c overrides; its env names the 0600
+ * token file (the token itself is never in argv). Only this turn's tools are enabled.
+ */
+export function codexMcpArgs(mcp: NonNullable<TurnRequest['mcp']>): string[] {
+  const env = Object.entries(mcp.env)
+    .map(([k, v]) => `${k}=${toml(v)}`)
+    .join(', ');
+  return [
+    '-c',
+    `mcp_servers.brian.command=${toml(mcp.command)}`,
+    '-c',
+    `mcp_servers.brian.args=[${mcp.args.map(toml).join(', ')}]`,
+    '-c',
+    `mcp_servers.brian.env={ ${env} }`,
+    '-c',
+    `mcp_servers.brian.enabled_tools=[${mcp.tools.map(toml).join(', ')}]`,
+    // Codex would otherwise ask to approve each MCP call (impossible under exec). Brian's
+    // server only offers this turn's tools, and writes become proposals behind it.
+    '-c',
+    'mcp_servers.brian.default_tools_approval_mode="approve"',
+  ];
+}
+
 export function codexArgs(req: TurnRequest): string[] {
   // --ignore-user-config: the account's config.toml (e.g. notify hooks) doesn't run on
-  // Brian's turns.
+  // Brian's turns; Brian's MCP server comes in as -c overrides (codexMcpArgs).
   // `exec` never prompts for approval, so the plan's `-a never` isn't needed (and isn't a
   // flag on `exec` in 0.158). `exec resume` has no --sandbox flag, hence -c sandbox_mode.
   const common = ['--json', '--ignore-user-config', '--skip-git-repo-check', '-c', 'sandbox_mode="read-only"'];
   if (req.model) common.push('-m', req.model);
   if (req.system) common.push('-c', `developer_instructions=${JSON.stringify(req.system)}`);
+  if (req.mcp?.tools.length) common.push(...codexMcpArgs(req.mcp));
   return req.resumeSessionId ? ['exec', 'resume', ...common, req.resumeSessionId, '-'] : ['exec', ...common, '-'];
 }
 

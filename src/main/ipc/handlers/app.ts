@@ -20,6 +20,7 @@ export function appHandlers(d: HandlerDeps) {
       ).map((r) => r.error_text);
       return toolVersions(await d.ctx.shellPath(), [...repos.processes.recentErrors(since), ...chatErrors]);
     },
+    'tools:list': () => d.tools.list(),
     'app:openDataFolder': () => d.openPath(d.ctx.userDataDir),
   } satisfies AreaHandlers<typeof appRequests>;
 }

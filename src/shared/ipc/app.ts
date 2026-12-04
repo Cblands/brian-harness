@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { BrianToolInfo } from '../tools';
 import type { BackendStatus, NavTarget, ToolInfo } from '../types';
 
 const navTarget = z.custom<NavTarget>((v) => typeof v === 'object' && v !== null && 'view' in v);
@@ -9,6 +10,8 @@ export const appRequests = {
   'app:hidePopover': z.void(),
   /** Versions of the CLIs Brian runs (claude, codex, gh, git). */
   'tools:versions': z.void(),
+  /** Brian's tool registry. */
+  'tools:list': z.void(),
   'app:openDataFolder': z.void(),
 } as const;
 
@@ -17,6 +20,7 @@ export interface AppResponses {
   'app:openMain': void;
   'app:hidePopover': void;
   'tools:versions': ToolInfo[];
+  'tools:list': BrianToolInfo[];
   'app:openDataFolder': void;
 }
 

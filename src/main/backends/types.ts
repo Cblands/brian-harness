@@ -8,6 +8,31 @@ export interface TranscriptTurn {
   text: string;
 }
 
+/** Tool definitions exposed to the model (Brian's registry). */
+export interface ToolSpec {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+/** Max tool calls in one turn (API backends); after that the model must answer. */
+export const MAX_TOOL_CALLS = 25;
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  input: unknown;
+}
+
+/** How a CLI spawns Brian's stdio MCP server for one turn (see src/main/mcp/bridge.ts). */
+export interface McpLaunch {
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  /** Registry tool names this turn may call. */
+  tools: string[];
+}
+
 export interface TurnRequest {
   account: Account;
   /** Decrypted API key for api accounts; null for cli accounts. */
@@ -21,6 +46,12 @@ export interface TurnRequest {
   prompt: string;
   /** CLI only: continue this backend session instead of replaying history. */
   resumeSessionId: string | null;
+  /** API backends: tools for the native tool loop (empty/omitted = no tools). */
+  tools?: ToolSpec[];
+  /** API backends: executes one call (never throws; enforces timeouts and proposals). */
+  runTool?(call: ToolCall): Promise<{ output: string; isError: boolean }>;
+  /** CLI backends: Brian's MCP server for this turn (null = no tools). */
+  mcp?: McpLaunch | null;
   /** claude-cli: --effort level; other backends ignore it. */
   effort?: string | null;
 }

@@ -96,7 +96,7 @@ export class AgentScheduler {
   }
 }
 
-/** The disabled example, seeded once; deleting it sticks. */
+/** The two disabled examples, seeded once; deleting them sticks. */
 export function seedAgents(repos: Repos): void {
   if (repos.settings.get('agents_seeded') === '1') return;
   const examples: (AgentInput & { seedKey: string })[] = [
@@ -110,7 +110,28 @@ export function seedAgents(repos: Repos): void {
       providerId: null,
       accountId: null,
       modelId: null,
+      tools: [],
+      trusted: false,
       action: 'pr_review',
+    },
+    {
+      seedKey: 'morning-pr-digest',
+      name: 'Morning PR digest',
+      enabled: false,
+      trigger: { kind: 'cron', expr: '30 8 * * 1-5', tz: null },
+      prompt: [
+        'Summarise the open pull requests that need me today: reviews requested of me, my PRs with changes requested,',
+        'failing CI or merge conflicts, and my PRs that are approved and ready to merge. Use the prs_list tool (and pr_get',
+        'for details). Group by what I need to do, most urgent first, one line per PR with its link. If nothing needs me,',
+        'say so in one line. Set needs_attention to true when at least one PR needs me.',
+      ].join(' '),
+      personaId: null,
+      providerId: null,
+      accountId: null,
+      modelId: null,
+      tools: ['prs_list', 'pr_get'],
+      trusted: false,
+      action: 'turn',
     },
   ];
   for (const e of examples) if (!repos.agents.bySeedKey(e.seedKey)) repos.agents.create(e);

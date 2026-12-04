@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GhClient, GhError, ciStateOf, type GhPrDetails, type GhSearchPr } from '../src/main/github/client';
 import { GitHubPrMonitor, MAX_QUERY_CHARS, buildQueries, readGitHubSettings, resolveTeamMembers, subscribedAuthors } from '../src/main/github/monitor';
-import { PrReviewer, buildReviewPrompt } from '../src/main/github/reviews';
+import { PrReviewer, buildReviewPrompt, numberedFileDiffs } from '../src/main/github/reviews';
 import { Jobs } from '../src/main/jobs/jobs';
 import { defaultTiers } from '@shared/inboxTiers';
 import { FakeBackend } from './helpers/backends';
@@ -374,16 +374,26 @@ describe('review prompt', () => {
   });
 
   it('over the inline limit, sends no diff: the files in review order and how to read each one', () => {
-    const fetch = { how: '`git diff base HEAD -- <path>`', inlineMax: 1000 };
+    const fetch = { how: 'the `pr_diff` tool with {"id": "o/r#1", "path": "<path>"}', inlineMax: 1000 };
     const r = buildReviewPrompt({ repo: 'o/r', number: 1, title: 't', url: 'u' }, details, diff, 1_000_000, { fetch });
     expect(r).toMatchObject({ truncated: false, notReviewed: [] });
     expect(r.prompt).not.toContain('+++ b/');
-    expect(r.prompt).toContain('git diff base HEAD');
+    expect(r.prompt).toContain('pr_diff');
     expect(r.prompt).toMatch(/Files in review order:\n- big\.ts \(500 changed lines/);
     expect(r.prompt).toContain('brian-review');
     // Under the limit the diff is still inlined (cheaper than tool calls).
     const small = buildReviewPrompt({ repo: 'o/r', number: 1, title: 't', url: 'u' }, details, chunk('small.ts', 3), 1_000_000, { fetch });
     expect(small.prompt).toContain('+++ b/small.ts');
+  });
+
+  it('pr_diff reads one file (or a few) numbered; a large diff without a path lists the files', () => {
+    const out = numberedFileDiffs(diff, ['small.ts', './mid.ts', 'nope.ts']);
+    expect(out).toContain('+++ b/small.ts');
+    expect(out).toContain('+++ b/mid.ts');
+    const hunk = 'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,1 +1,2 @@\n keep\n+added\n';
+    expect(numberedFileDiffs(hunk, ['a.ts'])).toMatch(/^ +2 \+added$/m); // numbered like review prompts
+    expect(out.endsWith('(nope.ts is not changed in this diff)')).toBe(true);
+    expect(out).not.toContain('big.ts');
   });
 
   it('truncates by whole files, largest first, and states what was not reviewed', () => {

@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AGENT_EVENTS, triggerSummary, type Agent, type AgentEventName, type AgentInput, type AgentRun, type AgentTrigger } from '@shared/agents';
 import { api, formatRelative, formatTime } from '../api';
 import { useIpcQuery } from '../hooks/useIpcQuery';
-import { modelKey, parseModelKey, selectableModels, useData } from '../stores/data';
+import { levelOf, modelKey, parseModelKey, selectableModels, useData } from '../stores/data';
 import { AccountPicker, ModelPicker } from './Chat';
 import { HowTo } from '../components/HowTo';
+import type { AutonomyLevel } from '@shared/autonomy';
 
 const BLANK: AgentInput = {
   name: '',
@@ -15,6 +16,8 @@ const BLANK: AgentInput = {
   providerId: null,
   accountId: null,
   modelId: null,
+  tools: [],
+  trusted: false,
   action: 'turn',
 };
 
@@ -24,7 +27,18 @@ const list = (s: string) =>
     .map((x) => x.trim())
     .filter(Boolean);
 
-/** Agents: generalised cron + event runs of a prompt with a persona and account/model. */
+/** What a write tool's autonomy level means for its calls, in a few words. */
+function levelNote(l: AutonomyLevel): string {
+  return l === 'observe'
+    ? 'Observe: won’t run'
+    : l === 'propose'
+      ? 'Propose: drafts only'
+      : l === 'act_with_approval'
+        ? 'runs after approval'
+        : 'runs, then reports';
+}
+
+/** Agents: generalised cron + event runs of a prompt with a persona, account/model and tools. */
 export function AgentsView({ focusId }: { focusId?: string }) {
   const { showError, notify, navigate } = useData();
   const { data: agents, reload: load } = useIpcQuery('agents:list', { on: 'agents:changed', onError: showError });
@@ -56,8 +70,21 @@ export function AgentsView({ focusId }: { focusId?: string }) {
       <HowTo id="agents" title="How agents work">
         <p>
           An agent is a prompt Brian runs for you: on a schedule, when something happens on a PR, or when you click <b>Run now</b>. Each run is one model turn
-          with the agent&apos;s persona, account and model, under the same account rules, budgets and failover as chat.
+          with the agent&apos;s persona, account, model and tools, under the same account rules, budgets and failover as chat.
         </p>
+        <h4>Example: the Morning PR digest (already here, off)</h4>
+        <ol>
+          <li>
+            Click its name, pick an account and model (or leave Auto), tick <b>Enabled</b>, and <b>Save</b>.
+          </li>
+          <li>
+            At 08:30 on weekdays it calls <code>prs_list</code> and writes a summary of the PRs that need you. The reply lands in its own conversation (
+            <i>Agent: Morning PR digest</i> in Chat).
+          </li>
+          <li>
+            If something needs you, the run says so and an Inbox item links to the reply. Progress and <b>Stop</b> are in Processes.
+          </li>
+        </ol>
         <h4>Triggers</h4>
         <ul>
           <li>
@@ -72,6 +99,10 @@ export function AgentsView({ focusId }: { focusId?: string }) {
             <b>Manual only</b>: runs when you click <b>Run now</b>.
           </li>
         </ul>
+        <p>
+          <b>What it may change</b>: an agent can only use the tools you tick. Tools that write (e.g. saving a brain note) become proposals that follow{' '}
+          <b>Settings › Autonomy</b>; an agent never goes past a kind&apos;s level. <b>Trusted</b> only skips your approval click at <i>Act with approval</i>.
+        </p>
       </HowTo>
       <table data-testid="agents">
         <thead>
@@ -97,6 +128,11 @@ export function AgentsView({ focusId }: { focusId?: string }) {
                 {a.action === 'pr_review' && (
                   <span className="chip" style={{ marginLeft: 6 }}>
                     runs PR review
+                  </span>
+                )}
+                {a.trusted && (
+                  <span className="chip" style={{ marginLeft: 6 }}>
+                    trusted
                   </span>
                 )}
               </td>
@@ -147,7 +183,7 @@ function AgentEditor({
   onDeleted(): void;
   onOpen: ReturnType<typeof useData.getState>['navigate'];
 }) {
-  const { personas, accounts, models: allModels, providers, showError, notify } = useData();
+  const { personas, accounts, models: allModels, providers, showError, notify, tools: registry, taskTypes } = useData();
   const models = useMemo(() => selectableModels(allModels, providers), [allModels, providers]);
   const [f, setF] = useState<AgentInput>(agent ? { ...BLANK, ...agent } : BLANK);
   const [runs, setRuns] = useState<AgentRun[]>([]);
@@ -292,6 +328,40 @@ function AgentEditor({
             }}
           />
         </div>
+        <div className="stack small" style={{ gap: 2 }} data-testid="agent-tools">
+          <span>Tools the agent may call (writes become proposals)</span>
+          <div className="row wrap">
+            {registry.map((t) => (
+              <label key={t.name} className="row" title={t.description}>
+                <input
+                  type="checkbox"
+                  checked={f.tools.includes(t.name)}
+                  onChange={(e) => set({ tools: e.target.checked ? [...f.tools, t.name] : f.tools.filter((n) => n !== t.name) })}
+                />
+                <code>{t.name}</code>
+                {!t.readOnly && (
+                  <span
+                    className={`chip ${levelOf(taskTypes, t.taskKind ?? '') === 'observe' ? 'danger' : 'warn'}`}
+                    title={`${t.taskKind} in Settings › Autonomy`}
+                  >
+                    write · {levelNote(levelOf(taskTypes, t.taskKind ?? ''))}
+                  </span>
+                )}
+              </label>
+            ))}
+            {f.tools
+              .filter((n) => !registry.some((t) => t.name === n))
+              .map((n) => (
+                <span key={n} className="chip warn" title="Not in the registry now">
+                  {n} (unavailable)
+                </span>
+              ))}
+          </div>
+        </div>
+        <label className="row small">
+          <input type="checkbox" checked={f.trusted} onChange={(e) => set({ trusted: e.target.checked })} />
+          Trusted: skips the approval click for writes at Act with approval (never raises a task kind&apos;s level)
+        </label>
         <label className="row small">
           <input type="checkbox" checked={f.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
           Enabled

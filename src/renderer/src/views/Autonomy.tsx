@@ -2,10 +2,12 @@ import { AUTONOMY_LABELS, AUTONOMY_LEVELS, type AutonomyLevel, type TaskTypeInfo
 import { HowTo } from '../components/HowTo';
 import type { ActionProposal } from '@shared/types';
 import { api, formatRelative } from '../api';
+import { useIpcQuery } from '../hooks/useIpcQuery';
 import { useData } from '../stores/data';
 
 const INTEGRATION_LABELS: Record<string, string> = {
   github: 'GitHub',
+  brain: 'Brain (local)',
   slack: 'Slack',
   gmail: 'Gmail',
   jira: 'Jira',
@@ -23,8 +25,8 @@ export function AutonomyPanel() {
     <div className="stack">
       <HowTo id="autonomy" title="How autonomy works">
         <p>
-          Every action that changes something outside a conversation (posting a review, merging) has a kind below, and the kind&apos;s level decides what Brian
-          may do:
+          Every action that changes something outside a conversation (posting a review, merging, saving a brain note) has a kind below, and the kind&apos;s
+          level decides what Brian may do:
         </p>
         <ul data-testid="autonomy-levels">
           {AUTONOMY_LEVELS.map((l) => (
@@ -40,9 +42,11 @@ export function AutonomyPanel() {
           <li>Act with approval: your confirm on Merge, or Approve on its Inbox row, merges it.</li>
           <li>Act and report: Merge merges at once, and an Inbox item says it happened.</li>
         </ul>
-        <h4>How this fits with agents</h4>
+        <h4>How this fits with tools and agents</h4>
         <ul>
-          <li>Agents can never go past a kind&apos;s level.</li>
+          <li>
+            Agents can never go past a kind&apos;s level. An agent marked <b>trusted</b> only skips your approval click at Act with approval.
+          </li>
           <li>Every write is recorded in the audit log.</li>
         </ul>
       </HowTo>
@@ -189,15 +193,18 @@ export async function approveProposal(id: string, taskKind: string, level: Auton
 }
 
 /**
- * "What can Brian do on its own?": the task levels, summed up in plain sentences.
+ * "What can Brian do on its own?": the task levels and
+ * trusted agents, summed up in plain sentences.
  */
 function OnItsOwn({ taskTypes }: { taskTypes: TaskTypeInfo[] }) {
+  const { data: agents } = useIpcQuery('agents:list', { on: 'agents:changed', initial: [] });
   const at = (l: AutonomyLevel) => taskTypes.filter((t) => t.autonomy === l && !t.placeholder);
   const name = (t: TaskTypeInfo) => t.label.replace(/\s*\(.*\)\s*$/, '');
   const list = (ts: TaskTypeInfo[]) => ts.map(name).join('; ');
   const now = at('act_and_report');
   const approval = at('act_with_approval');
   const drafts = at('propose');
+  const trusted = agents.filter((a) => a.trusted && a.enabled);
   return (
     <div className="card stack small" data-testid="on-its-own">
       <strong>What can Brian do on its own?</strong>
@@ -206,11 +213,15 @@ function OnItsOwn({ taskTypes }: { taskTypes: TaskTypeInfo[] }) {
       </div>
       <div>
         <b>After you approve</b> (a confirm on the button, or Approve in the Inbox): {approval.length ? list(approval) : 'nothing'}.
+        {approval.length > 0 && trusted.length > 0 && ` Trusted agents skip that approval: ${trusted.map((a) => a.name).join(', ')}.`}
       </div>
       <div>
         <b>Drafts proposals only</b>: {drafts.length ? list(drafts) : 'nothing'}.
       </div>
       <div className="muted">Everything else below is set to Observe: Brian doesn&apos;t do it at all.</div>
+      <div>
+        <b>Read-only tools</b> run whenever an agent you set up calls them: Brian&apos;s own (PRs, brain, web pages).
+      </div>
     </div>
   );
 }

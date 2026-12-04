@@ -1,7 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
 import { sdkErrorEvent } from './errors';
-import { apiBaseUrl, apiKeyFor, type BackendContext, type ChatBackend, type TranscriptTurn, type TurnRequest } from './types';
+import { runToolCalls } from './toolLoop';
+import { MAX_TOOL_CALLS, apiBaseUrl, apiKeyFor, type BackendContext, type ChatBackend, type TranscriptTurn, type TurnRequest } from './types';
 
 export const DEFAULT_ANTHROPIC_MODEL = 'claude-opus-5';
 
@@ -90,35 +91,74 @@ export class AnthropicApiBackend implements ChatBackend {
     // Beta features only against Anthropic's own API; proxies may reject unknown fields.
     const official = req.account.providerBuiltin && !apiBaseUrl(req.account);
     const fallback = official && wantsRefusalFallback(model);
-    const params: Anthropic.Beta.MessageCreateParamsStreaming = {
-      model,
-      max_tokens: maxTokensFor(model),
-      messages: toAnthropicMessages(req.history, req.prompt),
-      stream: true,
-      ...(req.system ? { system: req.system } : {}),
-      ...(supportsAdaptiveThinking(model) ? { thinking: { type: 'adaptive', display: 'summarized' } } : {}),
-      ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
-    };
+    const tools = req.tools?.length && req.runTool ? req.tools : null;
+    const messages = toAnthropicMessages(req.history, req.prompt);
+    const total = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    const raw: unknown[] = [];
+    let calls = 0;
+    let wroteText = false;
     try {
-      const stream = client.beta.messages.stream(params, { signal });
-      for await (const ev of stream) {
-        if (ev.type === 'content_block_delta') {
-          if (ev.delta.type === 'text_delta') yield { type: 'text_delta', text: ev.delta.text };
-          else if (ev.delta.type === 'thinking_delta') yield { type: 'thinking_delta', text: ev.delta.thinking };
+      for (;;) {
+        const params: Anthropic.Beta.MessageCreateParamsStreaming = {
+          model,
+          max_tokens: maxTokensFor(model),
+          messages,
+          stream: true,
+          ...(req.system ? { system: req.system } : {}),
+          ...(supportsAdaptiveThinking(model) ? { thinking: { type: 'adaptive', display: 'summarized' } } : {}),
+          ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } : {}),
+          ...(tools
+            ? {
+                tools: tools.map((t) => ({
+                  name: t.name,
+                  description: t.description,
+                  input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema,
+                  // Large inputs stream as generated; the registry validates every input.
+                  ...(official ? { eager_input_streaming: true } : {}),
+                })),
+                // Past the call limit the model must answer with what it has.
+                ...(calls >= MAX_TOOL_CALLS ? { tool_choice: { type: 'none' as const } } : {}),
+              }
+            : {}),
+        };
+        const stream = client.beta.messages.stream(params, { signal });
+        let started = false;
+        for await (const ev of stream) {
+          if (ev.type === 'content_block_delta') {
+            if (ev.delta.type === 'text_delta') {
+              // Text from a later step of a tool loop starts a new paragraph.
+              if (!started && wroteText) yield { type: 'text_delta', text: '\n\n' };
+              started = true;
+              yield { type: 'text_delta', text: ev.delta.text };
+            } else if (ev.delta.type === 'thinking_delta') yield { type: 'thinking_delta', text: ev.delta.thinking };
+          }
         }
+        const final = await stream.finalMessage();
+        const u = final.usage;
+        total.input += u.input_tokens;
+        total.output += u.output_tokens;
+        total.cacheRead += u.cache_read_input_tokens ?? 0;
+        total.cacheWrite += u.cache_creation_input_tokens ?? 0;
+        raw.push(...final.content);
+        wroteText ||= started;
+        if (tools && final.stop_reason === 'tool_use') {
+          const uses = final.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');
+          messages.push({ role: 'assistant', content: final.content as Anthropic.Beta.BetaContentBlockParam[] });
+          const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+          calls = yield* runToolCalls(req, uses, calls, (use, r) => {
+            results.push({ type: 'tool_result', tool_use_id: use.id, content: r.output, is_error: r.isError });
+          });
+          messages.push({ role: 'user', content: results });
+          continue;
+        }
+        if (final.stop_reason === 'pause_turn') {
+          messages.push({ role: 'assistant', content: final.content as Anthropic.Beta.BetaContentBlockParam[] });
+          continue;
+        }
+        yield { type: 'usage', usage: { ...total } };
+        yield { type: 'done', stopReason: final.stop_reason ?? undefined, servedModel: final.model, raw: { blocks: raw } };
+        return;
       }
-      const final = await stream.finalMessage();
-      const u = final.usage;
-      yield {
-        type: 'usage',
-        usage: {
-          input: u.input_tokens,
-          output: u.output_tokens,
-          cacheRead: u.cache_read_input_tokens ?? 0,
-          cacheWrite: u.cache_creation_input_tokens ?? 0,
-        },
-      };
-      yield { type: 'done', stopReason: final.stop_reason ?? undefined, servedModel: final.model, raw: { blocks: final.content } };
     } catch (e) {
       yield anthropicErrorEvent(e);
     }

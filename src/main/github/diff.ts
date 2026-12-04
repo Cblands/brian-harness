@@ -99,6 +99,21 @@ export function fileTier(path: string): 0 | 1 | 2 {
   return 0;
 }
 
+/** Diffs at most this long go into prompts whole; longer ones are read per file with a tool. */
+export const DEFAULT_INLINE_DIFF_CHARS = 20_000;
+
+/** The named files' diffs, numbered like a review prompt (unknown paths are said so). */
+export function numberedFileDiffs(diff: string, paths: string[]): string {
+  const chunks = splitDiff(diff);
+  return paths
+    .map((p) => {
+      const want = p.replace(/^\.?\//, '');
+      const c = chunks.find((x) => x.path === want);
+      return c ? numberDiff(c.text.trimEnd()) : `(${want} is not changed in this diff)`;
+    })
+    .join('\n');
+}
+
 /** The changed files, source first (then tests, then generated/lock files), with their diff sizes. */
 export function diffIndex(diff: string): string {
   return splitDiff(diff)

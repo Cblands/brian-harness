@@ -59,6 +59,8 @@ const base = {
   providerId: 'anthropic',
   accountId: null,
   modelId: 'claude-haiku-4-5',
+  tools: [],
+  trusted: false,
   action: 'turn' as const,
 };
 
@@ -195,13 +197,16 @@ describe('agent runs', () => {
     expect(repos.processes.get(r.id)!.status).toBe('stopped');
   });
 
-  it('seeds the disabled example once; deleting it sticks', () => {
+  it('seeds the two disabled examples once; deleting one sticks', () => {
     const { repos } = setup();
     seedAgents(repos);
     const seeded = repos.agents.list();
-    expect(seeded.map((a) => [a.name, a.enabled, a.trigger.kind, a.action])).toEqual([['Review PRs requested of me', false, 'event', 'pr_review']]);
+    expect(seeded.map((a) => [a.name, a.enabled, a.trigger.kind, a.action])).toEqual([
+      ['Morning PR digest', false, 'cron', 'turn'],
+      ['Review PRs requested of me', false, 'event', 'pr_review'],
+    ]);
     repos.agents.delete(seeded[0]!.id);
     seedAgents(repos);
-    expect(repos.agents.list()).toHaveLength(0);
+    expect(repos.agents.list()).toHaveLength(1);
   });
 });

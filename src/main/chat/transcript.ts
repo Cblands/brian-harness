@@ -1,4 +1,4 @@
-import type { Message } from '@shared/types';
+import type { Message, MessageContent } from '@shared/types';
 import { messageBodyText } from '../db/repos/index';
 import type { TranscriptTurn } from '../backends/types';
 
@@ -13,7 +13,7 @@ export function buildHistory(messages: Message[]): TranscriptTurn[] {
     if (m.role === 'system') continue;
     const ok = m.status === 'complete' || (m.role === 'assistant' && m.status === 'aborted');
     if (!ok) continue;
-    let text = messageBodyText(m.content).trim();
+    let text = transcriptText(m.content).trim();
     if (m.status === 'aborted' && text) text += '\n\n[response interrupted]';
     if (!text) continue;
     const last = turns[turns.length - 1];
@@ -56,4 +56,23 @@ export function resumableSession(messages: Message[], accountId: string): string
     return m.accountId === accountId && m.backendSessionId ? m.backendSessionId : null;
   }
   return null;
+}
+
+const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}… (${s.length - n} more characters)` : s);
+
+/**
+ * A message as replayable text. Tool calls and results become short bracketed notes, so a
+ * later turn on any backend (or after a model switch) still sees what the tools returned.
+ */
+export function transcriptText(content: MessageContent): string {
+  if (!content.blocks.some((b) => b.type === 'tool_use' || b.type === 'tool_result')) return messageBodyText(content);
+  return content.blocks
+    .map((b) => {
+      if (b.type === 'text') return b.text;
+      if (b.type === 'tool_use') return `[Called tool ${b.name} with ${cut(JSON.stringify(b.input ?? {}), 500)}]`;
+      if (b.type === 'tool_result') return `[Tool result${b.isError ? ' (error)' : ''}: ${cut(b.output, 4000)}]`;
+      return '';
+    })
+    .filter((t) => t.trim())
+    .join('\n\n');
 }

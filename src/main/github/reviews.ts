@@ -16,7 +16,7 @@ import { buildReviewPayload, type ReviewPostSelection } from './reviewPayload';
 import { buildReviewPrompt, parseReviewDraft } from './reviewPrompt';
 
 // The pieces live next to this file (diff utilities, the prompt and draft parsing, the GitHub payload, the agent run); importers use this file.
-export { diffLineMap, fileTier, numberDiff, type DiffLineMap } from './diff';
+export { DEFAULT_INLINE_DIFF_CHARS, diffIndex, diffLineMap, fileTier, numberDiff, numberedFileDiffs, type DiffLineMap } from './diff';
 export { REVIEW_AGENT_ALLOWED, REVIEW_AGENT_TOOLS, type ReviewAgentDeps } from './reviewAgent';
 export { buildReviewPayload, type ReviewPostSelection } from './reviewPayload';
 export { buildReviewPrompt, parseReviewDraft } from './reviewPrompt';
@@ -125,7 +125,15 @@ export class PrReviewer {
     settings: GitHubSettings,
   ): Promise<PrReviewInfo> {
     const { repos, orchestrator } = this.deps;
-    const { prompt, truncated, notReviewed } = buildReviewPrompt(pr, details, diff, settings.maxDiffChars);
+    // A large diff isn't sent: the model reads each file's diff with pr_diff.
+    const fetch = diff.length > settings.inlineDiffChars;
+    const { prompt, truncated, notReviewed } = buildReviewPrompt(pr, details, diff, settings.maxDiffChars, {
+      fetch: {
+        how: `the \`pr_diff\` tool with {"id": "${pr.id}", "path": "<path>"} (a list of paths reads several at once)`,
+        inlineMax: settings.inlineDiffChars,
+      },
+    });
+    if (fetch) job.log(`Diff is ${diff.length.toLocaleString('en-US')} characters: not inlined; the model reads each file's diff with pr_diff`);
     if (truncated) job.log(`Over the ${settings.maxDiffChars.toLocaleString('en-US')}-character cap; not sent: ${notReviewed.join(', ')}`, 'warn');
 
     const conv = repos.conversations.create({ title: `Review: ${pr.repo}#${pr.number}`, personaId });
@@ -140,6 +148,7 @@ export class PrReviewer {
       modelId: choice.modelId,
       origin: { kind: 'pr_review', prId: pr.id, reviewId: review.id },
       effort: effortArg(settings.reviewEffort),
+      ...(fetch ? { tools: ['pr_diff'], toolCtx: { source: 'agent' as const, trusted: false } } : {}),
     });
     job.onCancel(() => orchestrator.abort(turn.turnId));
     logTurnStart(job, repos, choice.accountId, choice.modelId, prompt.length);

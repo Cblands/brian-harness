@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { AccountView, BackendStatus, Conversation, JobInfo, ModelInfo, NavTarget, Persona, ProviderInfo } from '@shared/types';
 import type { AutonomyLevel, TaskTypeInfo } from '@shared/autonomy';
+import type { BrianToolInfo } from '@shared/tools';
 import { api } from '../api';
 
 interface DataState {
@@ -13,6 +14,8 @@ interface DataState {
   inboxCount: number;
   /** Autonomy dial per task kind (Settings › Autonomy). */
   taskTypes: TaskTypeInfo[];
+  /** Brian's tool registry. */
+  tools: BrianToolInfo[];
   /** Background work in flight (reviews, comment actions, conflict resolutions). */
   jobs: JobInfo[];
   view: NavTarget;
@@ -29,6 +32,7 @@ interface DataState {
   loadBackends(): Promise<void>;
   loadInboxCount(): Promise<void>;
   loadTaskTypes(): Promise<void>;
+  loadTools(): Promise<void>;
 }
 
 export const useData = create<DataState>((set, get) => ({
@@ -40,6 +44,7 @@ export const useData = create<DataState>((set, get) => ({
   backends: [],
   inboxCount: 0,
   taskTypes: [],
+  tools: [],
   jobs: [],
   view: { view: 'inbox' }, // home is the attention inbox (and the first-run setup card)
   toast: null,
@@ -61,6 +66,7 @@ export const useData = create<DataState>((set, get) => ({
   loadBackends: async () => set({ backends: await api.invoke('backends:status') }),
   loadInboxCount: async () => set({ inboxCount: await api.invoke('inbox:count') }),
   loadTaskTypes: async () => set({ taskTypes: await api.invoke('autonomy:list') }),
+  loadTools: async () => set({ tools: await api.invoke('tools:list') }),
 }));
 
 /** Loads everything once and keeps it fresh from main-process pushes. */
@@ -77,6 +83,7 @@ export function initDataSync(): () => void {
       s.loadBackends(),
       s.loadInboxCount(),
       s.loadTaskTypes(),
+      s.loadTools(),
     ]),
   );
   void guard(api.invoke('jobs:list').then((jobs) => useData.setState({ jobs })));

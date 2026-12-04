@@ -22,7 +22,11 @@ describe('autonomy dial', () => {
     const { repos } = testDb();
     const list = repos.autonomy.list();
     expect(list.map((t) => t.kind)).toEqual(TASK_KINDS.map((k) => k.kind));
-    expect(list.every((t) => t.autonomy === 'observe')).toBe(true);
+    // Raised by default: brain.write (local).
+    const raised: Record<string, string> = {
+      'brain.write': 'act_and_report',
+    };
+    expect(list.every((t) => t.autonomy === (raised[t.kind] ?? 'observe'))).toBe(true);
     expect(list.find((t) => t.kind === 'slack.post')?.placeholder).toBe(true);
     expect(repos.autonomy.level('never.heard.of')).toBe('observe');
   });
@@ -53,7 +57,7 @@ describe('autonomy dial', () => {
     const { repos } = testDb();
     repos.autonomy.set('github.merge', 'act_and_report');
     repos.autonomy.set('github.close', 'propose');
-    expect(repos.autonomy.allToObserve()).toBe(2);
+    expect(repos.autonomy.allToObserve()).toBe(3);
     expect(repos.autonomy.list().every((t) => t.autonomy === 'observe')).toBe(true);
   });
 });

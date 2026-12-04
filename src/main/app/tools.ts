@@ -1,0 +1,23 @@
+import type { Proposals } from '../autonomy/proposals';
+import type { GhClient } from '../github/client';
+import { registerBuiltins } from '../tools/builtins';
+import { ToolRegistry } from '../tools/registry';
+import type { Core } from './context';
+
+/** The registry every tool lands in (built-ins). */
+export function wireToolRegistry(d: { core: Core }): ToolRegistry {
+  const { tracker } = d.core;
+
+  const tools = new ToolRegistry({ tracker });
+
+  return tools;
+}
+
+/** The proposals queue behind tool writes, and Brian's built-in tools. */
+export function wireBuiltinTools(d: { core: Core; tools: ToolRegistry; proposals: Proposals; gh: GhClient }): void {
+  const { repos, db } = d.core;
+  const { tools, proposals, gh } = d;
+
+  tools.attachProposals(proposals);
+  registerBuiltins(tools, { repos, db, gh });
+}

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { fetchDiffSection } from './diff';
 import type { CommentAction, CommentActionKind, PrCommentReview, PrRow, ReviewThread } from '@shared/types';
 import type { Notifier, Orchestrator } from '../chat/orchestrator';
 import { messageBodyText } from '../db/repos';
@@ -23,6 +24,8 @@ export function buildCommentPrompt(
   threads: ReviewThread[],
   diff: string,
   maxDiffChars: number,
+  /** Over `inlineMax`, the diff is not inlined: the model reads files' diffs as `how` says. */
+  fetch?: { how: string; inlineMax: number },
 ): string {
   const threadText = threads
     .map((t, i) => {
@@ -34,7 +37,8 @@ export function buildCommentPrompt(
     .join('\n\n');
   let body = diff;
   let note = '';
-  if (diff.length > maxDiffChars) {
+  const fetchMode = !!fetch && diff.length > fetch.inlineMax;
+  if (!fetchMode && diff.length > maxDiffChars) {
     body = diff.slice(0, maxDiffChars);
     note = `\n(The current diff is ${diff.length.toLocaleString('en-US')} characters; only the first ${maxDiffChars.toLocaleString('en-US')} are shown.)`;
   }
@@ -52,10 +56,9 @@ export function buildCommentPrompt(
     `## Unresolved threads (${threads.length})`,
     threadText,
     '',
-    '## Current diff' + note,
-    '```diff',
-    body.trimEnd(),
-    '```',
+    ...(fetchMode
+      ? ['## Current diff', 'Each thread above shows the code it was made on. ' + fetchDiffSection(diff, fetch!.how)]
+      : ['## Current diff' + note, '```diff', body.trimEnd(), '```']),
   ].join('\n');
 }
 
@@ -170,7 +173,11 @@ export class CommentReviewer {
     const [details, diff] = await Promise.all([gh.prDetails(pr.url), gh.prDiff(pr.url)]);
     job.check();
     const gs = readGitHubSettings(repos);
-    const prompt = buildCommentPrompt(pr, details, threads, diff, gs.maxDiffChars);
+    const fetch = diff.length > gs.inlineDiffChars;
+    const prompt = buildCommentPrompt(pr, details, threads, diff, gs.maxDiffChars, {
+      how: `the \`pr_diff\` tool with {"id": "${pr.id}", "path": "<path>"} (a list of paths reads several at once)`,
+      inlineMax: gs.inlineDiffChars,
+    });
 
     const persona = repos.personas.byBuiltinKey(COMMENT_RESOLVER_KEY);
     const conv = repos.conversations.create({ title: `Comments: ${pr.repo}#${pr.number}`, personaId: persona?.id ?? null });
@@ -184,6 +191,7 @@ export class CommentReviewer {
       modelId: choice.modelId,
       origin: { kind: 'pr_review', prId: pr.id, reviewId: review.id },
       effort: effortArg(gs.reviewEffort),
+      ...(fetch ? { tools: ['pr_diff'], toolCtx: { source: 'agent' as const, trusted: false } } : {}),
     });
     job.onCancel(() => orchestrator.abort(turn.turnId));
     logTurnStart(job, repos, choice.accountId, choice.modelId, prompt.length);

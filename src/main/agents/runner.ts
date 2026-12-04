@@ -221,6 +221,8 @@ export class AgentRunner {
         providerId: agent.providerId,
         modelId: agent.modelId,
         origin: { kind: 'agent', agentId: agent.id, runId },
+        tools: agent.tools,
+        toolCtx: { source: 'agent', agentId: agent.id, runId, trusted: agent.trusted },
       });
       job.onCancel(() => this.deps.orchestrator.abort(turn.turnId));
       repos.agentRuns.update(runId, { messageId: turn.assistantMessage.id });

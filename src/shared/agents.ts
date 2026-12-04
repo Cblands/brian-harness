@@ -1,5 +1,5 @@
 /**
- * Agents: a prompt plus persona and account/model, run on a
+ * Agents: a prompt plus persona, account/model and tools, run on a
  * cron schedule, on an event, or by hand. Events come from the GitHub monitor.
  */
 export const AGENT_EVENTS = [
@@ -42,6 +42,10 @@ export interface Agent {
   providerId: string | null;
   accountId: string | null;
   modelId: string | null;
+  /** Registry tool names the agent may call. */
+  tools: string[];
+  /** Skips the approval click at Act with approval; never raises a task kind's level. */
+  trusted: boolean;
   action: AgentAction;
   seedKey: string | null;
   conversationId: string | null;

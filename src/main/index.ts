@@ -16,7 +16,9 @@ import { wireInbox } from './app/inbox';
 import { wireIpc } from './app/ipc';
 import { wireJobs } from './app/jobs';
 import { wireShutdown } from './app/lifecycle';
+import { wireMcpBridge } from './app/mcp';
 import { installTestHooks } from './app/testHooks';
+import { wireBuiltinTools, wireToolRegistry } from './app/tools';
 import { HarnessTray, rendererPaths } from './app/tray';
 import { mainWindowController } from './app/window';
 
@@ -46,16 +48,19 @@ app.whenReady().then(() => {
   const proposalsRef: Ref<Proposals> = { current: null };
   const { inbox, notifier } = wireInbox({ core, proposalsRef, openMain: windows.openMain, setTrayCount: (count) => tray.setCount(count) });
   const { accounts, usageSync } = wireAccounts({ core });
-  const orchestrator = wireOrchestrator({ core, notifier, usageSync });
+  const tools = wireToolRegistry({ core });
+  const mcpBridge = wireMcpBridge({ core, tools, mainDir: __dirname });
+  const orchestrator = wireOrchestrator({ core, tools, mcpBridge, notifier, usageSync });
   const jobs = wireJobs({ core });
 
-  // ---- GitHub, proposals ----
+  // ---- GitHub, proposals, tools ----
   const gh = new GhClient(resolveShellPath);
   // Monitors publish what they see here; agents subscribe.
   const bus = new EventBus();
   const prs = wireGitHub({ core, gh, bus, notifier, orchestrator, jobs });
   const proposals = wireProposals({ core, jobs, notifier, inbox, proposalsRef });
   const githubWrites = wireGitHubWrites({ core, prs, proposals });
+  wireBuiltinTools({ core, tools, proposals, gh });
   const expiryTimer = scheduleProposalExpiry({ proposals });
 
   // ---- Agents ----
@@ -80,6 +85,7 @@ app.whenReady().then(() => {
     usageSync,
     orchestrator,
     jobs,
+    tools,
     gh,
     prs,
     proposals,
@@ -104,6 +110,7 @@ app.whenReady().then(() => {
     usageSync,
     expiryTimer,
     agentScheduler: agents.agentScheduler,
+    mcpBridge,
     monitors,
     jobs,
     orchestrator,
