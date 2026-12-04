@@ -72,6 +72,10 @@ limits you may run into. Each entry was checked against the code. Planned featur
   text; the actions panel always has the full reply.
 - **Conflict resolution needs a Claude subscription account** and does not run the project's
   tests. The report suggests checking the worktree before pushing.
+- **Brian's commits and pushes skip your git hooks.** Hooks are turned off for every git call
+  Brian or its agents make, because a hook can come from the branch being checked out. A
+  `pre-commit` or `commit-msg` hook does not check Brian's commits, and Git LFS's `pre-push` hook
+  does not upload: a fix that adds a new LFS-tracked file pushes the pointer without the file.
 - **Agent review cost on large pull requests has not been measured.** Diffs over 20,000
   characters are not put in the prompt; the agent reads them file by file.
 

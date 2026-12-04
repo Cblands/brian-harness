@@ -38,8 +38,20 @@ export async function which(command: string, path: string): Promise<string | nul
 }
 
 /**
+ * Git settings forced onto every subprocess. A checkout of someone else's branch must not be able
+ * to run code: with a relative `core.hooksPath` (Husky sets one) git takes its hooks from the
+ * worktree it is run in, which is the branch's own content.
+ */
+const GIT_OVERRIDES: readonly (readonly [string, string])[] = [
+  ['core.hooksPath', '/dev/null'],
+  ['core.fsmonitor', 'false'],
+];
+
+/**
  * Environment for CLI subprocesses: our env with the resolved PATH, minus variables that
- * would silently switch a subscription CLI onto API billing or confuse nested sessions.
+ * would silently switch a subscription CLI onto API billing or confuse nested sessions, plus the
+ * git overrides. Those travel as GIT_CONFIG_* variables, so they also reach the git that gh, an
+ * agent or a test command starts; they come after any the user's own environment already holds.
  */
 export function cliBaseEnv(path: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
@@ -51,5 +63,11 @@ export function cliBaseEnv(path: string): NodeJS.ProcessEnv {
     env[k] = v;
   }
   env.PATH = path;
+  const first = Number(env.GIT_CONFIG_COUNT) || 0;
+  GIT_OVERRIDES.forEach(([key, value], i) => {
+    env[`GIT_CONFIG_KEY_${first + i}`] = key;
+    env[`GIT_CONFIG_VALUE_${first + i}`] = value;
+  });
+  env.GIT_CONFIG_COUNT = String(first + GIT_OVERRIDES.length);
   return env;
 }

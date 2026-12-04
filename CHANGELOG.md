@@ -4,6 +4,12 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
 (`npm run dist`) bumps the minor version.
 
 ## [Unreleased]
+### Security
+- **Git hooks never run**: with a relative `core.hooksPath` (Husky sets one) git takes its hooks
+  from the worktree it runs in, so a checked-out pull request could run its own hooks when Brian
+  or an agent ran git there. Hooks and `core.fsmonitor` are now off for every subprocess. Brian's
+  own commits and pushes therefore skip your hooks too.
+
 ### Fixed
 - **Brian opens after a proposal expired while it was closed**: startup marked the proposal
   expired and updated the menu-bar count before the menu-bar icon existed, which stopped startup

@@ -10,7 +10,8 @@ export interface GitResult {
 /**
  * Runs git non-interactively. HTTPS auth goes through `gh auth git-credential`, so fetch and
  * push use the same GitHub login as the rest of Brian regardless of the user's git setup
- * (SSH remotes keep using the user's keys).
+ * (SSH remotes keep using the user's keys). Hooks never run: the environment turns them off
+ * (see cliBaseEnv).
  */
 export function git(cwd: string, args: string[], opts: { path: string; timeoutMs?: number; allowFail?: boolean }): Promise<GitResult> {
   const env = { ...cliBaseEnv(opts.path), GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true', GIT_MERGE_AUTOEDIT: 'no' };

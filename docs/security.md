@@ -36,6 +36,11 @@ Brian starts these programs as subprocesses, with your user's permissions:
 | Local MCP servers you add | Their tools |
 | Brian's own MCP server | Gives `claude` and `codex` access to Brian's tools |
 
+Git hooks never run in anything Brian starts. Every subprocess gets git settings that point
+`core.hooksPath` at nothing and turn `core.fsmonitor` off, so a checked-out branch cannot run
+code through a hook, whether git is started by Brian, by `gh`, by an agent or by a test command.
+The cost is in [Known gaps](known-gaps.md#pull-requests).
+
 Only one copy of Brian runs at a time.
 
 ## Credentials
