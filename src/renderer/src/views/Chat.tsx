@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { AccountView, Conversation, Message, ModelInfo, ProviderInfo, TurnAttempt } from '@shared/types';
+import type { AccountView, ContentBlock, Conversation, Message, ModelInfo, ProviderInfo, TurnAttempt } from '@shared/types';
+import type { BrianToolInfo } from '@shared/tools';
 import { worstWindow } from '@shared/limits';
 import { api, formatRelative, formatTime } from '../api';
 import { Markdown } from '../components/Markdown';
 import { useShallow } from 'zustand/react/shallow';
 import { useChat, type LiveTurn } from '../stores/chat';
-import { modelKey, parseModelKey, selectableModels, useData } from '../stores/data';
+import { levelOf, modelKey, parseModelKey, selectableModels, useData } from '../stores/data';
+import { levelNote } from './McpServers';
 
 export function ChatView({ conversationId, messageId }: { conversationId?: string; messageId?: string }) {
   const { conversations, navigate, showError, personas } = useData();
@@ -106,6 +108,7 @@ function Thread({ conversation, highlightId }: { conversation: Conversation; hig
         accountId,
         providerId: choice?.providerId || null,
         modelId: choice?.modelId ?? null,
+        tools: conversation.tools,
       });
     } catch (e) {
       setText(body);
@@ -191,6 +194,7 @@ function Thread({ conversation, highlightId }: { conversation: Conversation; hig
             }}
           />
           <ModelPicker models={models} providers={providers} account={account} value={modelChoice} onChange={setModelChoice} />
+          <ToolsChip conversation={conversation} />
           <span className="spacer" />
           {liveTurn ? (
             <button className="danger" onClick={() => void useChat.getState().abort(liveTurn.turnId).catch(showError)}>
@@ -297,6 +301,7 @@ function MessageView({ message, live, accounts, highlight }: { message: Message;
   const streaming = !!live || message.status === 'streaming' || message.status === 'pending';
   const text = live ? live.text : message.content.blocks.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
   const thinking = live ? live.thinking : message.content.blocks.map((b) => (b.type === 'thinking' ? b.text : '')).join('\n');
+  const blocks = live ? live.blocks : message.content.blocks;
   const failed = (message.meta.attempts ?? []).filter((a) => a.outcome !== 'ok' && a.outcome !== 'aborted');
   const servingAccount = live?.accountId ?? message.accountId;
   return (
@@ -313,7 +318,18 @@ function MessageView({ message, live, accounts, highlight }: { message: Message;
             <pre>{thinking}</pre>
           </details>
         )}
-        {text || !streaming ? <Markdown text={text} streaming={streaming} /> : <span className="muted cursor">Waiting for {label(servingAccount)}</span>}
+        {blocks.some((b) => b.type === 'tool_use') ? (
+          <ToolTranscript blocks={blocks} streaming={streaming} />
+        ) : text || !streaming ? (
+          <Markdown text={text} streaming={streaming} />
+        ) : (
+          <span className="muted cursor">Waiting for {label(servingAccount)}</span>
+        )}
+        {(message.meta.notices ?? []).map((n, i) => (
+          <div key={`n${i}`} className="notice">
+            {n}
+          </div>
+        ))}
         {message.status === 'error' && <div className="error-text">{message.errorText}</div>}
       </div>
       <div className="provenance">
@@ -326,8 +342,117 @@ function MessageView({ message, live, accounts, highlight }: { message: Message;
         ))}
         {message.status === 'aborted' && <span className="chip warn">stopped</span>}
         {message.meta.stopReason === 'refusal' && <span className="chip danger">refused</span>}
+        {!!message.meta.tools?.length && (
+          <span className="chip" title={message.meta.tools.join(', ')}>
+            {message.meta.tools.length} tool{message.meta.tools.length === 1 ? '' : 's'}
+          </span>
+        )}
         {!streaming && <span>{formatTime(message.createdAt)}</span>}
       </div>
+    </div>
+  );
+}
+
+/** A tool turn in order: text, then each call with its result as a collapsible block. */
+function ToolTranscript({ blocks, streaming }: { blocks: ContentBlock[]; streaming: boolean }) {
+  const results = new Map(blocks.filter((b): b is Extract<ContentBlock, { type: 'tool_result' }> => b.type === 'tool_result').map((b) => [b.toolUseId, b]));
+  const lastText = blocks.reduce((n, b, i) => (b.type === 'text' ? i : n), -1);
+  return (
+    <>
+      {blocks.map((b, i) => {
+        if (b.type === 'text') return b.text.trim() ? <Markdown key={i} text={b.text} streaming={streaming && i === lastText} /> : null;
+        if (b.type !== 'tool_use') return null;
+        const r = results.get(b.id);
+        const input = JSON.stringify(b.input ?? {});
+        return (
+          <details key={i} className={`tool-call${r?.isError ? ' error' : ''}`} data-tool={b.name}>
+            <summary>
+              <span className="tool-name">{b.name}</span> <span className="muted">{input.length > 120 ? `${input.slice(0, 120)}…` : input}</span>
+              <span className="muted">{r ? (r.isError ? ' · failed' : ' · done') : ' · running…'}</span>
+            </summary>
+            <div className="small muted">Input</div>
+            <pre>{JSON.stringify(b.input ?? {}, null, 2)}</pre>
+            {r && (
+              <>
+                <div className="small muted">{r.isError ? 'Error' : 'Result'}</div>
+                <pre>{r.output}</pre>
+              </>
+            )}
+          </details>
+        );
+      })}
+    </>
+  );
+}
+
+/** The composer's Tools chip: registry tools grouped by source, remembered per conversation. */
+function ToolsChip({ conversation }: { conversation: Conversation }) {
+  const { tools, showError, navigate, taskTypes } = useData();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const selected = new Set(conversation.tools);
+  const available = conversation.tools.filter((n) => tools.some((t) => t.name === n));
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+  const save = (next: string[]) =>
+    api
+      .invoke('conversations:update', { id: conversation.id, patch: { tools: next } })
+      .then(() => useData.getState().loadConversations())
+      .catch(showError);
+  const groups = new Map<string, BrianToolInfo[]>();
+  for (const t of tools) groups.set(t.source, [...(groups.get(t.source) ?? []), t]);
+  return (
+    <div className="menu-wrap" ref={ref}>
+      <button className={`chip${available.length ? ' accent' : ''}`} onClick={() => setOpen(!open)} title="Tools the model may call in this conversation">
+        Tools{available.length ? ` · ${available.length}` : ''}
+      </button>
+      {open && (
+        <div className="card review-pop stack tools-pop" role="dialog" aria-label="Tools">
+          <div className="row">
+            <strong className="small">Tools for this conversation</strong>
+            <span className="spacer" />
+            <button className="link small" onClick={() => void save(tools.filter((t) => t.readOnly).map((t) => t.name))}>
+              all read-only
+            </button>
+            <button className="link small" onClick={() => void save([])}>
+              none
+            </button>
+          </div>
+          {[...groups].map(([source, list]) => (
+            <div key={source} className="stack" style={{ gap: 2 }}>
+              <span className="muted small">{source === 'brian' ? 'Brian' : source.replace(/^mcp:/, 'MCP · ')}</span>
+              {list.map((t) => (
+                <label key={t.name} className="row small" title={t.description}>
+                  <input
+                    type="checkbox"
+                    checked={selected.has(t.name)}
+                    onChange={(e) => void save(e.target.checked ? [...conversation.tools, t.name] : conversation.tools.filter((n) => n !== t.name))}
+                  />
+                  <code>{t.name}</code>
+                  {!t.readOnly && (
+                    <span
+                      className={`chip ${levelOf(taskTypes, t.taskKind ?? '') === 'observe' ? 'danger' : 'warn'}`}
+                      title={`${t.taskKind} in Settings › Autonomy`}
+                    >
+                      write · {levelNote(levelOf(taskTypes, t.taskKind ?? ''))}
+                    </span>
+                  )}
+                </label>
+              ))}
+            </div>
+          ))}
+          <span className="muted small">Writes follow Settings › Autonomy; at Observe they don&apos;t run.</span>
+          <button className="link small" onClick={() => navigate({ view: 'settings', tab: 'mcp' })}>
+            Add MCP servers…
+          </button>
+        </div>
+      )}
     </div>
   );
 }

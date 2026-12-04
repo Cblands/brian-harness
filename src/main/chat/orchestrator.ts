@@ -243,7 +243,11 @@ export class Orchestrator {
       repos.messages.update(placeholder.id, { accountId: account.id, modelId: modelId, meta });
 
       // API accounts run tools in-process; CLI accounts reach the same registry through
-      // Brian's stdio MCP server (a bridge session bound to this turn).
+      // Brian's stdio MCP server (a bridge session bound to this turn). An account kind that
+      // can't run them this time drops them, and the turn says so.
+      if (specs.length && account.kind === 'cli' && !toolHost?.bridge) {
+        meta.notices = [...(meta.notices ?? []), `${account.label} ran without tools (Brian's MCP server is unavailable)`];
+      }
       const session =
         specs.length && account.kind === 'cli' && toolHost?.bridge
           ? await toolHost.bridge.session(

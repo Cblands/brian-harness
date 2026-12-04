@@ -122,6 +122,22 @@ describe('Anthropic API tool loop', () => {
     expect(JSON.stringify(requests[0]!.messages)).toContain('[Called tool brain_search with {\\"query\\":\\"kafka\\"}]');
   });
 
+  it('remembers tools per conversation and records unknown ones as a notice on the turn', async () => {
+    const { repos, orchestrator, acct } = setup();
+    const c = repos.conversations.create({});
+    expect(repos.conversations.update(c.id, { tools: ['brain_search', 'gone__tool'] }).tools).toEqual(['brain_search', 'gone__tool']);
+    const m = await orchestrator.send({
+      conversationId: c.id,
+      text: 'hello',
+      accountId: acct.id,
+      providerId: 'proxy',
+      modelId: 'mock-claude',
+      tools: repos.conversations.get(c.id)!.tools,
+    }).done;
+    expect(m.meta.tools).toEqual(['brain_search']);
+    expect(m.meta.notices).toEqual(['Unavailable tools skipped: gone__tool']);
+  });
+
   it('an agent calling a write tool at Propose yields a proposal, not an action', async () => {
     const { repos, orchestrator, acct, jobs, tracker } = setup();
     repos.autonomy.set('brain.write', 'propose');

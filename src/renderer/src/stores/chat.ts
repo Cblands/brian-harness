@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { ChatEvent, Message } from '@shared/types';
+import type { ChatEvent, ContentBlock, Message } from '@shared/types';
 import { api } from '../api';
 
 export interface LiveTurn {
@@ -8,6 +8,8 @@ export interface LiveTurn {
   messageId: string;
   text: string;
   thinking: string;
+  /** Text, tool calls and results in order (tool turns render these). */
+  blocks: ContentBlock[];
   accountId: string | null;
   notices: string[];
 }
@@ -16,7 +18,14 @@ interface ChatState {
   messages: Record<string, Message[]>;
   live: Record<string, LiveTurn>; // by messageId
   loadConversation(id: string): Promise<void>;
-  send(input: { conversationId: string; text: string; accountId: string | null; providerId: string | null; modelId: string | null }): Promise<void>;
+  send(input: {
+    conversationId: string;
+    text: string;
+    accountId: string | null;
+    providerId: string | null;
+    modelId: string | null;
+    tools?: string[];
+  }): Promise<void>;
   abort(turnId: string): Promise<void>;
   liveFor(conversationId: string): LiveTurn | undefined;
 }
@@ -48,6 +57,7 @@ export const useChat = create<ChatState>((set, get) => ({
           messageId: res.assistantMessage.id,
           text: '',
           thinking: '',
+          blocks: [],
           accountId: input.accountId,
           notices: [],
         },
@@ -70,14 +80,27 @@ function applyEvent(batch: ChatEvent): void {
       messageId: batch.messageId,
       text: '',
       thinking: '',
+      blocks: [],
       accountId: null,
       notices: [],
     };
     let finalMessage: Message | null = null;
     for (const e of batch.events) {
       switch (e.type) {
-        case 'text_delta':
-          live = { ...live, text: live.text + e.text };
+        case 'text_delta': {
+          const last = live.blocks[live.blocks.length - 1];
+          const blocks =
+            last?.type === 'text'
+              ? [...live.blocks.slice(0, -1), { ...last, text: last.text + e.text }]
+              : [...live.blocks, { type: 'text' as const, text: e.text }];
+          live = { ...live, text: live.text + e.text, blocks };
+          break;
+        }
+        case 'tool_use':
+          live = { ...live, blocks: [...live.blocks, { type: 'tool_use', id: e.id, name: e.name, input: e.input }] };
+          break;
+        case 'tool_result':
+          live = { ...live, blocks: [...live.blocks, { type: 'tool_result', toolUseId: e.toolUseId, output: e.output, isError: e.isError }] };
           break;
         case 'thinking_delta':
           live = { ...live, thinking: live.thinking + e.text };
@@ -87,7 +110,7 @@ function applyEvent(batch: ChatEvent): void {
           break;
         case 'failover':
           // The next account starts from scratch; discard the partial answer.
-          live = { ...live, text: '', thinking: '', notices: [...live.notices, e.reason] };
+          live = { ...live, text: '', thinking: '', blocks: [], notices: [...live.notices, e.reason] };
           break;
         case 'final':
           finalMessage = e.message;
@@ -118,7 +141,7 @@ export function initChatSync(): () => void {
     useChat.setState((s) => {
       const live = { ...s.live };
       for (const t of turns) {
-        live[t.messageId] ??= { ...t, text: '', thinking: '', accountId: null, notices: [] };
+        live[t.messageId] ??= { ...t, text: '', thinking: '', blocks: [], accountId: null, notices: [] };
       }
       return { live };
     });

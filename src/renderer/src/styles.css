@@ -1191,6 +1191,51 @@ table.tools .tools-detail button.link {
   }
 }
 
+/* Tool calls in the transcript */
+details.tool-call {
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  margin: 6px 0;
+}
+details.tool-call.error {
+  border-color: var(--danger);
+}
+details.tool-call summary {
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+details.tool-call .tool-name {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-weight: 600;
+}
+details.tool-call pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 320px;
+  overflow: auto;
+  margin: 2px 0 6px;
+  font-size: 11px;
+}
+.tools-pop {
+  position: absolute;
+  bottom: 36px;
+  top: auto;
+  right: auto;
+  left: 0;
+  width: 420px;
+  max-height: 420px;
+  overflow: auto;
+  z-index: 20;
+}
+.chip.accent {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
 /* A failed PR refresh */
 .poll-error {
   margin-top: 8px;

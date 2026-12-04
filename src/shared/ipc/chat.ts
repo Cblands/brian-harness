@@ -26,6 +26,7 @@ export const chatRequests = {
         defaultProviderId: providerId.nullable(),
         defaultModelId: modelId.nullable(),
         archived: z.boolean(),
+        tools: z.array(z.string().min(1).max(200)).max(200),
       })
       .partial(),
   }),
@@ -39,6 +40,8 @@ export const chatRequests = {
     providerId: providerId.nullable().optional(),
     /** null = backend default model. */
     modelId: modelId.nullable(),
+    /** Registry tools the model may call this turn. */
+    tools: z.array(z.string().min(1).max(200)).max(200).optional(),
   }),
   'chat:abort': z.object({ turnId: id }),
   'chat:activeTurns': z.void(),

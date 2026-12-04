@@ -7,6 +7,8 @@ export interface Conversation {
   defaultAccountId: string | null;
   defaultProviderId: string | null;
   defaultModelId: string | null;
+  /** Tools picked in the composer (registry names), remembered per conversation. */
+  tools: string[];
   archived: boolean;
   createdAt: number;
   updatedAt: number;

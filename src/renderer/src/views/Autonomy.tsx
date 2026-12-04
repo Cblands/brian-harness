@@ -228,7 +228,7 @@ function OnItsOwn({ taskTypes }: { taskTypes: TaskTypeInfo[] }) {
       </div>
       <div className="muted">Everything else below is set to Observe: Brian doesn&apos;t do it at all.</div>
       <div>
-        <b>Read-only tools</b> run whenever an agent you set up calls them: Brian&apos;s own (PRs, brain, web pages)
+        <b>Read-only tools</b> run whenever a chat or agent you set up calls them: Brian&apos;s own (PRs, brain, web pages)
         {servers.length
           ? `, and ${readOnlyMcp.length} from MCP servers (${servers.join(', ')}); if any of those change things, tick them as writes in Settings › Tools`
           : ''}

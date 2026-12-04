@@ -47,8 +47,8 @@ export function McpServersPanel() {
     <div className="stack">
       <HowTo id="mcp" title="How to add an MCP server">
         <p>
-          An MCP server gives models extra tools (Jira, Confluence, your own scripts…). Once a server is added here, its tools can be picked in any agent, on
-          every account: subscription accounts reach them through Brian, so Brian keeps every credential.
+          An MCP server gives models extra tools (Jira, Confluence, your own scripts…). Once a server is added here, its tools can be picked in any chat (the{' '}
+          <b>Tools</b> chip) or agent, on every account: subscription accounts reach them through Brian, so Brian keeps every credential.
         </p>
         <h4>A. A server that runs on this Mac (local command)</h4>
         <ol>
@@ -88,7 +88,7 @@ export function McpServersPanel() {
         <p>
           In the server&apos;s tool list, tick <b>write</b> on every tool that changes something (creates, edits, comments, transitions, posts, deletes). A
           write never runs directly: it becomes a proposal that follows <b>Settings › Autonomy</b> (Observe until you raise it). Tools left unticked are treated
-          as read-only and run whenever an agent calls them. Tools the server itself labels as destructive start ticked.
+          as read-only and run whenever a chat or agent calls them. Tools the server itself labels as destructive start ticked.
         </p>
       </HowTo>
       {needLogin.length > 0 && (
