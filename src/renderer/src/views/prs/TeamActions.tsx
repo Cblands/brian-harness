@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { PrListItem } from '@shared/types';
 import { api } from '../../api';
 import { useData } from '../../stores/data';
-import { openOnGitHub } from './actions';
+import { muteItems, openOnGitHub } from './actions';
 import { FailedLine, JobStop, LinkLine, RunningLine } from './actionLines';
 import { ActionsMenu } from './ActionsMenu';
 import { ChoicePopover } from './ChoicePopover';
@@ -27,6 +27,7 @@ export function TeamActions({ p }: { p: PrListItem }) {
     ...(r?.status === 'done' ? [{ key: 'open', label: 'Open review', run: () => navigate({ view: 'prReview', reviewId: r.id }) }] : []),
     'sep',
     { key: 'gh', label: 'Open on GitHub ↗', run: () => openOnGitHub(p) },
+    ...muteItems(p),
     ...(r ? [{ key: 'log', label: 'Process log', run: () => navigate({ view: 'processes', focusId: r.id }) }] : []),
   ];
   return (

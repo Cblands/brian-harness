@@ -5,7 +5,7 @@ import { mergeBadge } from '@shared/mergeBadge';
 import { api } from '../../api';
 import { useData } from '../../stores/data';
 import { writeLabel } from '../Autonomy';
-import { openOnGitHub, writeAction } from './actions';
+import { muteItems, openOnGitHub, writeAction } from './actions';
 import { FailedLine, JobStop, LinkLine, RunningLine } from './actionLines';
 import { ActionsMenu } from './ActionsMenu';
 import { ChoicePopover } from './ChoicePopover';
@@ -117,6 +117,7 @@ export function MyActions({ p, write }: { p: PrListItem; write: WriteLevels }) {
       : []),
     'sep',
     { key: 'gh', label: 'Open on GitHub ↗', run: () => openOnGitHub(p) },
+    ...muteItems(p),
     ...(c || k
       ? [{ key: 'log', label: 'Process log', run: () => navigate({ view: 'processes', focusId: k && (!c || k.createdAt > c.createdAt) ? k.id : c!.id }) }]
       : []),

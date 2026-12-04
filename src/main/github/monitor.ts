@@ -523,6 +523,7 @@ export class GitHubPrMonitor implements Monitor {
     }
 
     const events: PrEvent[] = [];
+    let resolved = 0;
     for (const r of rows) {
       // No awaits in this loop, so this check can't race a merge/close/push handler.
       const local = repos.prs.localChangeAt(r.id);
@@ -544,6 +545,15 @@ export class GitHubPrMonitor implements Monitor {
             requestInfo: requests.get(r.cur.nodeId),
           }),
         );
+      }
+      // Auto-resolve on state change: a new head clears CI and
+      // conflict rows; a review request that went away (submitted or withdrawn) clears its row.
+      if (r.prev && baselineAt) {
+        let n = 0;
+        if (r.prev.headSha && r.cur.headSha !== r.prev.headSha) n += repos.notifications.resolveKinds(r.id, ['pr_ci_failed', 'pr_merge_conflict']);
+        if (r.prev.myReviewRequested && !r.cur.myReviewRequested)
+          n += repos.notifications.resolveKinds(r.id, ['pr_review_requested', 'pr_review_requested_team']);
+        if (n) resolved += n;
       }
       const pr = r.cur;
       repos.prs.upsert(
@@ -581,8 +591,11 @@ export class GitHubPrMonitor implements Monitor {
       if (act) repos.prs.setActivity(r.id, activityBaseline(act), now);
     }
 
-    // My PRs that left the open set: merged or closed (informational, fades after 24 h).
-    const gone = repos.prs.closeUnseen(now).filter((p) => p.isMine && p.nodeId);
+    // PRs that left the open set. Others' PRs (merged, closed, or no longer requested of me):
+    // their rows are done. Mine: merged or closed (informational, fades after 24 h).
+    const left = repos.prs.closeUnseen(now);
+    for (const p of left) if (!p.isMine && baselineAt) resolved += repos.notifications.resolveBySource(p.id, 'pr_');
+    const gone = left.filter((p) => p.isMine && p.nodeId);
     if (gone.length && baselineAt) {
       try {
         const finals = await gh.prActivity(gone.map((p) => p.nodeId!));
@@ -591,6 +604,8 @@ export class GitHubPrMonitor implements Monitor {
           if (!f || f.state === 'OPEN') continue;
           const merged = f.state === 'MERGED';
           repos.prs.setFinalState(p.id, merged ? 'merged' : 'closed');
+          // Merged or closed: everything about the PR is done.
+          resolved += repos.notifications.resolveBySource(p.id, 'pr_');
           events.push({
             kind: merged ? 'pr_merged' : 'pr_closed',
             pr: p,
@@ -628,7 +643,7 @@ export class GitHubPrMonitor implements Monitor {
     }
 
     for (const e of events) this.raise(e, now, settings);
-    if (events.length) this.deps.notifier?.changed?.();
+    if (events.length || resolved) this.deps.notifier?.changed?.();
     if (!baselineAt) repos.settings.set('github_baseline_at', String(now));
     repos.settings.set('github_last_poll_at', String(now));
     this.state = { ...this.state, lastPollAt: now, lastPollError: pollError };
@@ -645,7 +660,16 @@ export class GitHubPrMonitor implements Monitor {
     if (!byNode.size) return;
     const counts = await gh.unresolvedCounts([...byNode.keys()]);
     const at = Date.now();
-    for (const [nodeId, n] of counts) repos.prs.setUnresolved(byNode.get(nodeId)!, n, at);
+    const before = repos.prs.threadCounts();
+    let resolved = 0;
+    for (const [nodeId, n] of counts) {
+      const id = byNode.get(nodeId)!;
+      repos.prs.setUnresolved(id, n, at);
+      // Every thread resolved: the comment rows about this PR are done.
+      const was = before.get(id)?.unresolved;
+      if (n === 0 && was !== null && was !== undefined && was > 0) resolved += repos.notifications.resolveKinds(id, ['pr_new_comment', 'pr_bot_comments']);
+    }
+    if (resolved) this.deps.notifier?.changed?.();
   }
 
   /**

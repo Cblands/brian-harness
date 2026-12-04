@@ -219,6 +219,8 @@ export class CommentReviewer {
       actions,
       errorText: parseError,
     });
+    // The comment review covers the bot comments that were waiting for one.
+    if (repos.notifications.resolveKinds(pr.id, ['pr_bot_comments'])) this.deps.notifier.changed?.();
     this.deps.notifier.notify({
       sourceKind: 'pr_comment_review_ready',
       sourceId: review.id,

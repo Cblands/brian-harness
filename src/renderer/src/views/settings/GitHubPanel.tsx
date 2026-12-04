@@ -8,6 +8,8 @@ import { useIpcQuery } from '../../hooks/useIpcQuery';
 import { useSettings } from '../../hooks/useSettings';
 import { useData } from '../../stores/data';
 import { ListEditor, MyTeams, People } from './GitHubPeople';
+import { InboxSuggestions } from './InboxSuggestions';
+import { MutesCard } from './MutesCard';
 
 export function GitHubPanel() {
   const { showError, navigate } = useData();
@@ -107,7 +109,9 @@ export function GitHubPanel() {
           <input type="checkbox" checked={g.starredAttention} onChange={(e) => void save({ starredAttention: e.target.checked })} />
           Any event on a starred teammate's PR goes to Attention (new PR, review requested, approvals, comments)
         </label>
+        <InboxSuggestions tiers={g.inboxTiers} onMove={(kind, tier) => void save({ inboxTiers: { [kind]: tier } })} />
       </div>
+      <MutesCard />
       <div className="card stack">
         <strong>Polling and reviews</strong>
         <div className="row wrap small">

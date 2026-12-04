@@ -15,4 +15,6 @@ export interface GeneralSettings {
   limitSkipThreshold: number;
   /** Read-only: where the database and CLI account dirs live. */
   dataDir: string;
+  /** Banners are suppressed in quiet hours; items still accrue. */
+  quietHours: import('../quietHours').QuietHours;
 }

@@ -27,6 +27,27 @@ export interface InboxItem {
   updatedAt: number | null;
   /** The PR the item is about (for the "Review comments" action). */
   prId?: string;
+  /** One-row-per-PR items: the open events folded into the row (the row's drawer), newest first. */
+  events?: { id: string; kind: string; title: string; body: string; tier: InboxTier; at: number }[];
+  /** PR rows: what Mute can target. */
+  mute?: { prId: string; repo: string; author: string | null };
   /** Proposal rows: what Approve would run, and whether the kind's level lets it run now. */
   proposal?: { id: string; taskKind: string; level: AutonomyLevel; preview: string; expiresAt: number | null };
+}
+
+export interface MuteInfo {
+  id: string;
+  kind: 'pr' | 'repo' | 'author';
+  value: string;
+  until: number | null;
+}
+
+/** Metrics' Inbox panel: per kind over 30 days, and whether it's noise worth moving. */
+export interface InboxLearnRow {
+  kind: string;
+  raised: number;
+  opened: number;
+  resolvedUnopened: number;
+  /** < 20% opened with ≥ 10 raised. */
+  suggest: boolean;
 }

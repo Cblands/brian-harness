@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { InboxItem, NavTarget } from '@shared/types';
 import { api, formatTime } from '../api';
 import { useIpcQuery } from '../hooks/useIpcQuery';
@@ -7,16 +7,29 @@ import { approveProposal } from '../views/Autonomy';
 import { Markdown } from './Markdown';
 
 /** Shared by the Inbox view and the tray popover. */
+type SourceFilter = 'all' | 'prs' | 'proposals' | 'agents' | 'other';
+const FILTERS: { id: SourceFilter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'prs', label: 'PRs' },
+  { id: 'proposals', label: 'Proposals' },
+  { id: 'agents', label: 'Agents' },
+  { id: 'other', label: 'Other' },
+];
+const sourceOf = (it: InboxItem): SourceFilter =>
+  it.id.startsWith('proposal:') ? 'proposals' : it.id.startsWith('agent_run:') ? 'agents' : it.sourceKind.startsWith('pr_') ? 'prs' : 'other';
+
 export function InboxList({ compact = false, limit, onOpen }: { compact?: boolean; limit?: number; onOpen(target: NavTarget): void }) {
   const { showError, notify } = useData();
-  const { data: items, reload: load } = useIpcQuery('inbox:list', { on: 'inbox:changed', onError: showError });
+  const { data: all, reload: load } = useIpcQuery('inbox:list', { on: 'inbox:changed', onError: showError });
+  const [filter, setFilter] = useState<SourceFilter>('all');
 
   useEffect(() => {
     window.addEventListener('focus', load);
     return () => window.removeEventListener('focus', load);
   }, [load]);
 
-  if (!items) return null;
+  if (!all) return null;
+  const items = compact || filter === 'all' ? all : all.filter((it) => sourceOf(it) === filter);
   const attention = items.filter((it) => it.tier === 'attention');
   const activity = items.filter((it) => it.tier === 'activity');
   const act = (p: Promise<unknown>) => p.then(load).catch(showError);
@@ -40,7 +53,7 @@ export function InboxList({ compact = false, limit, onOpen }: { compact?: boolea
       </div>
     );
   }
-  // Mark all as read: the rows shown, proposals excepted (they need a decision).
+  // Mark all as read: the rows shown (current filter), proposals excepted (they need a decision).
   const readable = items.filter((it) => !it.proposal);
   const markAll = () =>
     act(
@@ -50,7 +63,18 @@ export function InboxList({ compact = false, limit, onOpen }: { compact?: boolea
     );
   return (
     <div>
-      <div className="row" style={{ padding: '8px 12px' }}>
+      <div className="row inbox-filter" style={{ padding: '8px 12px' }}>
+        <div className="seg" role="radiogroup" aria-label="Inbox source">
+          {FILTERS.map((f) => {
+            const n = f.id === 'all' ? all.length : all.filter((it) => sourceOf(it) === f.id).length;
+            return (
+              <button key={f.id} role="radio" aria-checked={filter === f.id} className={filter === f.id ? 'on' : ''} onClick={() => setFilter(f.id)}>
+                {f.label}
+                {n ? ` ${n}` : ''}
+              </button>
+            );
+          })}
+        </div>
         <span className="spacer" />
         <button disabled={!readable.length} onClick={markAll} title="Acknowledge every row shown here (proposals stay: they need Approve or Reject)">
           Mark all as read
@@ -84,6 +108,7 @@ export function InboxList({ compact = false, limit, onOpen }: { compact?: boolea
 
 function Row({ it, compact, onOpen, act }: { it: InboxItem; compact: boolean; onOpen(target: NavTarget): void; act(p: Promise<unknown>): void }) {
   const prId = it.prId ?? (it.target?.view === 'prs' ? it.target.prId : undefined);
+  const opened = () => void api.invoke('inbox:opened', { id: it.id }).catch(() => {});
   return (
     <div className={`inbox-item${it.priority === 'low' || it.tier === 'activity' ? ' low' : ''}`} data-kind={it.sourceKind}>
       <div className="body">
@@ -94,6 +119,17 @@ function Row({ it, compact, onOpen, act }: { it: InboxItem; compact: boolean; on
           {it.updatedAt ? ' (updated)' : ''}
           {it.proposal?.expiresAt ? ` · expires ${formatTime(it.proposal.expiresAt)}` : ''}
         </div>
+        {it.events && it.events.length > 1 && !compact && (
+          <details className="small inbox-events">
+            <summary>{it.events.length} events</summary>
+            {it.events.map((e) => (
+              <div key={e.id} className={e.tier === 'activity' ? 'muted' : ''}>
+                {formatTime(e.at)} · {e.title}
+                {e.body && e.body !== e.title ? <span className="muted"> · {e.body}</span> : null}
+              </div>
+            ))}
+          </details>
+        )}
         {it.proposal && !compact && (
           <details className="small proposal-preview">
             <summary>What it will do</summary>
@@ -134,6 +170,7 @@ function Row({ it, compact, onOpen, act }: { it: InboxItem; compact: boolean; on
         {it.target && it.actions.includes('open') && (
           <button
             onClick={() => {
+              opened();
               onOpen(it.target!);
               if (it.openResolves) act(api.invoke('inbox:resolve', { id: it.id }));
             }}
@@ -148,13 +185,16 @@ function Row({ it, compact, onOpen, act }: { it: InboxItem; compact: boolean; on
             target="_blank"
             rel="noreferrer"
             title="Open on GitHub (acknowledges this PR's items)"
-            onClick={() => act(prId ? api.invoke('prs:seen', { prId }) : api.invoke('inbox:resolve', { id: it.id }))}
+            onClick={() => {
+              opened();
+              act(prId ? api.invoke('prs:seen', { prId }) : api.invoke('inbox:resolve', { id: it.id }));
+            }}
           >
             GitHub ↗
           </a>
         )}
         <button title={it.resolveLabel} onClick={() => act(api.invoke('inbox:resolve', { id: it.id }))}>
-          {compact ? '✓' : it.resolveLabel}
+          {compact && !it.proposal ? '✓' : it.resolveLabel}
         </button>
       </div>
     </div>

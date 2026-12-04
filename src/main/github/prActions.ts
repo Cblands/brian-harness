@@ -78,6 +78,7 @@ export class PrActions {
     this.deps.repos.audit.record({ ...audit, result: 'ok', detail: pr.url });
     // GitHub confirmed: drop it from the open list now; the background poll only confirms.
     this.deps.repos.prs.markClosed(pr.id, final, Date.now());
+    this.deps.repos.notifications.resolveBySource(pr.id, 'pr_');
     this.deps.onChanged();
     void this.deps.afterWrite().catch(() => {});
   }

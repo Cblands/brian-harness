@@ -14,23 +14,53 @@ export interface InboxSource {
   resolve(localId: string): void;
   /** Earliest future time at which count() may change without a write (auto-resolve, proposal expiry). */
   nextChangeAt(now: number): number | null;
+  /** The user opened the item (optional; Metrics' opened rate). */
+  opened?(localId: string): void;
 }
 
+/** A stored notification that is about one PR (grouped into that PR's inbox row). */
+function isPrEvent(n: NotificationRow): boolean {
+  return n.sourceKind.startsWith('pr_') && n.target?.view === 'prs' && !!n.sourceId;
+}
+
+/** Row wording for event kinds, used in a PR row's summary line. */
+const SHORT: Record<string, string> = {
+  pr_review_requested: 'review requested from you',
+  pr_review_requested_team: 'review requested from your team',
+  pr_new_team_pr: 'new PR',
+  pr_changes_requested: 'changes requested',
+  pr_approved: 'approved',
+  pr_ready_to_merge: 'ready to merge',
+  pr_ci_failed: 'CI failed',
+  pr_merge_conflict: 'merge conflict',
+  pr_merged: 'merged',
+  pr_closed: 'closed',
+};
+
+/**
+ * Stored notifications as inbox rows. Events about one PR fold into one row: its title is the
+ * PR, its body sums up the open events, its tier is the highest of them, and its drawer lists
+ * each event. Resolving or opening the row acts on all of its events. Other notifications are
+ * one row each.
+ */
 export class NotificationsSource implements InboxSource {
   readonly kind = 'notification';
   constructor(private readonly repos: Repos) {}
 
   list(now: number): InboxItem[] {
-    return this.repos.notifications.listOpen(now).map((n) => this.single(n));
+    const rows = this.repos.notifications.listOpen(now);
+    const groups = new Map<string, NotificationRow[]>();
+    const items: InboxItem[] = [];
+    for (const n of rows) {
+      if (isPrEvent(n)) groups.set(n.sourceId!, [...(groups.get(n.sourceId!) ?? []), n]);
+      else items.push(this.single(n));
+    }
+    for (const [prId, events] of groups) items.push(this.prRow(prId, events));
+    return items;
   }
 
   private single(n: NotificationRow): InboxItem {
-    // PR activity items deep-link to the PR row; they resolve on Ack or when the PR is opened
-    // on GitHub, not merely by jumping to the row.
-    const prItem = n.target?.view === 'prs' && !!n.target.prId;
     const pr = n.target?.view === 'prs' && n.target.prId ? this.repos.prs.get(n.target.prId) : null;
-    const actions: InboxItem['actions'] = n.target ? ['open'] : [];
-    if (n.sourceKind === 'pr_bot_comments' && pr) actions.unshift('review_comments');
     return {
       id: `${this.kind}:${n.id}`,
       sourceKind: n.sourceKind,
@@ -38,13 +68,51 @@ export class NotificationsSource implements InboxSource {
       body: n.body,
       createdAt: n.createdAt,
       updatedAt: n.updatedAt,
-      actions,
+      actions: n.target ? ['open'] : [],
       target: n.target,
       priority: n.priority,
       tier: n.tier,
-      openResolves: !prItem,
+      openResolves: true,
       resolveLabel: 'Ack',
       ...(pr ? { externalUrl: pr.url, prId: pr.id } : {}),
+    };
+  }
+
+  private prRow(prId: string, events: NotificationRow[]): InboxItem {
+    const pr = this.repos.prs.get(prId);
+    const newest = events.reduce((a, b) => ((b.updatedAt ?? b.createdAt) > (a.updatedAt ?? a.createdAt) ? b : a));
+    const attention = events.some((e) => e.tier === 'attention');
+    // The most important event names the row: newest attention event, else newest.
+    const lead = [...events].sort(
+      (a, b) => Number(b.tier === 'attention') - Number(a.tier === 'attention') || (b.updatedAt ?? b.createdAt) - (a.updatedAt ?? a.createdAt),
+    )[0]!;
+    const parts = events.map((e) => {
+      if (e.sourceKind === 'pr_new_comment' || e.sourceKind === 'pr_bot_comments' || e.sourceKind === 'pr_bot_review')
+        return e.title.replace(/:\s*\S+#\d+\s*$/, '');
+      if (e.sourceKind === 'pr_approved' || e.sourceKind === 'pr_changes_requested')
+        return e.title.replace(/:\s*\S+#\d+\s*$/, '').replace(/^\w/, (c) => c.toLowerCase());
+      return SHORT[e.sourceKind] ?? e.title;
+    });
+    const actions: InboxItem['actions'] = ['open'];
+    if (pr && events.some((e) => e.sourceKind === 'pr_bot_comments')) actions.unshift('review_comments');
+    return {
+      id: `${this.kind}:pr:${prId}`,
+      sourceKind: lead.sourceKind,
+      title: pr ? `${pr.repo}#${pr.number}: ${pr.title}` : prId,
+      body: [...new Set(parts)].join(' · '),
+      createdAt: Math.min(...events.map((e) => e.createdAt)),
+      updatedAt: events.length > 1 || newest.updatedAt ? (newest.updatedAt ?? newest.createdAt) : null,
+      actions,
+      target: { view: 'prs', prId },
+      priority: events.every((e) => e.priority === 'low') ? 'low' : 'normal',
+      tier: attention ? 'attention' : 'activity',
+      openResolves: false,
+      resolveLabel: 'Ack',
+      ...(pr ? { externalUrl: pr.url, prId: pr.id } : { prId }),
+      events: events
+        .map((e) => ({ id: e.id, kind: e.sourceKind, title: e.title, body: e.body, tier: e.tier, at: e.updatedAt ?? e.createdAt }))
+        .sort((a, b) => b.at - a.at),
+      mute: { prId, repo: pr?.repo ?? prId.split('#')[0]!, author: pr?.authorLogin ?? null },
     };
   }
 
@@ -52,7 +120,13 @@ export class NotificationsSource implements InboxSource {
     return this.repos.notifications.countOpen(now, 'attention');
   }
   resolve(localId: string) {
-    this.repos.notifications.markRead(localId);
+    if (localId.startsWith('pr:')) this.repos.notifications.resolveBySource(localId.slice(3), 'pr_');
+    else this.repos.notifications.markRead(localId);
+  }
+  /** The user opened the row (for Metrics' opened rate). */
+  opened(localId: string) {
+    if (localId.startsWith('pr:')) this.repos.notifications.markOpenedBySource(localId.slice(3), 'pr_');
+    else this.repos.notifications.markOpened([localId]);
   }
   nextChangeAt(now: number) {
     return this.repos.notifications.nextAutoResolveAt(now);
@@ -195,6 +269,11 @@ export class Inbox {
     }
     if (n) this.changed(true);
     return n;
+  }
+
+  opened(id: string): void {
+    const { source, localId } = this.route(id);
+    source.opened?.(localId);
   }
 
   /** Recounts, notifies listeners when the count moved, and re-arms the next-change timer. */

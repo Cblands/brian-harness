@@ -1238,6 +1238,12 @@ details.tool-call pre {
 .file-chip {
   margin: 4px 6px 4px 0;
 }
+.inbox-events {
+  margin-top: 4px;
+}
+.inbox-events div {
+  padding: 1px 0;
+}
 
 /* A failed PR refresh */
 .poll-error {

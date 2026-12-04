@@ -2,6 +2,25 @@ import type { PrListItem } from '@shared/types';
 import { api } from '../../api';
 import { levelOf, useData } from '../../stores/data';
 import { confirmWrite } from '../Autonomy';
+import type { MenuItem } from './shared';
+
+/** Mute this PR, its repo or its author for a week (its future events go to Activity). */
+export function muteItems(p: PrListItem): MenuItem[] {
+  const { notify, showError } = useData.getState();
+  const mute = (kind: 'pr' | 'repo' | 'author', value: string, label: string) =>
+    api
+      .invoke('mutes:add', { kind, value, days: 7 })
+      .then(() => notify(`Muted ${label} for a week`))
+      .catch(showError);
+  return [
+    'sep',
+    { key: 'mute-pr', label: 'Mute this PR for a week', hint: 'its events go to Activity', run: () => void mute('pr', p.id, `${p.repo}#${p.number}`) },
+    { key: 'mute-repo', label: `Mute ${p.repo} for a week`, run: () => void mute('repo', p.repo, p.repo) },
+    ...(p.authorLogin && !p.isMine
+      ? [{ key: 'mute-author', label: `Mute @${p.authorLogin} for a week`, run: () => void mute('author', p.authorLogin!, `@${p.authorLogin}`) }]
+      : []),
+  ];
+}
 
 export function openOnGitHub(p: PrListItem): void {
   void api.invoke('prs:seen', { prId: p.id });

@@ -1,5 +1,6 @@
 import type { GeneralSettings, ThemePref } from '@shared/types';
 import type { settingsRequests } from '@shared/ipc/settings';
+import { readQuietHours } from '../../inbox/notifications';
 import type { AreaHandlers, HandlerDeps } from './deps';
 
 export function settingsHandlers(d: HandlerDeps) {
@@ -16,6 +17,7 @@ export function settingsHandlers(d: HandlerDeps) {
       claudeUsageProbe: get('claude_usage_probe') !== '0',
       limitSkipThreshold: Number(get('limit_skip_threshold') ?? 0.95),
       dataDir: d.ctx.userDataDir,
+      quietHours: readQuietHours(repos),
     };
   };
 
@@ -31,6 +33,7 @@ export function settingsHandlers(d: HandlerDeps) {
         limitSkipThreshold: 'limit_skip_threshold',
       };
       for (const [k, v] of Object.entries(r)) if (keys[k] && v !== undefined) repos.settings.set(keys[k], v === null ? '' : String(v));
+      if (r.quietHours) repos.settings.set('inbox_quiet_hours', JSON.stringify(r.quietHours));
       if (r.claudeUsageProbe !== undefined) repos.settings.set('claude_usage_probe', r.claudeUsageProbe ? '1' : '0');
       if (r.usageSyncMinutes !== undefined) d.usageSync.schedule(60_000);
       return general();

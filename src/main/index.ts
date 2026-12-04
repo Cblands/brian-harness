@@ -104,7 +104,7 @@ app.whenReady().then(() => {
   usageSync.schedule();
   rescheduleGitHub();
 
-  installTestHooks({ core, tray, bus, paths });
+  installTestHooks({ core, tray, notifier, bus, paths });
 
   // ---- Lifecycle ----
   app.on('activate', () => windows.openMain());

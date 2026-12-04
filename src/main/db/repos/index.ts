@@ -38,7 +38,7 @@ export function createRepos(db: DB) {
   const { processes } = createProcessesRepo(db);
   const { audit } = createAuditRepo(db);
   const { brainNotes } = createBrainNotesRepo(db);
-  const { notifications } = createNotificationsRepo(db);
+  const { notifications, mutes } = createNotificationsRepo(db);
   const { settings } = createSettingsRepo(db);
   const { search } = createSearchRepo(db);
 
@@ -67,6 +67,7 @@ export function createRepos(db: DB) {
     audit,
     brainNotes,
     notifications,
+    mutes,
     settings,
     search,
   };

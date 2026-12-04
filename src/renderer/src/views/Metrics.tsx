@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { MetricsBreakdownRow, MetricsSummary } from '@shared/types';
 import { api } from '../api';
 import { useData } from '../stores/data';
+import type { InboxLearnRow } from '@shared/types';
 
 type Range = '7d' | '30d' | '90d' | 'all';
 const RANGE_DAYS: Record<Exclude<Range, 'all'>, number> = { '7d': 7, '30d': 30, '90d': 90 };
@@ -101,6 +102,8 @@ export function MetricsView() {
       </div>
       <Breakdown rows={m?.breakdowns[by] ?? []} />
 
+      <InboxPanel />
+
       <h2>Events</h2>
       <table className="events">
         <thead>
@@ -175,4 +178,48 @@ function formatDuration(ms: number): string {
   if (ms < 60_000) return `${Math.round(ms / 1000)}s`;
   if (ms < 3_600_000) return `${Math.round(ms / 60_000)}m`;
   return `${(ms / 3_600_000).toFixed(1)}h`;
+}
+
+/** Inbox: per kind over 30 days, raised vs opened vs resolved without opening. */
+function InboxPanel() {
+  const [rows, setRows] = useState<InboxLearnRow[]>([]);
+  useEffect(() => {
+    api
+      .invoke('inbox:learn')
+      .then(setRows)
+      .catch(() => {});
+  }, []);
+  return (
+    <>
+      <h2>Inbox (last 30 days)</h2>
+      {rows.length === 0 ? (
+        <div className="muted small">Nothing raised yet.</div>
+      ) : (
+        <table className="events" data-testid="inbox-learn">
+          <thead>
+            <tr>
+              <th>Kind</th>
+              <th className="num">Raised</th>
+              <th className="num">Opened</th>
+              <th className="num">Resolved unopened</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.kind}>
+                <td>{r.kind.replace(/_/g, ' ')}</td>
+                <td className="num">{r.raised}</td>
+                <td className="num">
+                  {r.opened} <span className="muted small">({Math.round((r.opened / r.raised) * 100)}%)</span>
+                </td>
+                <td className="num">{r.resolvedUnopened}</td>
+                <td className="small muted">{r.suggest ? 'rarely opened: consider Activity or Off (Settings › GitHub)' : ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </>
+  );
 }

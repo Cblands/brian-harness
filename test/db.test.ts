@@ -5,7 +5,7 @@ import { testDb } from './helpers/db';
 describe('database', () => {
   it('migrates to the latest version and seeds models, personas, settings', () => {
     const { db, repos } = testDb();
-    expect(db.pragma('user_version', { simple: true })).toBe(20);
+    expect(db.pragma('user_version', { simple: true })).toBe(21);
     expect(repos.models.get('anthropic', 'claude-sonnet-5')?.inPrice).toBe(2);
     expect(repos.personas.list().length).toBeGreaterThanOrEqual(1);
     expect(repos.settings.get('cheap_model_id')).toBe('claude-haiku-4-5');

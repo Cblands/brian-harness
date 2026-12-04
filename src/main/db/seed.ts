@@ -124,6 +124,7 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   github_starred: '[]',
   github_team_members: '',
   github_baseline_at: '',
+  inbox_quiet_hours: JSON.stringify({ enabled: true, start: '19:00', end: '08:00', weekends: true }),
   pr_review_account_id: '',
   pr_review_provider_id: '',
   pr_review_model_id: '',

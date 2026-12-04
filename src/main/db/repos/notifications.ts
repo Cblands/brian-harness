@@ -19,6 +19,7 @@ export interface NotificationRow {
   tier: InboxTier;
   updatedAt: number | null;
   meta: Record<string, unknown> | null;
+  openedAt: number | null;
 }
 
 function toNotification(r: Row): NotificationRow {
@@ -37,8 +38,12 @@ function toNotification(r: Row): NotificationRow {
     tier: (str(r.tier) as InboxTier | null) ?? 'attention',
     updatedAt: num(r.updated_at),
     meta: r.meta_json ? (JSON.parse(String(r.meta_json)) as Record<string, unknown>) : null,
+    openedAt: num(r.opened_at),
   };
 }
+
+/** A notification that is about one PR (grouped into that PR's inbox row). */
+export const PR_ROW_SQL = `(source_kind LIKE 'pr\\_%' ESCAPE '\\' AND json_extract(target_json, '$.view') = 'prs' AND source_id IS NOT NULL)`;
 
 export function createNotificationsRepo(db: DB) {
   const notifications = {
@@ -121,16 +126,53 @@ export function createNotificationsRepo(db: DB) {
           .all(now) as Row[]
       ).map(toNotification);
     },
-    /** Open items; `tier` narrows to one tier (the badge counts attention only). */
+    /**
+     * Open inbox rows; `tier` narrows to one tier (the badge counts attention only). Events
+     * about one PR are one row (grouped as the inbox shows them).
+     */
     countOpen(now: number, tier?: InboxTier): number {
       return (
         db
           .prepare(
-            `SELECT COUNT(*) AS n FROM notifications
+            `SELECT COUNT(DISTINCT CASE WHEN ${PR_ROW_SQL} THEN 'pr:' || source_id ELSE id END) AS n FROM notifications
              WHERE read_at IS NULL AND (auto_resolve_at IS NULL OR auto_resolve_at > ?) AND (? IS NULL OR tier = ?)`,
           )
           .get(now, tier ?? null, tier ?? null) as { n: number }
       ).n;
+    },
+    /** The user opened the item (or its PR on GitHub): Metrics' "opened" rate. */
+    markOpened(ids: string[]): void {
+      const stmt = db.prepare('UPDATE notifications SET opened_at = COALESCE(opened_at, ?) WHERE id = ?');
+      const now = Date.now();
+      db.transaction(() => ids.forEach((id) => stmt.run(now, id)))();
+    },
+    markOpenedBySource(sourceId: string, kindPrefix: string): void {
+      db.prepare(`UPDATE notifications SET opened_at = COALESCE(opened_at, ?) WHERE source_id = ? AND read_at IS NULL AND source_kind LIKE ? || '%'`).run(
+        Date.now(),
+        sourceId,
+        kindPrefix,
+      );
+    },
+    /** Per kind since `since`: raised, opened, and resolved without being opened. */
+    learn(since: number): { kind: string; raised: number; opened: number; resolvedUnopened: number }[] {
+      return (
+        db
+          .prepare(
+            `SELECT source_kind AS kind, COUNT(*) AS raised, SUM(opened_at IS NOT NULL) AS opened,
+                    SUM(read_at IS NOT NULL AND opened_at IS NULL) AS unopened
+             FROM notifications WHERE created_at >= ? GROUP BY source_kind ORDER BY raised DESC`,
+          )
+          .all(since) as { kind: string; raised: number; opened: number; unopened: number }[]
+      ).map((r) => ({ kind: r.kind, raised: r.raised, opened: r.opened, resolvedUnopened: r.unopened }));
+    },
+    /** Moves open attention rows about these PRs to activity (after a mute). */
+    demotePrs(prIds: string[]): number {
+      if (!prIds.length) return 0;
+      return db
+        .prepare(
+          `UPDATE notifications SET tier = 'activity' WHERE read_at IS NULL AND tier = 'attention' AND ${PR_ROW_SQL} AND source_id IN (${prIds.map(() => '?').join(',')})`,
+        )
+        .run(...prIds).changes;
     },
     /** Earliest future auto-resolve time, so the inbox can schedule a recount. */
     nextAutoResolveAt(now: number): number | null {
@@ -160,5 +202,31 @@ export function createNotificationsRepo(db: DB) {
     },
   };
 
-  return { notifications };
+  const mutes = {
+    list(now = Date.now()): { id: string; kind: 'pr' | 'repo' | 'author'; value: string; until: number | null }[] {
+      return (db.prepare('SELECT * FROM mutes WHERE until IS NULL OR until > ? ORDER BY created_at DESC').all(now) as Row[]).map((r) => ({
+        id: String(r.id),
+        kind: r.kind as 'pr' | 'repo' | 'author',
+        value: String(r.value),
+        until: num(r.until),
+      }));
+    },
+    add(kind: 'pr' | 'repo' | 'author', value: string, until: number | null): void {
+      db.prepare(
+        'INSERT INTO mutes (id, kind, value, until, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (kind, value) DO UPDATE SET until = excluded.until',
+      ).run(ulid(), kind, value, until, Date.now());
+    },
+    remove(id: string): void {
+      db.prepare('DELETE FROM mutes WHERE id = ?').run(id);
+    },
+    /** Whether a PR is muted (itself, its repo, or its author). */
+    matches(p: { prId: string; repo: string; author: string | null }, now = Date.now()): boolean {
+      return !!db
+        .prepare(
+          `SELECT 1 FROM mutes WHERE (until IS NULL OR until > ?) AND ((kind = 'pr' AND value = ?) OR (kind = 'repo' AND value = ? COLLATE NOCASE) OR (kind = 'author' AND value = ? COLLATE NOCASE)) LIMIT 1`,
+        )
+        .get(now, p.prId, p.repo, p.author ?? '');
+    },
+  };
+  return { notifications, mutes };
 }

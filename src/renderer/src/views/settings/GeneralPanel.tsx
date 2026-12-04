@@ -26,6 +26,37 @@ export function GeneralPanel() {
         <ThemeSwitch />
       </div>
       <ToolsCard />
+      <div className="card stack" data-testid="quiet-hours">
+        <strong>Quiet hours</strong>
+        <span className="muted small">No banners in quiet hours; items still arrive in the Inbox and the badge still counts them.</span>
+        <div className="row wrap small">
+          <label className="row">
+            <input type="checkbox" checked={g.quietHours.enabled} onChange={(e) => void save({ quietHours: { ...g.quietHours, enabled: e.target.checked } })} />
+            Quiet from
+          </label>
+          <input
+            aria-label="Quiet hours start"
+            type="time"
+            value={g.quietHours.start}
+            onChange={(e) => e.target.value && void save({ quietHours: { ...g.quietHours, start: e.target.value } })}
+          />
+          to
+          <input
+            aria-label="Quiet hours end"
+            type="time"
+            value={g.quietHours.end}
+            onChange={(e) => e.target.value && void save({ quietHours: { ...g.quietHours, end: e.target.value } })}
+          />
+          <label className="row">
+            <input
+              type="checkbox"
+              checked={g.quietHours.weekends}
+              onChange={(e) => void save({ quietHours: { ...g.quietHours, weekends: e.target.checked } })}
+            />
+            and all weekend
+          </label>
+        </div>
+      </div>
       <div className="card stack">
         <strong>Usage sync and failover</strong>
         <span className="muted small">

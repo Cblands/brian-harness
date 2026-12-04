@@ -1,12 +1,19 @@
 import type { EventBus } from '../agents/events';
+import type { NotificationCenter } from '../inbox/notifications';
 import type { Tracker } from '../metrics/metrics';
 import type { Core } from './context';
 import type { HarnessTray } from './tray';
 
 /** Test builds only (BRIAN_TEST=1): `globalThis.__harnessTest`, read by the end-to-end smoke suite. */
-export function installTestHooks(d: { core: Core; tray: HarnessTray; bus: EventBus; paths: { preload: string; rendererFile: string } }): void {
+export function installTestHooks(d: {
+  core: Core;
+  tray: HarnessTray;
+  notifier: NotificationCenter;
+  bus: EventBus;
+  paths: { preload: string; rendererFile: string };
+}): void {
   const { db, repos, tracker, procs } = d.core;
-  const { tray, bus, paths } = d;
+  const { tray, notifier, bus, paths } = d;
 
   if (process.env.BRIAN_TEST === '1') {
     // Read-only hooks for e2e/smoke.mjs (Playwright evaluates in the main process).
@@ -16,6 +23,7 @@ export function installTestHooks(d: { core: Core; tray: HarnessTray; bus: EventB
       trackAt: (kind: Parameters<Tracker['track']>[0], at: number) => tracker.track(kind, { at, meta: { test: true } }),
       // Simulates "a new commit was pushed after the review" without pushing to anyone's PR.
       ageReviewHead: (reviewId: string) => db.prepare("UPDATE pr_reviews SET head_sha = 'simulated-old-head' WHERE id = ?").run(reviewId).changes,
+      bannersShown: () => notifier.bannersShown,
       addNote: (title: string, body: string) => repos.brainNotes.create({ kind: 'note', title, body, sourceRef: null }).id,
       // Plays a bus event (as if a monitor saw it) for agent smoke checks.
       emitEvent: (e: Parameters<EventBus['emit']>[0]) => bus.emit(e),
