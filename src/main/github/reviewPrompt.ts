@@ -18,7 +18,8 @@ export function buildReviewPrompt(
   diff: string,
   maxChars: number,
   opts: {
-    agent?: { baseRef: string; mergeBase: string | null };
+    /** Agent mode. `git` says how the agent reaches git: Brian's repo_* tools (Claude Code) or its own shell (Codex). */
+    agent?: { baseRef: string; mergeBase: string | null; git: 'tools' | 'shell' };
     /** How the model reads a file's diff (with <path>); over `inlineMax` the diff is not inlined. */
     fetch?: { how: string; inlineMax: number };
     /** Threads still open from earlier reviews of this PR (not to be repeated). */
@@ -69,16 +70,15 @@ export function buildReviewPrompt(
   const already = openThreadsSection(opts.openThreads ?? []);
   if (fetchMode) {
     lines.push(fetchDiffSection(diff, opts.fetch!.how));
-    if (agent) lines.push('', agentReviewInstructions(agent.baseRef, agent.mergeBase));
+    if (agent) lines.push('', agentReviewInstructions(agent));
     if (already) lines.push('', already);
     lines.push('', REVIEW_DRAFT_INSTRUCTIONS);
     return { prompt: lines.join('\n'), truncated: false, notReviewed: [] };
   }
   if (truncated && agent) {
-    const from = agent.mergeBase ?? `origin/${agent.baseRef}`;
     lines.push(
       `The diff is ${diff.length.toLocaleString('en-US')} characters, so not every file is inlined below. Files NOT included: ${notReviewed.join(', ')}. ` +
-        `Read their changes with \`git diff ${from} HEAD -- <path>\` and review them like the rest; list under "Not reviewed" only what you genuinely could not look at.`,
+        `Read their changes with ${diffHow(agent)} and review them like the rest; list under "Not reviewed" only what you genuinely could not look at.`,
       '',
     );
   } else if (truncated) {
@@ -91,18 +91,32 @@ export function buildReviewPrompt(
   }
   lines.push('Each diff line starts with its line number in the new file (`L<n>` for removed lines, numbered in the old file). Cite those numbers.', '');
   lines.push('```diff', included.map((c) => numberDiff(c.text.trimEnd())).join('\n'), '```');
-  if (agent) lines.push('', agentReviewInstructions(agent.baseRef, agent.mergeBase));
+  if (agent) lines.push('', agentReviewInstructions(agent));
   if (already) lines.push('', already);
   lines.push('', REVIEW_DRAFT_INSTRUCTIONS);
   return { prompt: lines.join('\n'), truncated, notReviewed };
 }
 
+type AgentAccess = NonNullable<NonNullable<Parameters<typeof buildReviewPrompt>[4]>['agent']>;
+
+/** How an agent reads one file's changes: Brian's diff tool, or git in its own shell. */
+export function diffHow(agent: AgentAccess): string {
+  return agent.git === 'tools'
+    ? 'the `repo_diff` tool with {"path": "<path>"} (a list of paths reads several at once)'
+    : `\`git diff ${agent.mergeBase ?? `origin/${agent.baseRef}`} HEAD -- <path>\``;
+}
+
 /** Agent mode: the PR head is checked out in the working directory. */
-export function agentReviewInstructions(baseRef: string, mergeBase: string | null): string {
+function agentReviewInstructions(agent: AgentAccess): string {
+  const { baseRef, mergeBase } = agent;
+  const reading =
+    agent.git === 'tools'
+      ? 'Read, Grep and Glob for files; `repo_diff`, `repo_log`, `repo_show` and `repo_blame` for the changes and their history. There is no shell'
+      : 'Read, Grep, Glob, `git log`, `git show`, `git blame`, `git diff`, and `cat`, `head`, `tail`, `wc`, `ls`';
   return [
     '## Repository access',
     `The working directory is a read-only checkout of this PR's head. The base branch is \`${baseRef}\`${mergeBase ? ` (merge base ${mergeBase.slice(0, 12)})` : ''}.`,
-    'Use it to confirm or rule out every suspicion before writing it down: read changed files in full, and the callers, definitions, types, config and tests outside the diff (Read, Grep, Glob, `git log`, `git show`, `git blame`, `git diff`, and `cat`, `head`, `tail`, `wc`, `ls`).',
+    `Use it to confirm or rule out every suspicion before writing it down: read changed files in full, and the callers, definitions, types, config and tests outside the diff (${reading}).`,
     'For a range of lines use Read with an offset and limit (sed is not available). Only these folders are readable; files elsewhere on this Mac are not.',
     'Answer your own questions from the code where you can: a question the code answers becomes a confirmed finding or is dropped. Ask the author only what the code cannot tell you.',
     'Do not modify files. Do not run builds, tests or package managers. Line numbers in findings and comments are line numbers in the checked-out files (for removed lines, the `L` numbers in the diff).',

@@ -8,7 +8,7 @@ import { cliBaseEnv, which } from '../platform/shellEnv';
 import { windowsFromUnified } from '../usage/planUsage';
 import { runCapture, runNdjson } from './cliRunner';
 import { cliExitEvent, errorEventFromText } from './errors';
-import { cliConfigDir, type BackendContext, type ChatBackend, type PlanUsageResult, type TurnRequest, promptWithContext } from './types';
+import { cliConfigDir, type BackendContext, type ChatBackend, type McpLaunch, type PlanUsageResult, type TurnRequest, promptWithContext } from './types';
 
 // zod per line (plan risk: CLI stream schema drift). Unknown or malformed lines are skipped.
 const Init = z.object({ type: z.literal('system'), subtype: z.literal('init'), session_id: z.string(), model: z.string().optional() });
@@ -155,6 +155,71 @@ export function claudeMcpConfig(mcp: NonNullable<TurnRequest['mcp']>): string {
 export function skillPathRules(attachDir: string, skillsDir: string): string[] {
   const abs = (p: string) => `//${p.replace(/^\/+/, '')}/**`;
   return [`Read(${abs(attachDir)})`, `Read(${abs(skillsDir)})`, `Edit(${abs(attachDir)})`, `Write(${abs(attachDir)})`];
+}
+
+export interface ClaudeAgentOptions {
+  cwd: string;
+  prompt: string;
+  model: string | null;
+  appendSystem: string;
+  allowedTools: string[];
+  /** Tools offered at all (default: file edit tools plus Bash). */
+  tools?: string[];
+  /** Allow rules that may contain spaces (e.g. `Bash(npm test)`), passed in --settings. */
+  settingsAllow?: string[];
+  /** Deny rules (credentials), passed in --settings; deny wins over allow. */
+  settingsDeny?: string[];
+  /** More folders the agent may work in besides `cwd` (--add-dir). */
+  addDirs?: string[];
+  /** Brian's MCP server with the tools this run may call (its fixed-argument git tools). */
+  mcp?: McpLaunch | null;
+  effort?: string | null;
+}
+
+/**
+ * Arguments for an agent run. The working folder is a checkout, often of someone else's branch,
+ * and in `-p` mode Claude Code trusts the folder it starts in: a committed
+ * `.claude/settings.local.json` would have its hooks, `env` block and helper commands used. So:
+ * - only the user's own settings load (`--setting-sources user`), which leaves out the checkout's
+ *   settings files, its skills, commands and subagents, and its `.mcp.json`;
+ * - hooks are off for the run, whichever settings file defines them;
+ * - memory files under the run's folders (CLAUDE.md, CLAUDE.local.md) are excluded, so the
+ *   checkout cannot add instructions.
+ */
+export function claudeAgentArgs(opts: ClaudeAgentOptions): string[] {
+  const mcpTools = (opts.mcp?.tools ?? []).map((t) => `${BRIAN_MCP_PREFIX}${t}`);
+  const allowed = [...opts.allowedTools, ...mcpTools];
+  const settings = {
+    permissions: { allow: opts.settingsAllow ?? [], ...(opts.settingsDeny?.length ? { deny: opts.settingsDeny } : {}) },
+    disableAllHooks: true,
+    claudeMdExcludes: [opts.cwd, ...(opts.addDirs ?? [])].map((d) => `${d.replace(/\/+$/, '')}/**`),
+  };
+  const args = [
+    '-p',
+    '--output-format',
+    'stream-json',
+    '--verbose',
+    '--include-partial-messages', // text arrives only as partial deltas
+    '--permission-mode',
+    'dontAsk',
+    '--strict-mcp-config',
+    ...(opts.mcp && mcpTools.length ? ['--mcp-config', claudeMcpConfig(opts.mcp)] : []),
+    '--setting-sources',
+    'user',
+    '--tools',
+    (opts.tools ?? ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash']).join(','),
+    ...(allowed.length ? ['--allowedTools', allowed.join(',')] : []),
+    '--settings',
+    JSON.stringify(settings),
+    // `--add-dir=<dir>`: the option is variadic, so a separate value could swallow what follows.
+    ...(opts.addDirs ?? []).map((d) => `--add-dir=${d}`),
+    '--append-system-prompt',
+    opts.appendSystem,
+    '--no-session-persistence',
+  ];
+  if (opts.model) args.push('--model', opts.model);
+  if (opts.effort) args.push('--effort', opts.effort);
+  return args;
 }
 
 export function claudeArgs(req: TurnRequest, sessionId: string): string[] {
@@ -313,69 +378,24 @@ export class ClaudeCliBackend implements ChatBackend {
   }
 
   /**
-   * Runs Claude Code as a coding agent in `cwd` (a throwaway worktree): file tools plus the
-   * listed read-only git commands, pre-approved (dontAsk: anything else is refused). Only the
-   * worktree's local settings load, so a repo's own hooks don't run.
+   * Runs Claude Code as a coding agent in `cwd` (a throwaway worktree): the tools listed, with the
+   * listed rules pre-approved (dontAsk: anything else is refused). Nothing the checkout carries is
+   * loaded as configuration (see claudeAgentArgs).
    */
-  async *agent(
-    account: Account,
-    opts: {
-      cwd: string;
-      prompt: string;
-      model: string | null;
-      appendSystem: string;
-      allowedTools: string[];
-      /** Tools offered at all (default: file edit tools plus Bash). */
-      tools?: string[];
-      /** Allow rules that may contain spaces (e.g. `Bash(npm test)`), passed in --settings. */
-      settingsAllow?: string[];
-      /** Deny rules (credentials), passed in --settings; deny wins over allow. */
-      settingsDeny?: string[];
-      /** More folders the agent may work in besides `cwd` (--add-dir). */
-      addDirs?: string[];
-      effort?: string | null;
-    },
-    signal: AbortSignal,
-  ): AsyncIterable<StreamEvent> {
+  async *agent(account: Account, opts: ClaudeAgentOptions, signal: AbortSignal): AsyncIterable<StreamEvent> {
     const bin = await this.binary();
     if (!bin) {
       yield { type: 'error', kind: 'unavailable', message: 'claude CLI not found on PATH' };
       return;
     }
     const parser = new ClaudeStreamParser();
-    const args = [
-      '-p',
-      '--output-format',
-      'stream-json',
-      '--verbose',
-      '--include-partial-messages', // text arrives only as partial deltas
-      '--permission-mode',
-      'dontAsk',
-      '--strict-mcp-config',
-      '--setting-sources',
-      'local',
-      '--tools',
-      (opts.tools ?? ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash']).join(','),
-      ...(opts.allowedTools.length ? ['--allowedTools', opts.allowedTools.join(',')] : []),
-      ...(opts.settingsAllow?.length || opts.settingsDeny?.length
-        ? [
-            '--settings',
-            JSON.stringify({ permissions: { allow: opts.settingsAllow ?? [], ...(opts.settingsDeny?.length ? { deny: opts.settingsDeny } : {}) } }),
-          ]
-        : []),
-      // `--add-dir=<dir>`: the option is variadic, so a separate value could swallow what follows.
-      ...(opts.addDirs ?? []).map((d) => `--add-dir=${d}`),
-      '--append-system-prompt',
-      opts.appendSystem,
-      '--no-session-persistence',
-    ];
-    if (opts.model) args.push('--model', opts.model);
-    if (opts.effort) args.push('--effort', opts.effort);
     yield* runNdjson({
       procs: this.ctx.procs,
       command: bin,
-      args,
-      env: await this.env(account),
+      args: claudeAgentArgs(opts),
+      // Auto memory is kept per repository and loaded into later runs: a run that read a hostile
+      // pull request must not be able to leave notes for the next one.
+      env: { ...(await this.env(account)), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
       cwd: opts.cwd,
       stdin: opts.prompt,
       signal,
@@ -421,7 +441,7 @@ export class ClaudeCliBackend implements ChatBackend {
 
 /** Tool calls and failed tool results from an agent run's stream-json (for its process log). */
 export function agentToolEvents(obj: unknown): StreamEvent[] {
-  return chatToolEvents(obj, '').filter((e) => e.type !== 'tool_result' || e.isError);
+  return chatToolEvents(obj, BRIAN_MCP_PREFIX).filter((e) => e.type !== 'tool_result' || e.isError);
 }
 
 /** Every tool call and result in a chat turn's stream-json (MCP names shown without their prefix). */

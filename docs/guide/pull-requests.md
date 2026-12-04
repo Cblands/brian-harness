@@ -84,7 +84,7 @@ new commits, the row offers **Re-review**.
 | Runs on | A Claude subscription account | Any account |
 | How | Claude Code works in a temporary checkout of the pull request's head commit | One model turn over the description, commits and diff |
 | Can read | The whole repository and any related repositories | The diff only |
-| Tools | File reading and search, read-only git (`log`, `show`, `diff`, `blame`, `grep`, `ls-files`, `status`) and `cat`, `head`, `tail`, `wc`, `ls` | `pr_diff` to fetch one file's diff when the diff is large |
+| Tools | File reading and search, and Brian's git tools for the changes and their history (diff, log, show, blame). No shell | `pr_diff` to fetch one file's diff when the diff is large |
 | Cannot | Edit files, use the network, or read outside its checkouts | See code outside the diff |
 
 If you pick an account that is not a Claude subscription, or set the mode to *Diff only*, the

@@ -11,7 +11,7 @@ import { CommentReviewer } from '../github/commentReviews';
 import { ConflictResolver } from '../github/conflicts';
 import { GitHubPrMonitor, readGitHubSettings } from '../github/monitor';
 import { PrActions } from '../github/prActions';
-import { PrReviewer } from '../github/reviews';
+import { PrReviewer, type ReviewAgentDeps } from '../github/reviews';
 import type { ReviewThreads } from '../github/reviewThreads';
 import type { NotificationCenter } from '../inbox/notifications';
 import type { Jobs } from '../jobs/jobs';
@@ -77,9 +77,10 @@ function wireReviews(d: {
   jobs: Jobs;
   /** Review follow-up is created after the proposals it writes through; the reviewer reaches it by ref. */
   threadsRef: Ref<ReviewThreads>;
+  agentGitTools: ReviewAgentDeps['gitTools'];
 }) {
   const { repos, tracker, registry, userDataDir, changed } = d.core;
-  const { gh, github, exemplars, orchestrator, notifier, jobs, threadsRef } = d;
+  const { gh, github, exemplars, orchestrator, notifier, jobs, threadsRef, agentGitTools } = d;
 
   const reviewer = new PrReviewer({
     exemplars,
@@ -99,6 +100,7 @@ function wireReviews(d: {
       userDataDir,
       shellPath: resolveShellPath,
       recordUsage: (account, modelId, servedModel, usage) => orchestrator.recordAgentUsage(account, modelId, servedModel, usage),
+      gitTools: agentGitTools,
     },
   });
   repos.commentReviews.recoverInterrupted();
@@ -177,6 +179,8 @@ export function wireGitHub(d: {
   jobs: Jobs;
   pipelineRef: Ref<PipelineEngine>;
   threadsRef: Ref<ReviewThreads>;
+  /** Brian's git tools for a Claude Code review run (see wireAgentGitTools). */
+  agentGitTools: ReviewAgentDeps['gitTools'];
 }) {
   const { repoDiscovery, github } = wirePrMonitor(d);
   const { reviewer, commentReviewer } = wireReviews({ ...d, github });

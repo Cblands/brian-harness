@@ -2,16 +2,36 @@ import type { PipelineRun, StageRun } from '@shared/pipelines';
 import type { Account } from '@shared/types';
 import { messageBodyText } from '../db/repos';
 import type { JobHandle } from '../jobs/jobs';
+import { READ_ONLY_SHELL_RULES } from '../code/agentPermissions';
 import { agentKind } from '../code/worktreeAgent';
 import { effortArg } from '../github/jobLog';
 import { readGitHubSettings } from '../github/monitor';
-import { REVIEW_AGENT_ALLOWED } from '../github/reviewAgent';
 import type { PrCheckout } from '../github/workspace';
 import { chooseModel, type ModelChoice } from './choose';
 import { AGENT_TIMEOUT_MS, commandRules } from './helpers';
 import { addCost } from './stageRuns';
 import { PIPELINE_TOOLS } from './tools';
 import type { PipelineEngineDeps, StageCtx } from './types';
+
+/**
+ * Claude Code rules for a pipeline pass: file reading plus read-only git and shell commands.
+ * Passes run only on my own pull requests and may run the repository's tests there, so they keep
+ * a shell; reviews of other people's pull requests have none (see reviewAgent.ts).
+ */
+const PASS_ALLOWED = [
+  'Read',
+  'Glob',
+  'Grep',
+  'Bash(git log:*)',
+  'Bash(git show:*)',
+  'Bash(git diff:*)',
+  'Bash(git blame:*)',
+  'Bash(git grep:*)',
+  'Bash(git ls-files:*)',
+  'Bash(git status:*)',
+  // Read-only shell (no sed, rg or find: they can write files or run programs).
+  ...READ_ONLY_SHELL_RULES,
+];
 
 const READONLY_SYSTEM = [
   'You are working in a checkout of a pull request head as part of an automated review pipeline. Investigate with your tools, then answer exactly in the format the user message asks for, ending with its fenced JSON block.',
@@ -114,7 +134,7 @@ export async function modelPass(
           model: o.choice.modelId,
           system: `${o.persona.text}\n\n${READONLY_SYSTEM}`.trim(),
           tools: ['Read', 'Glob', 'Grep', 'Bash'],
-          allowedTools: REVIEW_AGENT_ALLOWED,
+          allowedTools: PASS_ALLOWED,
           settingsAllow: commandRules(o.testCommand),
           effort,
           // Codex has no per-command rules: a writable sandbox lets it run the tests in this throwaway checkout.

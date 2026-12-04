@@ -21,6 +21,14 @@ describe('review coverage', () => {
     expect(coverageOf(files, readSet([bash('git diff m HEAD -- "src/**/*.svelte"')], '/repo')).read).toEqual(['src/lib/c.svelte']);
   });
 
+  it('counts repo_diff with a path or a list of paths; the list of changed files (no path) reads nothing', () => {
+    const diff = (input: unknown) => ({ name: 'repo_diff', input });
+    expect(coverageOf(files, readSet([diff({ path: 'src/a.ts' }), diff({ path: ['src/lib/b.ts', './test/a.test.ts'] })], '/repo')).unread).toEqual([
+      'src/lib/c.svelte',
+    ]);
+    expect(coverageOf(files, readSet([diff({})], '/repo')).read).toEqual([]);
+  });
+
   it('a whole-range git diff without paths covers every file', () => {
     expect(coverageOf(files, readSet([bash('git diff abc123 HEAD')], '/repo')).unread).toEqual([]);
     expect(coverageOf(files, readSet([bash('git diff --name-only abc123 HEAD')], '/repo')).unread).toHaveLength(4);

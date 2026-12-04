@@ -1,30 +1,23 @@
 import { join } from 'node:path';
 import type { Account, GitHubSettings, PrRow, UsageReport } from '@shared/types';
 import type { ClaudeCliBackend } from '../backends/claude-cli';
-import { READ_ONLY_SHELL_RULES } from '../code/agentPermissions';
-import { WorktreeAgent } from '../code/worktreeAgent';
+import type { McpLaunch } from '../backends/types';
+import { agentKind, WorktreeAgent } from '../code/worktreeAgent';
 import type { Repos } from '../db/repos/index';
 import type { JobHandle } from '../jobs/jobs';
 import type { GhClient, GhPrDetails } from './client';
 import { effortArg } from './jobLog';
+import { PIPELINE_TOOLS } from '../pipeline/tools';
 import { pickRelated, type RelatedPick } from './related';
 
-/** Read-only tools for the review agent; Bash only for these git subcommands. */
-export const REVIEW_AGENT_TOOLS = ['Read', 'Glob', 'Grep', 'Bash'];
-export const REVIEW_AGENT_ALLOWED = [
-  'Read',
-  'Glob',
-  'Grep',
-  'Bash(git log:*)',
-  'Bash(git show:*)',
-  'Bash(git diff:*)',
-  'Bash(git blame:*)',
-  'Bash(git grep:*)',
-  'Bash(git ls-files:*)',
-  'Bash(git status:*)',
-  // Read-only shell (no sed, rg or find: they can write files or run programs).
-  ...READ_ONLY_SHELL_RULES,
-];
+/**
+ * Claude Code's tools for the review agent: reading and searching files, and no shell. A rule such
+ * as `Bash(git log:*)` matches any arguments, and git's arguments can write files (`--output`) or
+ * start a program (`--open-files-in-pager`), so "read-only git in a shell" is not read-only.
+ */
+export const REVIEW_AGENT_TOOLS = ['Read', 'Glob', 'Grep'];
+/** Git for the review agent: Brian's own tools, each one git command with fixed options. */
+export const REVIEW_GIT_TOOLS = [PIPELINE_TOOLS.diff, PIPELINE_TOOLS.log, PIPELINE_TOOLS.show, PIPELINE_TOOLS.blame];
 const REVIEW_AGENT_TIMEOUT_MS = 30 * 60_000;
 
 const REVIEW_AGENT_SYSTEM = [
@@ -37,6 +30,8 @@ export interface ReviewAgentDeps {
   userDataDir: string;
   shellPath(): Promise<string>;
   recordUsage(account: Account, modelId: string | null, servedModel: string | undefined, usage: UsageReport): number | void;
+  /** Brian's git tools for one Claude Code run, bound to its checkout; close() ends the session. */
+  gitTools(checkout: { cwd: string; base: string | null }, tools: string[]): Promise<{ launch: McpLaunch; close(): void }>;
 }
 
 /** What an agent review needs besides its own deps: the database and gh (clones, default branches). */
@@ -106,26 +101,36 @@ export async function reviewAgentTurn(
   settings: GitHubSettings,
   job: JobHandle,
   agent: ReviewAgentDeps,
+  /** What the PR's changes are measured from (repo_diff needs it). */
+  base: string | null,
   addDirs: string[] = [],
 ): Promise<{ ok: true; text: string; servedModel?: string; toolUses: { name: string; input: unknown }[] } | { ok: false; error: string; retryable: boolean }> {
-  const r = await new WorktreeAgent({ ...agent, repos: host.repos, gh: host.gh }).run(
-    account,
-    {
-      cwd,
-      prompt,
-      model: modelId,
-      system: `${persona}\n\n${REVIEW_AGENT_SYSTEM}`,
-      tools: REVIEW_AGENT_TOOLS,
-      allowedTools: REVIEW_AGENT_ALLOWED,
-      effort: effortArg(settings.reviewEffort),
-      writable: false,
-      ...(addDirs.length ? { addDirs } : {}),
-      timeoutMs: REVIEW_AGENT_TIMEOUT_MS,
-      label: 'review agent',
-      progress: 'Agent reviewing',
-    },
-    job,
-  );
+  // Codex runs git in its own read-only sandbox; Claude Code gets Brian's git tools and no shell.
+  const git = agentKind(account) === 'claude' ? await agent.gitTools({ cwd, base }, REVIEW_GIT_TOOLS) : null;
+  let r;
+  try {
+    r = await new WorktreeAgent({ ...agent, repos: host.repos, gh: host.gh }).run(
+      account,
+      {
+        cwd,
+        prompt,
+        model: modelId,
+        system: `${persona}\n\n${REVIEW_AGENT_SYSTEM}`,
+        tools: REVIEW_AGENT_TOOLS,
+        allowedTools: REVIEW_AGENT_TOOLS,
+        effort: effortArg(settings.reviewEffort),
+        writable: false,
+        ...(addDirs.length ? { addDirs } : {}),
+        ...(git ? { mcp: git.launch } : {}),
+        timeoutMs: REVIEW_AGENT_TIMEOUT_MS,
+        label: 'review agent',
+        progress: 'Agent reviewing',
+      },
+      job,
+    );
+  } finally {
+    git?.close();
+  }
   if (!r.ok) return r;
   if (!r.final) return { ok: false, error: 'The review agent finished without writing a review', retryable: false };
   return { ok: true, text: r.final, servedModel: r.servedModel, toolUses: r.toolUses };

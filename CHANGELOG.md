@@ -12,6 +12,12 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
 - **No test runs on other people's pull requests**: a discussion about a review offered
   `run_tests` whenever the repository had a test command, and the pull request's branch decides
   what that command runs. The tool is now offered on your own pull requests only.
+- **Review agents have no shell and load nothing from the checkout**: a review could run
+  `git log`, `git show`, `git diff`, `git blame` and `git grep` in a shell with any arguments,
+  and some arguments write files or start programs. Reviews now use Claude Code's file tools and
+  Brian's own git tools (`repo_diff`, `repo_log`, `repo_show`, `repo_blame`), which take no
+  options. Every Claude Code agent run also stopped loading the checkout's `.claude` settings
+  (a committed settings file could run hooks and commands), skills and `CLAUDE.md` files.
 
 ### Fixed
 - **Brian opens after a proposal expired while it was closed**: startup marked the proposal

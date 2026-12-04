@@ -39,8 +39,8 @@ function makeOrigin(name: string): { origin: string; checkout: string } {
 
 class FakeCli {
   calls: Record<string, unknown>[] = [];
-  async *agent(_a: Account, opts: Record<string, unknown>): AsyncIterable<StreamEvent> {
-    this.calls.push(opts);
+  async *agent(_a: Account, opts: { cwd: string }): AsyncIterable<StreamEvent> {
+    this.calls.push({ ...opts });
     await writeFile(join(String(opts.cwd), 'a.txt'), 'fixed\n');
     yield { type: 'text_delta', text: 'Looking.' };
     yield { type: 'tool_use', id: 't1', name: 'Edit', input: { file_path: join(String(opts.cwd), 'a.txt') } };

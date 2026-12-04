@@ -1,10 +1,13 @@
 import { join } from 'node:path';
 import { shell } from 'electron';
+import { ulid } from 'ulid';
+import type { ReviewAgentDeps } from '../github/reviewAgent';
 import type { Inbox } from '../inbox/inbox';
 import type { NotificationCenter } from '../inbox/notifications';
 import { McpBridge } from '../mcp/bridge';
 import { McpClients } from '../mcp/client';
 import { resolveShellPath } from '../platform/shellEnv';
+import type { StageCheckout } from '../pipeline/tools';
 import type { ToolRegistry } from '../tools/registry';
 import type { Core } from './context';
 
@@ -27,6 +30,32 @@ export function wireMcpBridge(d: {
   void mcpBridge.start();
 
   return mcpBridge;
+}
+
+/**
+ * Brian's git tools for Claude Code agent runs. A run gets a bridge session whose run id points at
+ * its checkout, so the repo tools act there and nowhere else; closing it forgets both.
+ */
+export function wireAgentGitTools(d: { mcpBridge: McpBridge }) {
+  const checkouts = new Map<string, StageCheckout>();
+  const open: ReviewAgentDeps['gitTools'] = async (checkout, tools) => {
+    const id = ulid();
+    checkouts.set(id, { cwd: checkout.cwd, testCommand: null, base: checkout.base });
+    try {
+      const session = await d.mcpBridge.session({ source: 'agent', conversationId: null, runId: `agent:${id}`, trusted: false }, tools);
+      return {
+        launch: session.launch,
+        close: () => {
+          session.close();
+          checkouts.delete(id);
+        },
+      };
+    } catch (e) {
+      checkouts.delete(id);
+      throw e;
+    }
+  };
+  return { checkouts, open };
 }
 
 /** The MCP servers the user connected: their tools join the registry. */

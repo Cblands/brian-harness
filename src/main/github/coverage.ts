@@ -1,10 +1,12 @@
 import { isAbsolute, relative } from 'node:path';
+import { PIPELINE_TOOLS } from '../pipeline/tools';
 
 /**
  * Full coverage for agent reviews: which changed files the agent actually read, judged from its
  * tool calls. A file counts as read when the agent opened it (Read, cat/head/tail/wc), or read its
- * diff (`git diff … -- <path>`, a folder or glob pathspec covering it, or a whole-range `git diff`
- * with no paths). Searching (Grep, Glob, git grep) doesn't count.
+ * diff: `repo_diff` with its path on Claude Code; on Codex, which has a shell, `git diff … --
+ * <path>`, a folder or glob pathspec covering it, or a whole-range `git diff` with no paths.
+ * Searching (Grep, Glob, git grep) and listing the changed files don't count.
  */
 
 /** Shell words of one command, honouring single and double quotes (no expansion). */
@@ -73,6 +75,10 @@ export function readSet(toolUses: { name: string; input: unknown }[], cwd: strin
     const input = (t.input ?? {}) as Record<string, unknown>;
     if (t.name === 'Read' && typeof input.file_path === 'string') {
       paths.push(norm(input.file_path));
+      continue;
+    }
+    if (t.name === PIPELINE_TOOLS.diff) {
+      paths.push(...(Array.isArray(input.path) ? input.path : [input.path]).filter((x): x is string => typeof x === 'string').map(norm));
       continue;
     }
     if (t.name !== 'Bash' || typeof input.command !== 'string') continue;

@@ -53,10 +53,12 @@ export function wirePipelineTools(d: {
   worktreeAgent: WorktreeAgent;
   /** Checkouts of review follow-up checks (see wireReviewThreads). */
   threadCheckouts: Map<string, StageCheckout>;
+  /** Checkouts of Claude Code agent runs that use the git tools (see wireAgentGitTools). */
+  agentCheckouts: Map<string, StageCheckout>;
   discussionsRef: Ref<Discussions>;
   pipelineRef: Ref<PipelineEngine>;
 }): void {
-  const { tools, worktreeAgent, threadCheckouts, discussionsRef, pipelineRef } = d;
+  const { tools, worktreeAgent, threadCheckouts, agentCheckouts, discussionsRef, pipelineRef } = d;
 
   registerPipelineTools(tools, {
     // A discussion's turns run with runId discussion:<id>; pipeline stages with their stage run id.
@@ -65,7 +67,9 @@ export function wirePipelineTools(d: {
         ? (discussionsRef.current?.checkoutFor(id.slice('discussion:'.length)) ?? null)
         : id.startsWith('threads:')
           ? (threadCheckouts.get(id.slice('threads:'.length)) ?? null)
-          : (pipelineRef.current?.checkoutFor(id) ?? null),
+          : id.startsWith('agent:')
+            ? (agentCheckouts.get(id.slice('agent:'.length)) ?? null)
+            : (pipelineRef.current?.checkoutFor(id) ?? null),
     shellPath: resolveShellPath,
     runCommand: (cwd, command, opts) => worktreeAgent.runCommand(cwd, command, opts),
   });

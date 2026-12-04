@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { Account, StreamEvent } from '@shared/types';
 import { claudeArgs } from '../src/main/backends/claude-cli';
 import { GhClient, type GhPrDetails } from '../src/main/github/client';
-import { PrReviewer, REVIEW_AGENT_ALLOWED, REVIEW_AGENT_TOOLS, buildReviewPrompt, fileTier, parseReviewDraft, diffLineMap } from '../src/main/github/reviews';
+import { PrReviewer, REVIEW_AGENT_TOOLS, REVIEW_GIT_TOOLS, buildReviewPrompt, fileTier, parseReviewDraft, diffLineMap } from '../src/main/github/reviews';
 import { Jobs } from '../src/main/jobs/jobs';
 import { FakeBackend } from './helpers/backends';
 import { prRow, testDb } from './helpers/db';
@@ -101,6 +101,7 @@ class FakeAgent {
     settingsAllow?: string[];
     settingsDeny?: string[];
     addDirs?: string[];
+    mcp?: { tools: string[] } | null;
     effort?: string | null;
     appendSystem: string;
     sawLimits: string;
@@ -117,6 +118,7 @@ class FakeAgent {
       settingsAllow?: string[];
       settingsDeny?: string[];
       addDirs?: string[];
+      mcp?: { tools: string[] } | null;
       effort?: string | null;
       appendSystem: string;
     },
@@ -131,7 +133,7 @@ class FakeAgent {
     }
     if (opts.prompt.includes('## Files you have not read yet')) {
       // Sent back for skipped files: reads their diff, then writes the whole review again.
-      yield { type: 'tool_use', id: 't2', name: 'Bash', input: { command: "git diff abc HEAD -- 'src/pay.ts' | head -200" } };
+      yield { type: 'tool_use', id: 't2', name: 'repo_diff', input: { path: 'src/pay.ts' } };
       yield { type: 'text_delta', text: REVIEW };
       yield { type: 'done', servedModel: 'claude-opus-5-5' };
       return;
@@ -177,6 +179,8 @@ function setup(opts: { withAgent?: boolean } = {}) {
   const orchestrator = testOrchestrator({ repos, backends: [echo], tracker });
   const fake = new FakeAgent();
   const usage: number[] = [];
+  /** Sessions of Brian's git tools: what each was bound to, and whether it was closed. */
+  const gitSessions: { cwd: string; base: string | null; tools: string[]; closed: boolean }[] = [];
   const userDataDir = join(tmp, `ud-${Math.random().toString(36).slice(2)}`);
   const reviewer = new PrReviewer({
     repos,
@@ -194,6 +198,11 @@ function setup(opts: { withAgent?: boolean } = {}) {
             userDataDir,
             shellPath: async () => process.env.PATH ?? '',
             recordUsage: (_a, _m, _s, u) => usage.push(u.reportedCostUsd ?? 0),
+            gitTools: async (checkout, tools) => {
+              const session = { ...checkout, tools, closed: false };
+              gitSessions.push(session);
+              return { launch: { command: 'node', args: [], env: {}, tools }, close: () => void (session.closed = true) };
+            },
           },
         }),
   });
@@ -215,7 +224,7 @@ function setup(opts: { withAgent?: boolean } = {}) {
     }),
     Date.now(),
   );
-  return { db, repos, reviewer, fake, echo, usage, a, b, userDataDir };
+  return { db, repos, reviewer, fake, echo, usage, gitSessions, a, b, userDataDir };
 }
 
 describe('review prompt and draft', () => {
@@ -234,9 +243,15 @@ describe('review prompt and draft', () => {
     const { notReviewed, prompt } = buildReviewPrompt({ repo: 'o/r', number: 1, title: 't', url: 'u' }, details, diff, 1500);
     expect(notReviewed).toEqual(['src/big_test.go', 'go.sum']);
     expect(prompt).toContain('diff --git a/src/core.go');
-    const agent = buildReviewPrompt({ repo: 'o/r', number: 1, title: 't', url: 'u' }, details, diff, 1500, { agent: { baseRef: 'main', mergeBase: 'abc123' } });
-    expect(agent.prompt).toContain('git diff abc123 HEAD -- <path>');
-    expect(agent.prompt).toContain('## Repository access');
+    const access = { baseRef: 'main', mergeBase: 'abc123' };
+    const codex = buildReviewPrompt({ repo: 'o/r', number: 1, title: 't', url: 'u' }, details, diff, 1500, { agent: { ...access, git: 'shell' } });
+    expect(codex.prompt).toContain('git diff abc123 HEAD -- <path>');
+    expect(codex.prompt).toContain('## Repository access');
+    // Claude Code has no shell: the prompt points at Brian's git tools and never at a git command.
+    const claude = buildReviewPrompt({ repo: 'o/r', number: 1, title: 't', url: 'u' }, details, diff, 1500, { agent: { ...access, git: 'tools' } });
+    expect(claude.prompt).toContain('the `repo_diff` tool with {"path": "<path>"}');
+    expect(claude.prompt).toContain('`repo_log`, `repo_show` and `repo_blame`');
+    expect(claude.prompt).not.toMatch(/git (diff|log|show|blame)/);
   });
 
   it('parses line-tied questions as inline comments of kind question', () => {
@@ -299,19 +314,24 @@ describe('agent reviews', () => {
   });
 
   it('reviews in a read-only checkout of the PR head, logs tool calls, drafts findings and questions, and cleans up', async () => {
-    const { repos, reviewer, fake, usage, userDataDir } = setup();
+    const { repos, reviewer, fake, usage, gitSessions, userDataDir } = setup();
     const r = await reviewer.start('o/r#7', { accountId: null, providerId: null, modelId: 'claude-opus-5-5' }).done;
     expect(r).toMatchObject({ status: 'done', mode: 'agent', modelId: 'claude-opus-5-5' });
     expect(r.draft!.event).toBe('REQUEST_CHANGES');
     expect(r.draft!.comments.map((c) => c.kind)).toEqual(['finding', 'question']);
     const call = fake.calls[0]!;
+    // No shell at all: a Bash rule such as `Bash(git log:*)` would also allow `git log --output=<file>`.
     expect(call.tools).toEqual(REVIEW_AGENT_TOOLS);
-    expect(call.allowedTools).toEqual(REVIEW_AGENT_ALLOWED.filter((t) => t !== 'Read'));
-    expect(call.allowedTools.some((t) => /Edit|Write/.test(t))).toBe(false);
-    // Read only inside the checkout; read-only shell yes, sed / rg / find no.
+    expect(call.tools).toEqual(['Read', 'Glob', 'Grep']);
+    expect(call.allowedTools).toEqual(['Glob', 'Grep']);
+    // Read only inside the checkout.
     expect(call.settingsAllow).toEqual([`Read(/${call.cwd}/**)`]);
-    expect(call.allowedTools).toEqual(expect.arrayContaining(['Bash(cat:*)', 'Bash(head:*)', 'Bash(tail:*)', 'Bash(wc:*)', 'Bash(ls:*)']));
-    expect(call.allowedTools.some((t) => /sed|rg|find/.test(t))).toBe(false);
+    // Git through Brian's fixed-argument tools, bound to this checkout and its merge base, closed afterwards.
+    expect(call.mcp!.tools).toEqual(REVIEW_GIT_TOOLS);
+    expect(REVIEW_GIT_TOOLS).toEqual(['repo_diff', 'repo_log', 'repo_show', 'repo_blame']);
+    expect(gitSessions).toEqual([
+      { cwd: call.cwd, base: sh(repo.checkout, 'merge-base', 'origin/main', 'origin/feature').trim(), tools: REVIEW_GIT_TOOLS, closed: true },
+    ]);
     expect(call.settingsDeny).toEqual(expect.arrayContaining(['Read(~/.aws/**)', 'Read(~/.config/gh/**)']));
     expect(call.effort).toBe('high');
     expect(call.sawLimits).toContain('Returns null when over MAX'); // a file outside the diff, from the checkout

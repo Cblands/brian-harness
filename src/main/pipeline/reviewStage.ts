@@ -195,7 +195,8 @@ function reviewerPrompt(
   fetch: { how: string; inlineMax: number },
 ): string {
   const { prompt } = buildReviewPrompt(pr, details, diff, maxChars, {
-    ...(mode.mode === 'agent' ? { agent: { baseRef: pr.baseRef ?? 'main', mergeBase: checkout.mergeBase } } : {}),
+    // Pipeline passes keep a shell (my own pull requests only), so they read git there.
+    ...(mode.mode === 'agent' ? { agent: { baseRef: pr.baseRef ?? 'main', mergeBase: checkout.mergeBase, git: 'shell' as const } } : {}),
     fetch,
   });
   const intro = [

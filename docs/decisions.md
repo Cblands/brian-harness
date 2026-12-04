@@ -230,6 +230,11 @@ was planned but not built is in [roadmap.md](roadmap.md).
   (file reading, search and read-only git; no edits, no network), so it can confirm issues outside
   the diff. Other accounts, or the "Diff only" setting, review the diff in a single turn.
   (2026-09-28)
+- **A review agent has no shell.** It reads files with Claude Code's own tools and reaches git
+  through Brian's tools, each one git command with fixed options. A shell rule that allows
+  `git log` allows every argument of it, and some arguments write files or start programs. The
+  agent also loads no configuration from the checkout: no settings, hooks, skills or `CLAUDE.md`.
+  (2026-12-04)
 - **The diff cap is 200,000 characters, with source files first.** It was raised from the planned
   60,000. (2026-09-28)
 - **Every changed file must be read in an agent review, judged from the tool calls.** A file counts

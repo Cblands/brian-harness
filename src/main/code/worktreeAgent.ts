@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { Account, StreamEvent, UsageReport } from '@shared/types';
 import type { ClaudeCliBackend } from '../backends/claude-cli';
 import type { CodexCliBackend } from '../backends/codex-cli';
+import type { McpLaunch } from '../backends/types';
 import type { Repos } from '../db/repos/index';
 import { git } from '../platform/git';
 import type { ExecCtx } from '../autonomy/proposals';
@@ -49,6 +50,8 @@ export interface AgentRunOptions {
   settingsAllow?: string[];
   /** Folders besides `cwd` the agent may read (and, with Edit/Write, change): other repos' checkouts. */
   addDirs?: string[];
+  /** Claude Code: Brian's MCP server with the tools this run may call (Codex runs ignore it). */
+  mcp?: McpLaunch | null;
   effort?: string | null;
   /** Codex sandbox: workspace-write lets it edit the worktree (and run commands there). */
   writable: boolean;
@@ -200,6 +203,7 @@ export class WorktreeAgent {
               settingsAllow: scope.allow,
               settingsDeny: scope.deny,
               ...(opts.addDirs?.length ? { addDirs: opts.addDirs } : {}),
+              ...(opts.mcp ? { mcp: opts.mcp } : {}),
               effort: opts.effort ?? null,
             },
             signal,

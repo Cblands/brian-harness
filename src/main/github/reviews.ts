@@ -17,11 +17,12 @@ import { diffLineMap, fileTier, splitDiff, type DiffLineMap } from './diff';
 import { startPrJob } from './prJob';
 import { relatedCheckouts, reviewAgentTurn, type RelatedCheckout, type ReviewAgentDeps } from './reviewAgent';
 import { buildReviewPayload, postedComments, type ReviewPostSelection } from './reviewPayload';
-import { buildReviewPrompt, parseReviewDraft } from './reviewPrompt';
+import { agentKind } from '../code/worktreeAgent';
+import { buildReviewPrompt, diffHow, parseReviewDraft } from './reviewPrompt';
 
 // The pieces live next to this file (diff utilities, the prompt and draft parsing, the GitHub payload, the agent run); importers use this file.
 export { DEFAULT_INLINE_DIFF_CHARS, diffIndex, diffLineMap, fileTier, numberDiff, numberedFileDiffs, type DiffLineMap } from './diff';
-export { REVIEW_AGENT_ALLOWED, REVIEW_AGENT_TOOLS, type ReviewAgentDeps } from './reviewAgent';
+export { REVIEW_AGENT_TOOLS, REVIEW_GIT_TOOLS, type ReviewAgentDeps } from './reviewAgent';
 export { buildReviewPayload, postedComments, type ReviewPostSelection } from './reviewPayload';
 export { buildReviewPrompt, openThreadsSection, parseReviewDraft } from './reviewPrompt';
 
@@ -222,15 +223,21 @@ export class PrReviewer {
       if (details.headRefOid && details.headRefOid !== checkout.head)
         job.log(`GitHub reports head ${details.headRefOid.slice(0, 12)}; reviewing the fetched ${checkout.head.slice(0, 12)}`, 'warn');
       const from = checkout.mergeBase ?? `origin/${pr.baseRef ?? 'main'}`;
-      const {
-        prompt: base,
-        truncated,
-        notReviewed,
-      } = buildReviewPrompt(pr, details, diff, settings.maxDiffChars, {
-        agent: { baseRef: pr.baseRef ?? 'main', mergeBase: checkout.mergeBase },
-        fetch: { how: `\`git diff ${from} HEAD -- <path>\``, inlineMax: settings.inlineDiffChars },
-        openThreads: repos.reviewThreads.open(pr.id),
+      // The prompt names the way to read a diff, and that differs by CLI: Claude Code gets Brian's
+      // git tools and no shell, Codex runs git itself.
+      const access = (account: Account | null) => ({
+        baseRef: pr.baseRef ?? 'main',
+        mergeBase: checkout.mergeBase,
+        git: account && agentKind(account) === 'codex' ? ('shell' as const) : ('tools' as const),
       });
+      const basePrompt = (account: Account | null) =>
+        buildReviewPrompt(pr, details, diff, settings.maxDiffChars, {
+          agent: access(account),
+          fetch: { how: diffHow(access(account)), inlineMax: settings.inlineDiffChars },
+          openThreads: repos.reviewThreads.open(pr.id),
+        });
+      // Which files are inlined does not depend on the CLI.
+      const { truncated, notReviewed } = basePrompt(null);
       if (diff.length > settings.inlineDiffChars)
         job.log(`Diff is ${diff.length.toLocaleString('en-US')} characters: not inlined; the agent reads each file's diff from the checkout`);
       if (truncated)
@@ -242,7 +249,7 @@ export class PrReviewer {
       // Related repos (Settings › Repos list, then repos the PR names): read-only checkouts of their default branch.
       if (settings.reviewRelated) related.push(...(await relatedCheckouts(this.deps, pr, details, diff, tag, job, agent)));
       const relatedBlock = relatedSection(related);
-      const prompt = [base, relatedBlock, voice?.block].filter(Boolean).join('\n\n');
+      const promptFor = (account: Account) => [basePrompt(account).prompt, relatedBlock, voice?.block].filter(Boolean).join('\n\n');
       const addDirs = related.map((c) => c.dir);
       const persona = personaId ? repos.personas.get(personaId) : null;
       for (const s of skipped) job.log(`Skipped ${repos.accounts.get(s.accountId)?.label ?? s.accountId}: ${s.reason}`, 'warn');
@@ -251,12 +258,25 @@ export class PrReviewer {
       for (const account of accounts) {
         job.check();
         const modelId = choice.modelId;
+        const prompt = promptFor(account);
         job.setModel(account.id, modelId);
         job.log(
           `Agent on ${account.label} · ${modelId ?? 'default model'} · effort ${settings.reviewEffort}; ${prompt.length.toLocaleString('en-US')}-character prompt`,
         );
         job.progress('Agent reviewing (reading the code)');
-        const r = await reviewAgentTurn(this.deps, account, modelId, checkout.worktree, prompt, persona?.systemPrompt ?? '', settings, job, agent, addDirs);
+        const r = await reviewAgentTurn(
+          this.deps,
+          account,
+          modelId,
+          checkout.worktree,
+          prompt,
+          persona?.systemPrompt ?? '',
+          settings,
+          job,
+          agent,
+          from,
+          addDirs,
+        );
         if (r.ok) {
           // Full coverage: every changed source and test file's diff read, or the agent goes back once for the rest.
           const inline = diff.length <= settings.inlineDiffChars;
@@ -281,11 +301,12 @@ export class PrReviewer {
               account,
               modelId,
               checkout.worktree,
-              followUpPrompt(prompt, r.text, cov.unread, `\`git diff ${from} HEAD -- <path>\``),
+              followUpPrompt(prompt, r.text, cov.unread, diffHow(access(account))),
               persona?.systemPrompt ?? '',
               settings,
               job,
               agent,
+              from,
               addDirs,
             );
             if (again.ok) {

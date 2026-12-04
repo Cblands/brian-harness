@@ -3,7 +3,7 @@ import OpenAI from 'openai';
 import { describe, expect, it } from 'vitest';
 import type { Message, StreamEvent } from '@shared/types';
 import { anthropicErrorEvent } from '../src/main/backends/anthropic-api';
-import { ClaudeStreamParser, claudeArgs } from '../src/main/backends/claude-cli';
+import { ClaudeStreamParser, agentToolEvents, claudeAgentArgs, claudeArgs } from '../src/main/backends/claude-cli';
 import { CodexStreamParser, codexArgs } from '../src/main/backends/codex-cli';
 import { runNdjson } from '../src/main/backends/cliRunner';
 import { classifyErrorText } from '../src/main/backends/errors';
@@ -151,6 +151,53 @@ describe('codex stream parser', () => {
     expect(r.slice(0, 2)).toEqual(['exec', 'resume']);
     expect(r.slice(-2)).toEqual(['T1', '-']);
     expect(r).not.toContain('--sandbox');
+  });
+});
+
+describe('claude agent runs', () => {
+  const opts = {
+    cwd: '/data/worktrees/o__r-7-review',
+    prompt: 'Review this.',
+    model: null,
+    appendSystem: 'persona',
+    tools: ['Read', 'Glob', 'Grep'],
+    allowedTools: ['Glob', 'Grep'],
+    settingsAllow: ['Read(//data/worktrees/o__r-7-review/**)'],
+    settingsDeny: ['Read(~/.aws/**)'],
+    addDirs: ['/data/worktrees/o__lib-related/'],
+  };
+  const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
+
+  // The working folder is a checkout of someone else's branch. In -p mode Claude Code would use a
+  // committed .claude/settings.local.json (hooks, env, helper commands) if that source were loaded.
+  it('load nothing the checkout carries: user settings only, hooks off, its memory files excluded', () => {
+    const args = claudeAgentArgs(opts);
+    expect(flag(args, '--setting-sources')).toBe('user');
+    expect(flag(args, '--permission-mode')).toBe('dontAsk');
+    expect(args).toContain('--strict-mcp-config');
+    expect(JSON.parse(flag(args, '--settings')!)).toEqual({
+      permissions: { allow: opts.settingsAllow, deny: opts.settingsDeny },
+      disableAllHooks: true,
+      claudeMdExcludes: ['/data/worktrees/o__r-7-review/**', '/data/worktrees/o__lib-related/**'],
+    });
+    expect(flag(args, '--tools')).toBe('Read,Glob,Grep');
+    expect(args).not.toContain('--mcp-config');
+    // Hooks stay off even for a run with no rules of its own.
+    expect(JSON.parse(flag(claudeAgentArgs({ ...opts, settingsAllow: [], settingsDeny: [], addDirs: [] }), '--settings')!)).toMatchObject({
+      disableAllHooks: true,
+    });
+  });
+
+  it('get Brian’s tools through its MCP server, each one allowed by name', () => {
+    const mcp = { command: '/app/brian', args: ['mcp-server.js'], env: { BRIAN_MCP_TOKEN_FILE: '/t' }, tools: ['repo_diff', 'repo_log'] };
+    const args = claudeAgentArgs({ ...opts, mcp });
+    expect(flag(args, '--allowedTools')).toBe('Glob,Grep,mcp__brian__repo_diff,mcp__brian__repo_log');
+    expect(JSON.parse(flag(args, '--mcp-config')!)).toEqual({
+      mcpServers: { brian: { type: 'stdio', command: '/app/brian', args: ['mcp-server.js'], env: mcp.env } },
+    });
+    // The log and the coverage check see the tool under its own name.
+    const line = { type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'mcp__brian__repo_diff', input: { path: 'a.ts' } }] } };
+    expect(agentToolEvents(line)).toEqual([{ type: 'tool_use', id: 't', name: 'repo_diff', input: { path: 'a.ts' } }]);
   });
 });
 
