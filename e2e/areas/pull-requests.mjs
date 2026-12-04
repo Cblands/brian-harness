@@ -197,7 +197,7 @@ export async function mergeAndClose({ app, page, invoke, shot, nav, gh }) {
     'Merge (repo default: squash) and Close go through gh after confirmation, and the PRs leave the list',
     JSON.stringify(writes) ===
       JSON.stringify([
-        { kind: 'merge', url: 'https://github.com/acme/web/pull/2', flag: '--squash' },
+        { kind: 'merge', url: 'https://github.com/acme/web/pull/2', flag: '--squash', head: 'sha1' },
         { kind: 'close', url: 'https://github.com/acme/web/pull/3' },
       ]) &&
       !openIds.includes('acme/web#2') &&
