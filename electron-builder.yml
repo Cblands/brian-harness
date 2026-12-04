@@ -1,0 +1,31 @@
+# npm run dist builds Brian.app and a DMG in dist/ for the Mac it runs on. The build carries an
+# ad-hoc signature only: Brian is distributed as source, not as signed or notarised downloads.
+# The data folder is ~/Library/Application Support/Brian (pinned in main, so a development run
+# and the packaged app share it).
+appId: app.brian.desktop
+productName: Brian
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+asarUnpack:
+  - '**/*.node'
+  # sqlite-vec's loadable extension: dlopen can't read inside app.asar.
+  - '**/node_modules/sqlite-vec-*/**'
+npmRebuild: true
+mac:
+  # No arch list: the native modules (better-sqlite3, sqlite-vec) are installed for the build
+  # machine only, so the build targets that architecture.
+  target:
+    - target: dmg
+  category: public.app-category.productivity
+  # Ad-hoc signature: required for arm64 to launch at all; not a Developer ID.
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  extendInfo:
+    LSUIElement: false
+dmg:
+  artifactName: ${productName}-${version}-${arch}.${ext}

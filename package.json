@@ -21,7 +21,9 @@
     "test": "ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run",
     "smoke": "npm run build && node e2e/smoke.mjs out-smoke",
     "rebuild": "electron-rebuild -f -w better-sqlite3",
-    "postinstall": "npm run rebuild"
+    "dist": "node scripts/bump-version.mjs && electron-vite build && electron-builder --mac",
+    "postinstall": "npm run rebuild",
+    "icon": "ELECTRON_RUN_AS_NODE= electron scripts/build-icon.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.128.0",
@@ -47,6 +49,7 @@
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^5.2.0",
     "electron": "44.12.1",
+    "electron-builder": "^26.15.3",
     "electron-vite": "5.0.0",
     "esbuild": "^0.25.12",
     "eslint": "^10.16.0",
