@@ -26,6 +26,8 @@ export interface Runbook {
   body: string;
   /** The AWS environment label this runbook's logs live in (fills {{env}}). */
   logEnv: string | null;
+  /** The repos (owner/name) the service's code lives in: where fixes are planned. Empty = all configured repos. */
+  repos: string[];
   enabled: boolean;
   /** Run the investigation again when the alert changes (alert.updated). */
   reinvestigateOnUpdate: boolean;
@@ -38,7 +40,7 @@ export interface Runbook {
   updatedAt: number;
 }
 
-export type RunbookInput = Pick<Runbook, 'name' | 'match' | 'body' | 'logEnv' | 'enabled' | 'reinvestigateOnUpdate' | 'autoClose'>;
+export type RunbookInput = Pick<Runbook, 'name' | 'match' | 'body' | 'logEnv' | 'enabled' | 'reinvestigateOnUpdate' | 'autoClose'> & { repos?: string[] };
 
 export const DEFAULT_RUNBOOK_BODY = [
   '# Default runbook',
@@ -155,6 +157,7 @@ export function runbookToMarkdown(r: RunbookInput & { isDefault?: boolean }): st
     `enabled: ${r.enabled}`,
     ...(r.isDefault ? ['default: true'] : []),
     ...(r.logEnv ? [`log_env: ${q(r.logEnv)}`] : []),
+    ...(r.repos?.length ? [`repos: ${list(r.repos)}`] : []),
     `reinvestigate_on_update: ${r.reinvestigateOnUpdate}`,
     `auto_close: ${r.autoClose}`,
     'match:',
@@ -239,6 +242,7 @@ export function runbookFromMarkdown(text: string, fallbackName = 'Imported runbo
     enabled: bool('enabled', true),
     isDefault: bool('default', false),
     logEnv: top.log_env !== undefined ? ((scalar(top.log_env) as string | null) ?? null) : null,
+    repos: top.repos !== undefined ? flowList(top.repos) : [],
     reinvestigateOnUpdate: bool('reinvestigate_on_update', false),
     autoClose: bool('auto_close', false),
     match: {

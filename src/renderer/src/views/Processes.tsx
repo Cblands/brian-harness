@@ -15,6 +15,7 @@ const KIND_LABEL: Record<JobKind, string> = {
   agent_run: 'Agent run',
   pipeline_stage: 'Pipeline stage',
   investigation: 'Alert investigation',
+  alert_fix: 'Alert fix',
 };
 
 const FINISHED_SHOWN = 50;

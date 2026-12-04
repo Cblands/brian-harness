@@ -100,6 +100,7 @@ app.whenReady().then(() => {
   // ---- On-call ----
   const oncall = wireOnCall({
     core,
+    gh,
     bus,
     monitors,
     tools,
@@ -108,6 +109,7 @@ app.whenReady().then(() => {
     inbox,
     orchestrator,
     jobs,
+    worktreeAgent,
     investigatorRef,
   });
   const catalog = wireModelCatalog({ core, notifier });

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { AlertDetail, AlertListItem, OnCallSettings, OnCallStatus } from '../oncall';
 import type { ActionProposal } from '../types';
-import { id } from './common';
+import { id, modelId } from './common';
 
 export const oncallRequests = {
   /** On-call: Settings › On-call, the alerts table, writes as proposals. */
@@ -29,6 +29,7 @@ export const oncallRequests = {
         )
         .max(20),
       newRelic: z.object({ region: z.enum(['us', 'eu']), accountIds: z.array(z.number().int().positive()).max(20) }),
+      fixes: z.object({ auto: z.boolean(), accountId: id.nullable(), modelId: modelId }),
       investigate: z.object({
         maxToolCalls: z.number().int().min(1).max(200),
         maxMinutes: z.number().min(1).max(60),

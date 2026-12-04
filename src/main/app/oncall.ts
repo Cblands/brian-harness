@@ -1,12 +1,15 @@
-import type { OnCallSettings } from '@shared/oncall';
+import { REAL_VERDICTS, type OnCallSettings } from '@shared/oncall';
 import type { EventBus } from '../agents/events';
 import type { Proposals } from '../autonomy/proposals';
 import type { Orchestrator } from '../chat/orchestrator';
+import type { WorktreeAgent } from '../code/worktreeAgent';
+import type { GhClient } from '../github/client';
 import type { Inbox } from '../inbox/inbox';
 import type { NotificationCenter } from '../inbox/notifications';
 import type { Jobs } from '../jobs/jobs';
 import { OnCallWrites, registerOnCallExecutors } from '../oncall/actions';
 import { AutoAcker } from '../oncall/autoAck';
+import { Fixer } from '../oncall/fixer';
 import { Investigator } from '../oncall/investigator';
 import { AlertLogSource } from '../oncall/logs/alertLogs';
 import { AwsCliSource } from '../oncall/logs/awsCli';
@@ -169,7 +172,7 @@ function wireLogSources(d: {
 
 type LogSources = ReturnType<typeof wireLogSources>;
 
-/** Runbooks: per-alert instructions for investigations. */
+/** Runbooks: per-alert instructions for investigations and fixes. */
 function wireRunbooks(d: { core: Core }): Runbooks {
   const { repos } = d.core;
 
@@ -192,7 +195,7 @@ function wireRunbookDecorations(d: { core: Core; oncall: OnCall; runbooks: Runbo
   };
 }
 
-/** The investigator: reads logs and runbooks for an alert. */
+/** The investigator: reads logs and runbooks for an alert, and may ask the fixer for a plan. */
 function wireInvestigator(d: {
   core: Core;
   orchestrator: Orchestrator;
@@ -206,9 +209,11 @@ function wireInvestigator(d: {
   oncallChanged(): void;
   /** Filled here; the agent runner was made first. */
   investigatorRef: Ref<Investigator>;
+  /** The fixer is made after the investigator. */
+  fixerRef: Ref<Fixer>;
 }): Investigator {
   const { repos, tracker } = d.core;
-  const { orchestrator, jobs, tools, notifier, runbooks, logSources, onCallMonitor, onCallWrites, oncallChanged, investigatorRef } = d;
+  const { orchestrator, jobs, tools, notifier, runbooks, logSources, onCallMonitor, onCallWrites, oncallChanged, investigatorRef, fixerRef } = d;
 
   const investigator = (investigatorRef.current = new Investigator({
     repos,
@@ -221,10 +226,49 @@ function wireInvestigator(d: {
     writes: onCallWrites,
     tracker,
     banner: (n) => notifier.bannerNow(n),
+    // A real problem found by an automatic investigation: plan a fix (read-only) if repos are set up.
+    onInvestigated: (inv, alert, trigger) => {
+      const s = onCallMonitor.settings();
+      if (trigger === 'manual' || !s.fixes.auto || !inv.verdict || !REAL_VERDICTS.includes(inv.verdict)) return;
+      const inc = repos.incidents.resolve(alert.incidentId);
+      const existing = inc ? repos.alertFixes.forIncident(inc.id) : repos.alertFixes.forAlert(alert.id);
+      if (existing.some((f) => f.status !== 'failed' && f.status !== 'stopped') || !fixerRef.current?.candidates(alert, inv).length) return;
+      fixerRef.current.plan(alert.id, 'auto');
+    },
     onChanged: oncallChanged,
   }));
 
   return investigator;
+}
+
+/** The fixer: plans a fix for an investigated alert and opens PRs for it. */
+function wireFixer(d: {
+  core: Core;
+  worktreeAgent: WorktreeAgent;
+  gh: GhClient;
+  jobs: Jobs;
+  proposals: Proposals;
+  runbooks: Runbooks;
+  onCallMonitor: OnCallMonitor;
+  oncallChanged(): void;
+  fixerRef: Ref<Fixer>;
+}): void {
+  const { repos, userDataDir, tracker } = d.core;
+  const { worktreeAgent, gh, jobs, proposals, runbooks, onCallMonitor, oncallChanged, fixerRef } = d;
+
+  repos.alertFixes.recoverInterrupted();
+  fixerRef.current = new Fixer({
+    repos,
+    worktree: worktreeAgent,
+    gh,
+    jobs,
+    proposals,
+    runbooks,
+    settings: () => onCallMonitor.settings(),
+    userDataDir,
+    tracker,
+    onChanged: oncallChanged,
+  });
 }
 
 /** Re-investigate on alert.updated when the alert's runbook asks for it (and the built-in agent is on). */
@@ -310,11 +354,12 @@ function wireOnCallExecutors(d: {
 }
 
 /**
- * On-call: alerts, log sources, runbooks and the investigator, wired in the
+ * On-call: alerts, log sources, runbooks, the investigator and the fixer, wired in the
  * order they have always been built in.
  */
 export function wireOnCall(d: {
   core: Core;
+  gh: GhClient;
   bus: EventBus;
   monitors: MonitorScheduler;
   tools: ToolRegistry;
@@ -323,6 +368,7 @@ export function wireOnCall(d: {
   inbox: Inbox;
   orchestrator: Orchestrator;
   jobs: Jobs;
+  worktreeAgent: WorktreeAgent;
   investigatorRef: Ref<Investigator>;
 }) {
   const { repos } = d.core;
@@ -332,13 +378,15 @@ export function wireOnCall(d: {
   const { oncallChanged, onCallProvider, onCallMonitor, rescheduleOnCall, onCallWrites, oncall } = alerts;
   const logs = wireLogSources({ ...d, onCallMonitor, oncall, oncallChanged });
   const runbooks = wireRunbooks(d);
-  const investigator = wireInvestigator({ ...d, runbooks, logSources: logs.logSources, onCallMonitor, onCallWrites, oncallChanged });
+  const fixerRef: Ref<Fixer> = { current: null };
+  const investigator = wireInvestigator({ ...d, runbooks, logSources: logs.logSources, onCallMonitor, onCallWrites, oncallChanged, fixerRef });
+  wireFixer({ ...d, runbooks, onCallMonitor, oncallChanged, fixerRef });
   wireReinvestigateOnUpdate({ ...d, runbooks, investigator });
   wireRunbookDecorations({ ...d, oncall, runbooks });
   const oncallExtras = oncallSourceExtras({ cloudwatch: logs.cloudwatch, newrelic: logs.newrelic, oncall, onCallMonitor, oncallChanged });
   wireOnCallExecutors({ ...d, onCallMonitor, onCallProvider, oncallChanged });
 
-  return { oncall, onCallMonitor, onCallWrites, rescheduleOnCall, oncallExtras, runbooks, investigator };
+  return { oncall, onCallMonitor, onCallWrites, rescheduleOnCall, oncallExtras, runbooks, investigator, fixerRef };
 }
 
 export type OnCallWiring = ReturnType<typeof wireOnCall>;

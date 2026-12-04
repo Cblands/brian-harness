@@ -12,6 +12,8 @@ const KIND_LABEL: Record<string, string> = {
   comment_review: 'Comment review',
   conflict_resolution: 'Conflict resolution',
   investigation: 'Investigation',
+  fix_plan: 'Fix plan',
+  fix_report: 'Fix report',
 };
 
 /** One brain note (pipeline reviews, validations, fix reports…), read-only. */

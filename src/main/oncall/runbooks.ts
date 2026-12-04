@@ -29,6 +29,7 @@ export class Runbooks {
       const edited: Runbook = {
         ...(base ?? { id: '(draft)', isDefault: false, position: list.filter((r) => !r.isDefault).length, createdAt: 0, updatedAt: 0 }),
         ...draft.input,
+        repos: draft.input.repos ?? base?.repos ?? [],
         ...(base?.isDefault ? { match: {}, enabled: true } : {}),
       };
       list = base ? list.map((r) => (r.id === base.id ? edited : r)) : [...list, edited];

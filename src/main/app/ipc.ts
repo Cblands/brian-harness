@@ -52,7 +52,7 @@ export function wireIpc(d: IpcDeps): void {
   const { inbox, accounts, usageSync, orchestrator, jobs, tools, mcp, skills, catalog, gh, proposals, githubWrites, rescheduleGitHub, pipeline } = d;
   const { github, reviewer, commentReviewer, conflictResolver } = d.prs;
   const { agentRunner, agentScheduler, agentsChanged } = d.agents;
-  const { oncall, onCallMonitor, onCallWrites, oncallExtras, rescheduleOnCall, runbooks, investigator } = d.oncall;
+  const { oncall, onCallMonitor, onCallWrites, oncallExtras, rescheduleOnCall, runbooks, investigator, fixerRef } = d.oncall;
 
   registerIpc(
     createHandlers({
@@ -115,6 +115,10 @@ export function wireIpc(d: IpcDeps): void {
       oncallExtras,
       runbooks,
       investigator,
+      fixer: {
+        plan: (id: string) => fixerRef.current!.plan(id, 'manual').fix,
+        openPrs: (fixId: string, only: string[] | null) => fixerRef.current!.openPrs(fixId, only).fix,
+      },
       pickFiles: async (filters) => {
         const r = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters });
         return r.canceled ? [] : r.filePaths;

@@ -3,7 +3,7 @@ import type { NavTarget } from './nav';
 // ---------------------------------------------------------------- Processes (background jobs)
 
 export type JobKind =
-  'pr_review' | 'comment_review' | 'comment_actions' | 'conflict_resolution' | 'proposal' | 'agent_run' | 'pipeline_stage' | 'investigation';
+  'pr_review' | 'comment_review' | 'comment_actions' | 'conflict_resolution' | 'proposal' | 'agent_run' | 'pipeline_stage' | 'investigation' | 'alert_fix';
 export type ProcessStatus = 'pending' | 'running' | 'completed' | 'failed' | 'stopped';
 
 /** A background process as stored (Processes tab); active ones are also JobInfo. */

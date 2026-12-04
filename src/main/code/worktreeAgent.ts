@@ -115,6 +115,38 @@ export class WorktreeAgent {
     return { repoPath, worktree, head };
   }
 
+  /** A detached worktree of origin's `branch` at `dest` (fetched first); for work that isn't on a PR yet. */
+  async detachedWorktree(repo: string, branch: string, dest: string, progress: (text: string) => void): Promise<BranchWorktree> {
+    const path = await this.deps.shellPath();
+    const repoPath = await this.ensureRepo(repo, progress);
+    progress(`Fetching ${repo} ${branch}`);
+    await git(repoPath, ['fetch', '--no-tags', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { path });
+    await mkdir(join(dest, '..'), { recursive: true });
+    await git(repoPath, ['worktree', 'add', '--detach', dest, `origin/${branch}`], { path });
+    const head = (await git(dest, ['rev-parse', 'HEAD'], { path })).stdout.trim();
+    return { repoPath, worktree: dest, head };
+  }
+
+  /** Plain push of HEAD to a new branch (never forced), audited under `taskKind`. */
+  async pushNewBranch(cwd: string, branch: string, ctx: ExecCtx, audit: { taskKind: string; action: Record<string, unknown> }): Promise<void> {
+    const path = await this.deps.shellPath();
+    const rec = {
+      actor: ctx.actor,
+      taskKind: audit.taskKind,
+      integration: 'github',
+      action: { ...audit.action, push: `HEAD:refs/heads/${branch}` },
+      proposalId: ctx.proposalId,
+    };
+    ctx.job.log(`git push origin HEAD:refs/heads/${branch} (new branch, never forced)`);
+    try {
+      await git(cwd, ['push', 'origin', `HEAD:refs/heads/${branch}`], { path });
+    } catch (e) {
+      this.deps.repos.audit.record({ ...rec, result: 'error', detail: e instanceof Error ? e.message : String(e) });
+      throw e;
+    }
+    this.deps.repos.audit.record({ ...rec, result: 'ok' });
+  }
+
   async remove(repoPath: string | null, worktree: string | null): Promise<void> {
     if (!worktree) return;
     const path = await this.deps.shellPath();

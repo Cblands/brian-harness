@@ -36,6 +36,7 @@ export const TASK_KINDS = [
   { kind: 'github.merge', integration: 'github', label: 'Merge my PR', def: 'observe' },
   { kind: 'github.close', integration: 'github', label: 'Close my PR', def: 'observe' },
   { kind: 'github.push', integration: 'github', label: 'Push a local commit (conflict resolution, pipeline fixes) to my PR branch', def: 'observe' },
+  { kind: 'github.open_pr', integration: 'github', label: 'Open a draft PR with a fix for an alert (pushes a new branch)', def: 'act_with_approval' },
   { kind: 'brain.write', integration: 'brain', label: 'Save a note to the brain (local only)', def: 'act_and_report' },
   {
     kind: 'skills.use',

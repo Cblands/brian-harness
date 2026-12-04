@@ -95,6 +95,7 @@ describe('runbook files', () => {
       logEnv: 'prod',
       reinvestigateOnUpdate: true,
       autoClose: true,
+      repos: ['acme/orders', 'acme/infra'],
     });
     const md = runbookToMarkdown(r);
     expect(md.startsWith('---\nname: "Orders: DB CPU"\n')).toBe(true);

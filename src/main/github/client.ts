@@ -327,6 +327,17 @@ export class GhClient {
     return this.exec(['pr', 'diff', url, '--color', 'never'], { maxBuffer: 200 * 1024 * 1024 });
   }
 
+  /** Opens a pull request from a pushed branch; returns its URL. */
+  async createPr(repo: string, o: { base: string; head: string; title: string; body: string; draft: boolean }): Promise<string> {
+    const out = await this.exec(
+      ['pr', 'create', '--repo', repo, '--base', o.base, '--head', o.head, '--title', o.title, '--body-file', '-', ...(o.draft ? ['--draft'] : [])],
+      { input: o.body },
+    );
+    const url = /https:\/\/\S+\/pull\/\d+/.exec(out)?.[0];
+    if (!url) throw new Error(`gh pr create gave no PR link: ${out.trim().slice(0, 300)}`);
+    return url;
+  }
+
   /** The repo's default branch (owner/repo). */
   async defaultBranch(repo: string): Promise<string | null> {
     return (await this.exec(['repo', 'view', repo, '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name'])).trim() || null;

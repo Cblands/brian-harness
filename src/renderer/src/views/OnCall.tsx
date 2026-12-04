@@ -177,6 +177,7 @@ export function OnCallView({ focusId }: { focusId?: string }) {
                   </td>
                   <td className="small">
                     <VerdictChip inv={a.investigation} />
+                    {a.fix && <FixChip fix={a.fix} />}
                     {group.some((x) => x.proposals.length) && (
                       <span className="chip accent" style={{ marginLeft: 4 }} title={group.flatMap((x) => x.proposals.map((p) => p.title)).join('\n')}>
                         {group.reduce((n, x) => n + x.proposals.length, 0)} waiting
@@ -309,6 +310,146 @@ function HealthStrip({ status, onStatus }: { status: OnCallStatus | null; onStat
         Settings
       </button>
     </div>
+  );
+}
+
+const FIX_LABEL: Record<string, string> = {
+  planning: 'planning a fix…',
+  planned: 'fix ready',
+  no_fix: 'no code fix',
+  implementing: 'opening PRs…',
+  opened: 'PR open',
+  failed: 'fix failed',
+  stopped: 'fix stopped',
+};
+
+function FixChip({ fix }: { fix: NonNullable<AlertListItem['fix']> }) {
+  return (
+    <span
+      className={`chip${fix.status === 'planned' || fix.status === 'opened' ? ' accent' : fix.status === 'failed' ? ' warn' : ''}`}
+      style={{ marginLeft: 4 }}
+      data-testid="fix-chip"
+    >
+      {fix.status === 'opened' && fix.prsOpened > 1 ? `${fix.prsOpened} PRs open` : FIX_LABEL[fix.status]}
+    </span>
+  );
+}
+
+/**
+ * The fix for a real alert: a powerful model's plan (read-only) and, per repo, Open PR (your click
+ * and confirm implement it, run the tests, commit as you and open a draft PR).
+ */
+function FixSection({ detail, onChanged }: { detail: AlertDetail; onChanged(): void }) {
+  const { showError, navigate, taskTypes } = useData();
+  const [plan, setPlan] = useState<BrainNote | null>(null);
+  const fix = detail.fixes[0] ?? null;
+  const inv = detail.alert.investigation;
+  useEffect(() => {
+    if (fix?.noteId)
+      api
+        .invoke('notes:get', { id: fix.noteId })
+        .then(setPlan)
+        .catch(() => setPlan(null));
+    else setPlan(null);
+  }, [fix?.noteId]);
+  const canPr = levelOf(taskTypes, 'github.open_pr') !== 'observe';
+  const propose = () => api.invoke('alerts:planFix', { id: detail.alert.id }).then(onChanged).catch(showError);
+  const open = (repos: string[] | undefined, what: string) => {
+    if (
+      !confirm(
+        `${what}\n\nA coding agent makes the change in a fresh checkout of the default branch, the repo's lint and tests run, it is committed as you, and a draft PR is opened. Nothing is merged.`,
+      )
+    )
+      return;
+    api.invoke('alerts:openFixPrs', { fixId: fix!.id, repos }).then(onChanged).catch(showError);
+  };
+  const real = inv?.status === 'done' && (inv.verdict === 'needs_human' || inv.verdict === 'known');
+  return (
+    <section className="stack small" data-testid="alert-fix">
+      <div className="row">
+        <strong>Fix</strong>
+        {fix && <span className="chip">{FIX_LABEL[fix.status]}</span>}
+        <span className="spacer" />
+        {inv?.status === 'done' && (!fix || ['no_fix', 'failed', 'stopped'].includes(fix.status)) && (
+          <button
+            className={real ? 'primary' : ''}
+            onClick={() => void propose()}
+            title="A powerful model reads the incident's repos and plans a fix; nothing is changed"
+          >
+            {fix ? 'Plan again' : 'Propose a fix'}
+          </button>
+        )}
+      </div>
+      {!fix && (
+        <span className="muted">
+          {inv?.status === 'done'
+            ? real
+              ? 'Not planned yet.'
+              : 'The investigation did not find a real problem; you can still ask for a fix.'
+            : 'Investigate first: fixes are planned from the investigation.'}
+        </span>
+      )}
+      {fix?.status === 'planning' && <span className="muted">Planning with {fix.modelId ?? 'the fix model'} (read-only)…</span>}
+      {fix?.errorText && <span className="error-text">{fix.errorText}</span>}
+      {fix?.plan && (
+        <>
+          {fix.plan.summary && <span>{fix.plan.summary}</span>}
+          {fix.plan.repos.map((r) => {
+            const pr = fix.prs.find((p) => p.repo === r.repo);
+            return (
+              <div key={r.repo} className="row wrap" data-repo={r.repo}>
+                <span style={{ flex: 1 }}>
+                  <code>{r.repo}</code> · {r.title} <span className={`chip${r.risk === 'high' ? ' warn' : ''}`}>risk {r.risk}</span>
+                  {pr?.status === 'failed' || pr?.status === 'no_change' ? <span className="error-text"> · {pr.error}</span> : null}
+                </span>
+                {pr?.url ? (
+                  <a className="button" href={pr.url} target="_blank" rel="noreferrer">
+                    PR ↗
+                  </a>
+                ) : pr?.status === 'implementing' ? (
+                  <button disabled>Working…</button>
+                ) : pr?.status === 'committed' ? (
+                  <span className="muted">committed; PR waiting for approval</span>
+                ) : canPr ? (
+                  <button
+                    className="primary"
+                    disabled={fix.status === 'implementing'}
+                    onClick={() => open([r.repo], `Open a draft PR in ${r.repo}: “${r.title}”?`)}
+                  >
+                    Open PR
+                  </button>
+                ) : null}
+                {pr?.noteId && (
+                  <button className="link" onClick={() => navigate({ view: 'note', id: pr.noteId! })}>
+                    report
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          {canPr && fix.plan.repos.length > 1 && fix.plan.repos.some((r) => !fix.prs.find((p) => p.repo === r.repo && (p.url || p.status === 'committed'))) && (
+            <div className="row">
+              <button
+                className="primary"
+                disabled={fix.status === 'implementing'}
+                onClick={() => open(undefined, `Open draft PRs in ${fix.plan!.repos.map((r) => r.repo).join(', ')}?`)}
+              >
+                Open all PRs
+              </button>
+            </div>
+          )}
+          {!canPr && <span className="muted">github.open_pr is at Observe; raise it in Settings › Autonomy to open PRs from here.</span>}
+        </>
+      )}
+      {plan && (
+        <details>
+          <summary>The plan</summary>
+          <div className="md card">
+            <Markdown text={plan.body} />
+          </div>
+        </details>
+      )}
+    </section>
   );
 }
 
@@ -520,6 +661,7 @@ function AlertDrawer({ id, onClose }: { id: string; onClose(): void }) {
           <span className="muted small">{d.investigations[0]?.status === 'running' ? 'Investigating…' : 'Not investigated yet.'}</span>
         )}
       </section>
+      <FixSection detail={d} onChanged={load} />
       {d.investigations.length > 0 && (
         <section className="stack small" data-testid="alert-investigations">
           <strong>Investigations</strong>

@@ -3,6 +3,9 @@ import type { AreaHandlers, HandlerDeps } from './deps';
 
 export function investigationsHandlers(d: HandlerDeps) {
   return {
+    'alerts:planFix': (r) => d.fixer.plan(r.id),
+    // The Open PR button: the user's click and confirm are the approval (github.open_pr).
+    'alerts:openFixPrs': (r) => d.fixer.openPrs(r.fixId, r.repos ?? null),
     'alerts:investigate': (r) => {
       const def = d.investigator.agentChoice();
       const picked = r.accountId !== undefined || r.modelId !== undefined || r.providerId !== undefined;

@@ -30,10 +30,12 @@ import m027 from './migrations/027_runbooks.sql?raw';
 import m028 from './migrations/028_agent_investigate.sql?raw';
 import m029 from './migrations/029_alert_auto_ack.sql?raw';
 import m030 from './migrations/030_incidents.sql?raw';
+import m031 from './migrations/031_alert_fixes.sql?raw';
 import prCommentResolver from '../personas/pr-comment-resolver.md?raw';
 import codeReviewEngineer from '../personas/code-review-engineer.md?raw';
 import reviewValidator from '../personas/review-validator.md?raw';
 import onCallInvestigator from '../personas/on-call-investigator.md?raw';
+import fixPlanner from '../personas/fix-planner.md?raw';
 import { DEFAULT_PERSONAS, DEFAULT_SETTINGS, SEED_MODELS } from './seed';
 import { Autonomy } from '../autonomy/autonomy';
 import { applyPriceBundle, loadPriceBundle } from '../providers/prices';
@@ -76,6 +78,7 @@ export const MIGRATIONS: string[] = [
   m028,
   m029,
   m030,
+  m031,
 ];
 
 /** Built-in personas: inserted once by key; user edits are kept; they can't be deleted. */
@@ -84,6 +87,7 @@ export const BUILTIN_PERSONAS = [
   { key: 'pr-comment-resolver', name: 'PR Comment Resolver', systemPrompt: prCommentResolver.trim() },
   { key: 'review-validator', name: 'Review Validator', systemPrompt: reviewValidator.trim() },
   { key: 'on-call-investigator', name: 'On-call Investigator', systemPrompt: onCallInvestigator.trim() },
+  { key: 'fix-planner', name: 'Fix Planner', systemPrompt: fixPlanner.trim() },
 ];
 
 export function openDatabase(path: string): DB {

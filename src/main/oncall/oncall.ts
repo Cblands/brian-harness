@@ -78,6 +78,11 @@ export class OnCall {
       set('newrelic_region', p.newRelic.region);
       set('newrelic_account_ids', JSON.stringify([...new Set(p.newRelic.accountIds)]));
     }
+    if (p.fixes !== undefined) {
+      set('fixes_auto', p.fixes.auto ? '1' : '0');
+      set('fixes_account_id', p.fixes.accountId ?? '');
+      set('fixes_model_id', p.fixes.modelId);
+    }
     if (p.investigate !== undefined) {
       set('investigate_max_tool_calls', String(p.investigate.maxToolCalls));
       set('investigate_max_minutes', String(p.investigate.maxMinutes));
@@ -179,6 +184,10 @@ export class OnCall {
       ...a,
       runbook: this.decorations?.runbookFor(a.id) ?? null,
       proposals: proposals.get(a.id) ?? [],
+      fix: (() => {
+        const f = (incident ? repos.alertFixes.forIncident(incident.id) : repos.alertFixes.forAlert(a.id))[0];
+        return f ? { id: f.id, status: f.status, prsOpened: f.prs.filter((p) => p.status === 'opened').length } : null;
+      })(),
       investigation: inv
         ? {
             id: inv.id,
@@ -206,6 +215,7 @@ export class OnCall {
     const incident = repos.incidents.resolve(alert.incidentId);
     return {
       alert,
+      fixes: incident ? repos.alertFixes.forIncident(incident.id) : repos.alertFixes.forAlert(id),
       notes: repos.alertNotes.list(id),
       logs: repos.alertLogs.list(id),
       investigations: this.investigationsFor(alert, incident),

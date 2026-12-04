@@ -17,6 +17,10 @@ const runbookInput = z.object({
   enabled: z.boolean(),
   reinvestigateOnUpdate: z.boolean(),
   autoClose: z.boolean(),
+  repos: z
+    .array(z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'owner/repo'))
+    .max(10)
+    .optional(),
 });
 
 export const runbooksRequests = {

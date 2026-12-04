@@ -16,7 +16,7 @@ export const APP_EVENT_KINDS = {
     'email_labeled',
     'brief_generated',
   ],
-  oncall: ['alert_flagged', 'alert_investigated', 'alert_acked', 'investigation_time_to_finding_ms', 'runbook_matched'],
+  oncall: ['alert_flagged', 'alert_investigated', 'alert_acked', 'investigation_time_to_finding_ms', 'runbook_matched', 'fix_planned', 'fix_pr_opened'],
   code: [
     'pr_opened',
     'pr_notification',

@@ -53,6 +53,7 @@ export function RunbooksCard({ envs }: { envs: AwsEnv[] }) {
               enabled: r.enabled,
               reinvestigateOnUpdate: r.reinvestigateOnUpdate,
               autoClose: r.autoClose,
+              repos: r.repos,
             },
           }
         : { id: null, isDefault: false, input: blank() },
@@ -324,6 +325,23 @@ function Editor({
               </option>
             ))}
           </select>
+        </label>
+        <label className="row" title="Where fixes for this alert are planned (owner/name, from Settings › Repos); empty = every configured repo">
+          Repos
+          <input
+            aria-label="Runbook repos"
+            placeholder="owner/repo, …"
+            value={(f.repos ?? []).join(', ')}
+            onChange={(e) =>
+              set({
+                repos: e.target.value
+                  .split(',')
+                  .map((x) => x.trim())
+                  .filter(Boolean),
+              })
+            }
+            style={{ width: 220 }}
+          />
         </label>
         <label className="row">
           <input type="checkbox" checked={f.reinvestigateOnUpdate} onChange={(e) => set({ reinvestigateOnUpdate: e.target.checked })} />

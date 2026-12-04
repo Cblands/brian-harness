@@ -232,6 +232,8 @@ export interface InvestigatorDeps {
   settings(): OnCallSettings;
   writes: Pick<OnCallWrites, 'propose'>;
   tracker?: Pick<Tracker, 'track'>;
+  /** An investigation finished (fixes are planned from here). */
+  onInvestigated?(inv: Investigation, alert: Alert, trigger: InvestigateOptions['trigger']): void;
   /** Storm notice (through quiet hours). */
   banner?(n: { title: string; body: string; target: NavTarget; bypassQuiet: boolean }): void;
   onChanged(): void;
@@ -543,6 +545,11 @@ export class Investigator {
         } else job.log(`sameIncidentAs ${tail.sameIncidentAs} is not a recent incident; ignored`, 'warn');
       }
       if (tail) await this.propose(finished, alert, runbook, tail, report, base.modelId, opts, job.log);
+      try {
+        this.deps.onInvestigated?.(finished, alert, opts.trigger);
+      } catch (e) {
+        job.log(`After the investigation: ${e instanceof Error ? e.message : String(e)}`, 'warn');
+      }
       return finished;
     } catch (e) {
       if (timer) clearTimeout(timer);

@@ -269,6 +269,7 @@ export function OnCallPanel() {
           </button>
         </div>
       </div>
+      <FixesCard s={s} save={save} />
       <RunbooksCard envs={s.aws} />
     </div>
   );
@@ -432,6 +433,58 @@ function NewRelicCard({
         </label>
         <button onClick={() => api.invoke('oncall:checkSources').then(onStatus).catch(showError)} disabled={!s.newRelic.hasKey}>
           Check
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Fixes for real alerts: the planner's account and model, and whether to plan by itself. */
+function FixesCard({ s, save }: { s: OnCallSettings; save(p: OnCallPatch): Promise<void> }) {
+  const { accounts, models, navigate } = useData();
+  const agents = accounts.filter((a) => a.kind === 'cli' && a.enabled);
+  const acct = agents.find((a) => a.id === s.fixes.accountId) ?? agents.find((a) => a.family === 'anthropic') ?? agents[0];
+  const fixModels = models.filter((m) => m.enabled && (acct?.family === 'openai' ? m.provider === 'openai' : m.provider === 'anthropic'));
+  return (
+    <div className="card stack small" data-testid="oncall-fixes">
+      <strong>Fixes</strong>
+      <span className="muted">
+        When an investigation finds a real problem (needs human, or a known cause), a powerful model reads the service&apos;s repos (the runbook&apos;s, or
+        every repo in Settings › Repos) in read-only checkouts and plans a fix. In On-call, <em>Open PR</em> has a coding agent make the change in a fresh
+        checkout, runs the repo&apos;s lint and tests (failing tests never become a PR), commits as you, and opens a draft PR per repo. Nothing is merged.
+      </span>
+      <label className="row">
+        <input type="checkbox" checked={s.fixes.auto} onChange={(e) => void save({ fixes: { ...s.fixes, auto: e.target.checked } })} />
+        Plan a fix by itself after an automatic investigation finds a real problem
+      </label>
+      <div className="row wrap">
+        <label className="row">
+          Account
+          <select
+            aria-label="Fix account"
+            value={s.fixes.accountId ?? ''}
+            onChange={(e) => void save({ fixes: { ...s.fixes, accountId: e.target.value || null } })}
+          >
+            <option value="">{agents.length ? `Auto (${acct?.label ?? 'none'})` : 'No Claude Code or Codex account'}</option>
+            {agents.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="row">
+          Model
+          <select aria-label="Fix model" value={s.fixes.modelId} onChange={(e) => void save({ fixes: { ...s.fixes, modelId: e.target.value } })}>
+            {[...new Set([s.fixes.modelId, ...fixModels.map((m) => m.id)])].map((id) => (
+              <option key={id} value={id}>
+                {models.find((m) => m.id === id)?.displayName ?? id}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className="link" onClick={() => navigate({ view: 'settings', tab: 'repos' })}>
+          Settings › Repos…
         </button>
       </div>
     </div>

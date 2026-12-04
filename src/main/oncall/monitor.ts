@@ -68,6 +68,11 @@ export function readOnCallSettings(repos: Pick<Repos, 'settings'>, secrets: Pick
       accountIds: list(repos, 'newrelic_account_ids', (v): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0),
       hasKey: has(NEWRELIC_KEY),
     },
+    fixes: {
+      auto: repos.settings.get('fixes_auto') !== '0',
+      accountId: repos.settings.get('fixes_account_id') || null,
+      modelId: repos.settings.get('fixes_model_id') || 'claude-fable-5-1',
+    },
     investigate: {
       // Generous by default: a thorough investigation beats a cheap one.
       maxToolCalls: n('investigate_max_tool_calls', 50),

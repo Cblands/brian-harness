@@ -3,6 +3,9 @@ import {
   isAlertPriority,
   priorityRank,
   type Alert,
+  type AlertFix,
+  type FixPlan,
+  type FixPr,
   type AlertLogEntry,
   type AlertNote,
   type AlertPriority,
@@ -392,5 +395,77 @@ export function createOnCallRepo(db: DB) {
     },
   };
 
-  return { alerts, alertNotes, alertLogs, investigations, incidents };
+  const toFix = (r: Row): AlertFix => {
+    const plan = json<FixPlan | Record<string, never>>(r.plan_json, {});
+    return {
+      id: String(r.id),
+      incidentId: str(r.incident_id),
+      alertId: String(r.alert_id),
+      investigationId: str(r.investigation_id),
+      status: r.status as AlertFix['status'],
+      trigger: r.trigger === 'auto' ? 'auto' : 'manual',
+      accountId: str(r.account_id),
+      modelId: str(r.model_id),
+      noteId: str(r.note_id),
+      plan: 'repos' in plan ? (plan as FixPlan) : null,
+      prs: json<FixPr[]>(r.prs_json, []),
+      processId: str(r.process_id),
+      errorText: str(r.error_text),
+      costUsd: Number(r.cost_usd ?? 0),
+      createdAt: Number(r.created_at),
+      updatedAt: Number(r.updated_at),
+    };
+  };
+
+  const alertFixes = {
+    create(
+      f: {
+        alertId: string;
+        incidentId: string | null;
+        investigationId: string | null;
+        trigger: 'auto' | 'manual';
+        accountId: string | null;
+        modelId: string | null;
+      },
+      now = Date.now(),
+    ): AlertFix {
+      const id = ulid();
+      db.prepare(
+        "INSERT INTO alert_fixes (id, incident_id, alert_id, investigation_id, status, trigger, account_id, model_id, created_at, updated_at) VALUES (?, ?, ?, ?, 'planning', ?, ?, ?, ?, ?)",
+      ).run(id, f.incidentId, f.alertId, f.investigationId, f.trigger, f.accountId, f.modelId, now, now);
+      return this.get(id)!;
+    },
+    get(id: string): AlertFix | null {
+      const r = db.prepare('SELECT * FROM alert_fixes WHERE id = ?').get(id) as Row | undefined;
+      return r ? toFix(r) : null;
+    },
+    update(
+      id: string,
+      p: Partial<Pick<AlertFix, 'status' | 'accountId' | 'modelId' | 'noteId' | 'plan' | 'prs' | 'processId' | 'errorText' | 'costUsd'>>,
+      now = Date.now(),
+    ): AlertFix {
+      const cur = this.get(id)!;
+      const n = { ...cur, ...p };
+      db.prepare(
+        'UPDATE alert_fixes SET status = ?, account_id = ?, model_id = ?, note_id = ?, plan_json = ?, prs_json = ?, process_id = ?, error_text = ?, cost_usd = ?, updated_at = ? WHERE id = ?',
+      ).run(n.status, n.accountId, n.modelId, n.noteId, JSON.stringify(n.plan ?? {}), JSON.stringify(n.prs), n.processId, n.errorText, n.costUsd, now, id);
+      return this.get(id)!;
+    },
+    forIncident(incidentId: string): AlertFix[] {
+      return (db.prepare('SELECT * FROM alert_fixes WHERE incident_id = ? ORDER BY created_at DESC').all(incidentId) as Row[]).map(toFix);
+    },
+    forAlert(alertId: string): AlertFix[] {
+      return (db.prepare('SELECT * FROM alert_fixes WHERE alert_id = ? ORDER BY created_at DESC').all(alertId) as Row[]).map(toFix);
+    },
+    /** Fixes left running by a quit are marked failed. */
+    recoverInterrupted(now = Date.now()): number {
+      return db
+        .prepare(
+          "UPDATE alert_fixes SET status = 'failed', error_text = 'Interrupted (Brian quit)', updated_at = ? WHERE status IN ('planning', 'implementing')",
+        )
+        .run(now).changes;
+    },
+  };
+
+  return { alerts, alertNotes, alertLogs, investigations, incidents, alertFixes };
 }

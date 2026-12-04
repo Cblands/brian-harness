@@ -17,7 +17,7 @@ import { resolveShellPath } from '../platform/shellEnv';
 import type { ToolRegistry } from '../tools/registry';
 import type { Core, Ref } from './context';
 
-/** The coding agent that works in git worktrees (pipeline stages). */
+/** The coding agent that works in git worktrees (pipeline stages, alert fixes). */
 export function wireWorktreeAgent(d: { core: Core; gh: GhClient; orchestrator: Orchestrator }): WorktreeAgent {
   const { repos, userDataDir, registry } = d.core;
   const { gh, orchestrator } = d;

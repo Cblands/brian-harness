@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import type { InvokeChannel, InvokeResponse, requestSchemas } from '@shared/ipc';
-import type { OnCallStatus } from '@shared/oncall';
+import type { AlertFix, OnCallStatus } from '@shared/oncall';
 import type { NavTarget, ThemePref } from '@shared/types';
 import type { AgentRunner } from '../../agents/runner';
 import type { AgentScheduler } from '../../agents/scheduler';
@@ -79,6 +79,7 @@ export interface HandlerDeps {
   onCallWrites: OnCallWrites;
   runbooks: Runbooks;
   investigator: Investigator;
+  fixer: { plan(alertId: string): AlertFix; openPrs(fixId: string, only: string[] | null): AlertFix };
   pickFiles(filters: { name: string; extensions: string[] }[]): Promise<string[]>;
   oncallExtras: { awsProfiles(): string[]; checkSources(): Promise<OnCallStatus>; awsLogin(profile: string): Promise<void>; changed(): void };
 }

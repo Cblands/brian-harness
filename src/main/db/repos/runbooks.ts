@@ -16,6 +16,14 @@ function toRunbook(r: Row): Runbook {
     match,
     body: String(r.body_md),
     logEnv: r.log_env === null || r.log_env === undefined ? null : String(r.log_env),
+    repos: (() => {
+      try {
+        const v = JSON.parse(String(r.repos_json ?? '[]')) as unknown;
+        return Array.isArray(v) ? v.map(String) : [];
+      } catch {
+        return [];
+      }
+    })(),
     enabled: !!r.enabled,
     reinvestigateOnUpdate: !!r.reinvestigate_on_update,
     autoClose: !!r.auto_close,
@@ -45,9 +53,22 @@ export function createRunbooksRepo(db: DB) {
       const id = ulid();
       const pos = (db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM runbooks WHERE is_default = 0').get() as { p: number }).p;
       db.prepare(
-        `INSERT INTO runbooks (id, name, match_json, body_md, log_env, enabled, reinvestigate_on_update, auto_close, is_default, position, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
-      ).run(id, i.name, JSON.stringify(i.match), i.body, i.logEnv, i.enabled ? 1 : 0, i.reinvestigateOnUpdate ? 1 : 0, i.autoClose ? 1 : 0, pos, now, now);
+        `INSERT INTO runbooks (id, name, match_json, body_md, log_env, enabled, reinvestigate_on_update, auto_close, is_default, position, created_at, updated_at, repos_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+      ).run(
+        id,
+        i.name,
+        JSON.stringify(i.match),
+        i.body,
+        i.logEnv,
+        i.enabled ? 1 : 0,
+        i.reinvestigateOnUpdate ? 1 : 0,
+        i.autoClose ? 1 : 0,
+        pos,
+        now,
+        now,
+        JSON.stringify(i.repos ?? []),
+      );
       return this.get(id)!;
     },
     update(id: string, p: Partial<RunbookInput>, now = Date.now()): Runbook {
@@ -56,8 +77,19 @@ export function createRunbooksRepo(db: DB) {
       // The Default always matches everything and stays enabled.
       const n = { ...cur, ...p, ...(cur.isDefault ? { match: {}, enabled: true } : {}) };
       db.prepare(
-        'UPDATE runbooks SET name = ?, match_json = ?, body_md = ?, log_env = ?, enabled = ?, reinvestigate_on_update = ?, auto_close = ?, updated_at = ? WHERE id = ?',
-      ).run(n.name, JSON.stringify(n.match), n.body, n.logEnv, n.enabled ? 1 : 0, n.reinvestigateOnUpdate ? 1 : 0, n.autoClose ? 1 : 0, now, id);
+        'UPDATE runbooks SET name = ?, match_json = ?, body_md = ?, log_env = ?, enabled = ?, reinvestigate_on_update = ?, auto_close = ?, repos_json = ?, updated_at = ? WHERE id = ?',
+      ).run(
+        n.name,
+        JSON.stringify(n.match),
+        n.body,
+        n.logEnv,
+        n.enabled ? 1 : 0,
+        n.reinvestigateOnUpdate ? 1 : 0,
+        n.autoClose ? 1 : 0,
+        JSON.stringify(n.repos ?? []),
+        now,
+        id,
+      );
       return this.get(id)!;
     },
     delete(id: string): void {

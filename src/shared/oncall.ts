@@ -176,6 +176,14 @@ export interface OnCallSettings {
   hasWriteKey: boolean;
   aws: AwsEnv[];
   newRelic: { region: 'us' | 'eu'; accountIds: number[]; hasKey: boolean };
+  /** Fixes for real alerts: a powerful model plans, your click opens PRs. */
+  fixes: {
+    /** Plan a fix by itself after an investigation finds a real problem (needs human or known). */
+    auto: boolean;
+    /** A Claude Code or Codex subscription account (null = the first Claude Code one). */
+    accountId: string | null;
+    modelId: string;
+  };
   investigate: {
     maxToolCalls: number;
     maxMinutes: number;
@@ -219,6 +227,8 @@ export interface OnCallStatus {
 export interface AlertListItem extends Alert {
   incident: Pick<Incident, 'id' | 'title' | 'status' | 'alertCount' | 'firstAlertId' | 'skippedReason' | 'mergedInto'> | null;
   runbook: { id: string; name: string } | null;
+  /** The latest fix for its incident: status and how many PRs are open. */
+  fix: { id: string; status: AlertFix['status']; prsOpened: number } | null;
   /** Undecided opsgenie.* proposals for this alert (approve them in On-call). */
   proposals: { id: string; taskKind: string; title: string; preview: string; actor: string }[];
   investigation: Pick<Investigation, 'id' | 'alertId' | 'status' | 'verdict' | 'confidence' | 'cause' | 'noteId' | 'finishedAt'> | null;
@@ -226,6 +236,8 @@ export interface AlertListItem extends Alert {
 
 export interface AlertDetail {
   alert: AlertListItem;
+  /** Fixes planned for this alert's incident (newest first). */
+  fixes: AlertFix[];
   notes: AlertNote[];
   logs: AlertLogEntry[];
   /** Its incident's investigations, newest first; `via` names the alert one ran on when it's another alert of the incident. */
@@ -235,3 +247,65 @@ export interface AlertDetail {
 export function alertRef(a: Pick<Alert, 'tinyId' | 'id'>): string {
   return a.tinyId ? `#${a.tinyId}` : a.id.slice(0, 8);
 }
+
+// ---------------------------------------------------------------- Fixes for real alerts
+
+/** One repo's part of a fix plan (from the planner's `brian-fix` block). */
+export interface FixPlanRepo {
+  /** owner/name, one of the configured repos. */
+  repo: string;
+  /** The PR title. */
+  title: string;
+  /** What to change and why (Markdown); the coding agent follows it. */
+  description: string;
+  files: string[];
+  risk: 'low' | 'med' | 'high';
+  /** How to check it (tests to run or add). */
+  tests: string;
+}
+
+export interface FixPlan {
+  fixable: boolean;
+  /** One line. */
+  summary: string;
+  repos: FixPlanRepo[];
+}
+
+export interface FixPr {
+  repo: string;
+  status: 'implementing' | 'committed' | 'opened' | 'failed' | 'no_change';
+  branch: string | null;
+  url: string | null;
+  commit: string | null;
+  error: string | null;
+  /** The implementation report (brain note). */
+  noteId: string | null;
+  /** Internal while a commit waits for its PR: the worktree, the clone, the base branch and the checks run. */
+  worktree?: string | null;
+  repoPath?: string | null;
+  base?: string | null;
+  checks?: string | null;
+}
+
+export interface AlertFix {
+  id: string;
+  incidentId: string | null;
+  alertId: string;
+  investigationId: string | null;
+  status: 'planning' | 'planned' | 'no_fix' | 'implementing' | 'opened' | 'failed' | 'stopped';
+  trigger: 'auto' | 'manual';
+  accountId: string | null;
+  modelId: string | null;
+  /** The plan (brain note, kind fix_plan). */
+  noteId: string | null;
+  plan: FixPlan | null;
+  prs: FixPr[];
+  processId: string | null;
+  errorText: string | null;
+  costUsd: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Verdicts that mean the alert is real (a fix is worth planning). */
+export const REAL_VERDICTS: readonly string[] = ['needs_human', 'known'];
