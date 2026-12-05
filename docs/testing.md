@@ -177,6 +177,7 @@ fixed order: the default suite first, then one block per flag. It holds no check
 | `e2e/areas/` | The checks, one file per feature. A file exports one or more async functions that take a context object. |
 | `e2e/lib/` | The shared harness: `check.mjs` (reporting), `app.mjs` (`launch` and `withApp`), `wait.mjs` (`sleep`, `waitFor`, `waitTurn`), `ipc.mjs` and `ui.mjs` (small helpers), `git.mjs`, and the two scripted worlds, `github-world.mjs` for the fake `gh` and `oncall-world.mjs` for the on-call fakes. |
 | `e2e/fakes/` | The mock model and the fake servers above. |
+| `e2e/perf/` | Scripts that measure, not check. See [Measuring performance](#measuring-performance). |
 
 The areas, in the order they first run:
 
@@ -261,6 +262,28 @@ app in a `finally`; `brain.mjs` shows the pattern. If it needs the state of an e
 call it inside that block and take what it needs from the context. Removing a feature is the
 reverse: delete its file and its lines in the runner, and check that no later area in the same
 block used what it returned.
+
+## Measuring performance
+
+A change made for speed states what was measured before and after it. The scripts in `e2e/perf/`
+give numbers that can be compared between two builds. They run the built app the way the smoke
+suite does, on a throwaway profile under `out-smoke/perf/`, and they are not part of any check.
+
+```sh
+npm run build
+node e2e/perf/chat-stream.mjs            # 40 exchanges in the thread, a reply in 300 pieces
+node e2e/perf/chat-stream.mjs 150 300    # a longer thread
+```
+
+`chat-stream.mjs` fills a conversation, opens it, and streams one reply into it. It prints the
+time Chromium spent in the window while the reply arrived (`scriptMs`, `layoutMs`, `styleMs`) and
+the tasks that ran longer than 50 ms. Run it on the build before your change and on the build
+after it, on the same machine, and compare `scriptMs`. On an 8 GB Apple Silicon laptop:
+
+| Thread | Script time, whole thread rendered per batch | Script time, one message rendered per batch |
+| --- | --- | --- |
+| 82 messages | 630 ms | 71 ms |
+| 302 messages | 1,911 ms | 105 ms |
 
 ## Environment variables
 

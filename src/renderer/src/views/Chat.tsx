@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { AccountView, ContentBlock, ContextSource, Conversation, Message, ModelInfo, ProviderInfo, TurnAttempt } from '@shared/types';
 import type { BrianToolInfo } from '@shared/tools';
 import { runnerFor, type SkillOption } from '@shared/skills';
@@ -69,9 +69,8 @@ export function ChatView({ conversationId, messageId }: { conversationId?: strin
 function Thread({ conversation, highlightId }: { conversation: Conversation; highlightId?: string }) {
   const { accounts, models: allModels, providers, personas, showError, navigate } = useData();
   const models = useMemo(() => selectableModels(allModels, providers), [allModels, providers]);
-  const messages = useChat((s) => s.messages[conversation.id]);
-  const live = useChat(useShallow((s) => Object.values(s.live).filter((l) => l.conversationId === conversation.id)));
-  const liveTurn = live[0];
+  // Only whether a turn runs, and which: the text of a streaming reply is followed by MessageList alone.
+  const liveTurnId = useChat((s) => Object.values(s.live).find((l) => l.conversationId === conversation.id)?.turnId);
   const [accountId, setAccountId] = useState<string | null>(conversation.defaultAccountId);
   // "provider::id" so the same model id under two providers stays distinct; '' = default.
   const [modelChoice, setModelChoice] = useState<string>(
@@ -79,27 +78,16 @@ function Thread({ conversation, highlightId }: { conversation: Conversation; hig
   );
   const choice = parseModelKey(modelChoice);
   const [text, setText] = useState('');
-  const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
   useEffect(() => {
     useChat.getState().loadConversation(conversation.id).catch(showError);
   }, [conversation.id, showError]);
 
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    if (highlightId) {
-      el.querySelector(`[data-id="${highlightId}"]`)?.scrollIntoView({ block: 'center' });
-    } else if (stick.current) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [messages, liveTurn?.text, highlightId]);
-
   const account = accounts.find((a) => a.id === accountId) ?? null;
   const send = async () => {
     const body = text.trim();
-    if (!body || liveTurn) return;
+    if (!body || liveTurnId) return;
     setText('');
     stick.current = true;
     if (highlightId) navigate({ view: 'chat', conversationId: conversation.id });
@@ -158,20 +146,8 @@ function Thread({ conversation, highlightId }: { conversation: Conversation; hig
           Delete
         </button>
       </div>
-      <DiscussionBar conversationId={conversation.id} turnRunning={!!liveTurn} />
-      <div
-        className="messages"
-        ref={scroller}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-        }}
-      >
-        {(messages ?? []).map((m) => (
-          <MessageView key={m.id} message={m} live={live.find((l) => l.messageId === m.id)} accounts={accounts} highlight={m.id === highlightId} />
-        ))}
-        {messages && messages.length === 0 && <div className="empty">Ask anything. Pick an account and model below, or leave both on Auto.</div>}
-      </div>
+      <DiscussionBar conversationId={conversation.id} turnRunning={!!liveTurnId} />
+      <MessageList conversationId={conversation.id} accounts={accounts} highlightId={highlightId} stick={stick} />
       <div className="composer">
         <textarea
           value={text}
@@ -210,8 +186,8 @@ function Thread({ conversation, highlightId }: { conversation: Conversation; hig
             Brain {conversation.autoContext ? 'on' : 'off'}
           </button>
           <span className="spacer" />
-          {liveTurn ? (
-            <button className="danger" onClick={() => void useChat.getState().abort(liveTurn.turnId).catch(showError)}>
+          {liveTurnId ? (
+            <button className="danger" onClick={() => void useChat.getState().abort(liveTurnId).catch(showError)}>
               Stop
             </button>
           ) : (
@@ -222,6 +198,54 @@ function Thread({ conversation, highlightId }: { conversation: Conversation; hig
         </div>
       </div>
     </section>
+  );
+}
+
+/**
+ * The messages of a thread. A streaming reply changes the store about 33 times a second; this is
+ * the one component that follows it, and it hands the new text to the one message it belongs to.
+ * `stick` says whether the list follows its end: the composer sets it when a message is sent.
+ */
+function MessageList({
+  conversationId,
+  accounts,
+  highlightId,
+  stick,
+}: {
+  conversationId: string;
+  accounts: AccountView[];
+  highlightId?: string;
+  stick: RefObject<boolean>;
+}) {
+  const messages = useChat((s) => s.messages[conversationId]);
+  const live = useChat(useShallow((s) => Object.values(s.live).filter((l) => l.conversationId === conversationId)));
+  const liveTurn = live[0];
+  const scroller = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    if (highlightId) {
+      el.querySelector(`[data-id="${highlightId}"]`)?.scrollIntoView({ block: 'center' });
+    } else if (stick.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages, liveTurn?.text, highlightId, stick]);
+
+  return (
+    <div
+      className="messages"
+      ref={scroller}
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+      }}
+    >
+      {(messages ?? []).map((m) => (
+        <MessageView key={m.id} message={m} live={live.find((l) => l.messageId === m.id)} accounts={accounts} highlight={m.id === highlightId} />
+      ))}
+      {messages && messages.length === 0 && <div className="empty">Ask anything. Pick an account and model below, or leave both on Auto.</div>}
+    </div>
   );
 }
 
@@ -300,7 +324,18 @@ export function ModelPicker({
   );
 }
 
-function MessageView({ message, live, accounts, highlight }: { message: Message; live?: LiveTurn; accounts: AccountView[]; highlight: boolean }) {
+/** Memoised: a message that is not streaming keeps its props, so a batch of text re-renders the streaming message only. */
+const MessageView = memo(function MessageView({
+  message,
+  live,
+  accounts,
+  highlight,
+}: {
+  message: Message;
+  live?: LiveTurn;
+  accounts: AccountView[];
+  highlight: boolean;
+}) {
   const label = (id: string | null) => accounts.find((a) => a.id === id)?.label ?? 'deleted account';
   if (message.role === 'system') {
     // Context the model gets every turn (e.g. what a discussion is about).
@@ -381,7 +416,7 @@ function MessageView({ message, live, accounts, highlight }: { message: Message;
       </div>
     </div>
   );
-}
+});
 
 /** The brain notes auto-context added to this turn's prompt. */
 function ContextUsed({ sources }: { sources: ContextSource[] }) {
@@ -408,7 +443,7 @@ function ContextUsed({ sources }: { sources: ContextSource[] }) {
 
 /** A tool turn in order: text, then each call with its result as a collapsible block. */
 function ToolTranscript({ blocks, streaming }: { blocks: ContentBlock[]; streaming: boolean }) {
-  const results = new Map(blocks.filter((b): b is Extract<ContentBlock, { type: 'tool_result' }> => b.type === 'tool_result').map((b) => [b.toolUseId, b]));
+  const results = new Map(blocks.filter((b): b is ToolResult => b.type === 'tool_result').map((b) => [b.toolUseId, b]));
   const lastText = blocks.reduce((n, b, i) => (b.type === 'text' ? i : n), -1);
   return (
     <>
@@ -416,28 +451,35 @@ function ToolTranscript({ blocks, streaming }: { blocks: ContentBlock[]; streami
         if (b.type === 'text') return b.text.trim() ? <Markdown key={i} text={b.text} streaming={streaming && i === lastText} /> : null;
         if (b.type === 'file') return <FileChip key={i} file={b} />;
         if (b.type !== 'tool_use') return null;
-        const r = results.get(b.id);
-        const input = JSON.stringify(b.input ?? {});
-        return (
-          <details key={i} className={`tool-call${r?.isError ? ' error' : ''}`} data-tool={b.name}>
-            <summary>
-              <span className="tool-name">{b.name}</span> <span className="muted">{input.length > 120 ? `${input.slice(0, 120)}…` : input}</span>
-              <span className="muted">{r ? (r.isError ? ' · failed' : ' · done') : ' · running…'}</span>
-            </summary>
-            <div className="small muted">Input</div>
-            <pre>{JSON.stringify(b.input ?? {}, null, 2)}</pre>
-            {r && (
-              <>
-                <div className="small muted">{r.isError ? 'Error' : 'Result'}</div>
-                <pre>{r.output}</pre>
-              </>
-            )}
-          </details>
-        );
+        return <ToolCall key={i} call={b} result={results.get(b.id)} />;
       })}
     </>
   );
 }
+
+type ToolUse = Extract<ContentBlock, { type: 'tool_use' }>;
+type ToolResult = Extract<ContentBlock, { type: 'tool_result' }>;
+
+/** One tool call and its result. Memoised: the blocks of a streaming turn keep their identity, so text arriving after a call does not render it again. */
+const ToolCall = memo(function ToolCall({ call, result: r }: { call: ToolUse; result?: ToolResult }) {
+  const input = JSON.stringify(call.input ?? {});
+  return (
+    <details className={`tool-call${r?.isError ? ' error' : ''}`} data-tool={call.name}>
+      <summary>
+        <span className="tool-name">{call.name}</span> <span className="muted">{input.length > 120 ? `${input.slice(0, 120)}…` : input}</span>
+        <span className="muted">{r ? (r.isError ? ' · failed' : ' · done') : ' · running…'}</span>
+      </summary>
+      <div className="small muted">Input</div>
+      <pre>{JSON.stringify(call.input ?? {}, null, 2)}</pre>
+      {r && (
+        <>
+          <div className="small muted">{r.isError ? 'Error' : 'Result'}</div>
+          <pre>{r.output}</pre>
+        </>
+      )}
+    </details>
+  );
+});
 
 /** The composer's Tools chip: registry tools grouped by source, remembered per conversation. */
 function ToolsChip({ conversation }: { conversation: Conversation }) {

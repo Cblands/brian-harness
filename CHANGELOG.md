@@ -183,6 +183,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   **Open PR** used to push and open the pull request as soon as the agent finished, on the
   strength of the click that started it. The prepared commit and description now wait on the
   alert's page for **Approve**.
+- **A streaming reply no longer redraws the whole thread**: every batch of a reply's text, about
+  33 a second, rendered every message of the conversation again and parsed its Markdown again.
+  Now only the streaming message is rendered, and inside it only the block that changed. For one
+  reply of 300 pieces in a thread of 82 messages, the window's script time fell from about
+  630 ms to about 70 ms; in a thread of 302 messages, from about 1,900 ms to about 105 ms.
 
 ### Fixed
 - **Marking an MCP tool as a write no longer switches it off**: the Settings screen sent the tool's
