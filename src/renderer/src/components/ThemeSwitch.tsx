@@ -5,7 +5,7 @@ import { useData } from '../stores/data';
 
 /** System / Light / Dark. Main sets nativeTheme, which flips prefers-color-scheme everywhere. */
 export function ThemeSwitch() {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const [theme, setTheme] = useState<ThemePref>('system');
   useEffect(() => {
     api.invoke('settings:getTheme').then(setTheme).catch(showError);

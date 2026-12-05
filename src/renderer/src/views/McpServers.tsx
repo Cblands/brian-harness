@@ -41,7 +41,7 @@ function reviewNote(tools: McpToolEntry[]): string {
 }
 
 export function McpServersPanel() {
-  const { showError, notify, navigate, taskTypes } = useData();
+  const { showError, notify, navigate, taskTypes } = useData('showError', 'notify', 'navigate', 'taskTypes');
   const { data: servers, reload: load } = useIpcQuery('mcp:list', { on: 'mcp:changed', onError: showError });
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -256,7 +256,7 @@ export function McpServersPanel() {
 }
 
 function AddServer({ onAdded }: { onAdded(): void }) {
-  const { showError, notify } = useData();
+  const { showError, notify } = useData('showError', 'notify');
   const [name, setName] = useState('');
   const [transport, setTransport] = useState<McpTransport>('stdio');
   const [command, setCommand] = useState('');
@@ -339,7 +339,7 @@ function AddServer({ onAdded }: { onAdded(): void }) {
 }
 
 function ImportServers({ onAdded }: { onAdded(): void }) {
-  const { showError, notify } = useData();
+  const { showError, notify } = useData('showError', 'notify');
   const [json, setJson] = useState('');
   return (
     <div className="card stack">

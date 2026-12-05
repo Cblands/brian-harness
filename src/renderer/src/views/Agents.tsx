@@ -32,7 +32,7 @@ const list = (s: string) =>
 
 /** Agents: generalised cron + event runs of a prompt with a persona, account/model, tools and skills. */
 export function AgentsView({ focusId }: { focusId?: string }) {
-  const { showError, notify, navigate } = useData();
+  const { showError, notify, navigate } = useData('showError', 'notify', 'navigate');
   const { data: agents, reload: load } = useIpcQuery('agents:list', { on: 'agents:changed', onError: showError });
   const [selected, setSelected] = useState<string | null>(focusId ?? null);
 
@@ -191,7 +191,17 @@ function AgentEditor({
   onDeleted(): void;
   onOpen: ReturnType<typeof useData.getState>['navigate'];
 }) {
-  const { personas, accounts, models: allModels, providers, showError, notify, tools: registry, skillOptions, taskTypes } = useData();
+  const {
+    personas,
+    accounts,
+    models: allModels,
+    providers,
+    showError,
+    notify,
+    tools: registry,
+    skillOptions,
+    taskTypes,
+  } = useData('personas', 'accounts', 'models', 'providers', 'showError', 'notify', 'tools', 'skillOptions', 'taskTypes');
   const models = useMemo(() => selectableModels(allModels, providers), [allModels, providers]);
   const [f, setF] = useState<AgentInput>(agent ? { ...BLANK, ...agent } : BLANK);
   const [runs, setRuns] = useState<AgentRun[]>([]);

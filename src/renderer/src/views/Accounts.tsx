@@ -8,7 +8,7 @@ import { useData } from '../stores/data';
 
 /** Settings › Accounts. Grouped by provider; failover never leaves a provider. */
 export function AccountsPanel({ focusId }: { focusId?: string }) {
-  const { accounts, providers, backends, showError, loadAccounts } = useData();
+  const { accounts, providers, backends, showError, loadAccounts } = useData('accounts', 'providers', 'backends', 'showError', 'loadAccounts');
 
   const move = (list: AccountView[], idx: number, dir: -1 | 1) => {
     const ids = list.map((a) => a.id);
@@ -72,7 +72,7 @@ function loginChip(a: AccountView) {
 }
 
 function AccountCard({ account: a, provider, focused, onMove }: { account: AccountView; provider: ProviderInfo; focused: boolean; onMove(dir: -1 | 1): void }) {
-  const { showError, notify, loadAccounts, loadModels } = useData();
+  const { showError, notify, loadAccounts, loadModels } = useData('showError', 'notify', 'loadAccounts', 'loadModels');
   const [key, setKey] = useState('');
   const [budget, setBudget] = useState(a.budgetUsd?.toString() ?? '');
   const run = (p: Promise<unknown>) => p.then(loadAccounts).catch(showError);
@@ -213,7 +213,7 @@ function AccountCard({ account: a, provider, focused, onMove }: { account: Accou
 }
 
 export function AddAccount() {
-  const { providers, showError, loadAccounts } = useData();
+  const { providers, showError, loadAccounts } = useData('providers', 'showError', 'loadAccounts');
   const [providerId, setProviderId] = useState('anthropic');
   const provider = providers.find((p) => p.id === providerId) ?? providers[0];
   const [kindChoice, setKind] = useState<AccountKind>('cli');
@@ -301,7 +301,7 @@ export function AddAccount() {
 
 /** Optional org admin key: lets Brian read provider-reported spend for this key's organization. */
 function AdminKeyField({ account: a }: { account: AccountView }) {
-  const { showError, loadAccounts } = useData();
+  const { showError, loadAccounts } = useData('showError', 'loadAccounts');
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState('');
   const hint = a.family === 'anthropic' ? 'sk-ant-admin…' : 'sk-admin…';

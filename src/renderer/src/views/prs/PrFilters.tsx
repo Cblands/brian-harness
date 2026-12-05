@@ -31,7 +31,7 @@ export function PrFilters({
   hideDrafts: boolean;
   setHideDrafts(v: boolean): void;
 }) {
-  const { navigate } = useData();
+  const { navigate } = useData('navigate');
   return (
     <div className="row wrap small" style={{ margin: '12px 0' }}>
       <select

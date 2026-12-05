@@ -5,7 +5,7 @@ import { useData } from '../../stores/data';
 
 /** Mutes: muted PRs, repos and authors only ever reach Activity. */
 export function MutesCard() {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const [mutes, setMutes] = useState<MuteInfo[] | null>(null);
   useEffect(() => {
     api.invoke('mutes:list').then(setMutes).catch(showError);

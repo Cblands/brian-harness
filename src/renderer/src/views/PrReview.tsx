@@ -14,7 +14,7 @@ type Loaded = InvokeResponse<'prs:getReview'>;
 
 /** Reads a locally drafted PR review (a brain note) with a link back to the PR. */
 export function PrReviewView({ reviewId }: { reviewId: string }) {
-  const { showError, navigate, accounts } = useData();
+  const { showError, navigate, accounts } = useData('showError', 'navigate', 'accounts');
   const [data, setData] = useState<Loaded | null>(null);
   const opened = useRef<string | null>(null);
 
@@ -129,7 +129,7 @@ interface CommentDraft {
 
 /** The proposed GitHub review: editable overall comment, inline comments and event, then Post. */
 function DraftPanel({ review, pr, autonomy, onPosted }: { review: PrReviewInfo; pr: PrRow | null; autonomy: AutonomyLevel; onPosted(): void }) {
-  const { showError, notify } = useData();
+  const { showError, notify } = useData('showError', 'notify');
   const writeEnabled = canAct(autonomy);
   const draft = review.draft;
   const [event, setEvent] = useState<ReviewEvent>(draft?.event ?? 'COMMENT');

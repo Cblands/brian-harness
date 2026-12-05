@@ -3,7 +3,7 @@ import { api } from '../api';
 import { useData } from '../stores/data';
 
 export function PersonasView() {
-  const { personas, loadPersonas, showError } = useData();
+  const { personas, loadPersonas, showError } = useData('personas', 'loadPersonas', 'showError');
   const [selected, setSelected] = useState<string | null>(null);
   const current = personas.find((p) => p.id === selected) ?? null;
   const [name, setName] = useState('');

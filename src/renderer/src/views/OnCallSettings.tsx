@@ -10,7 +10,7 @@ import { RunbooksCard } from './Runbooks';
 
 /** Settings › On-call: OpsGenie, log sources, investigation limits, runbooks. */
 export function OnCallPanel() {
-  const { showError, navigate } = useData();
+  const { showError, navigate } = useData('showError', 'navigate');
   // Optimistic: controls reflect the change immediately; the saved result replaces it.
   const {
     settings: s,
@@ -342,7 +342,7 @@ function AwsCard({
   status: OnCallStatus | null;
   onStatus(st: OnCallStatus): void;
 }) {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const [profiles, setProfiles] = useState<string[]>([]);
   const [draft, setDraft] = useState({ label: '', profile: '', region: 'us-east-1' });
   useEffect(() => {
@@ -455,7 +455,7 @@ function NewRelicCard({
   onSettings(x: OnCallSettings): void;
   onStatus(st: OnCallStatus): void;
 }) {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const nr = status?.newRelic;
   return (
     <div className="card stack" data-testid="oncall-newrelic">
@@ -497,7 +497,7 @@ function NewRelicCard({
 
 /** Fixes for real alerts: the planner's account and model, and whether to plan by itself. */
 function FixesCard({ s, save }: { s: OnCallSettings; save(p: OnCallPatch): Promise<void> }) {
-  const { accounts, models, navigate } = useData();
+  const { accounts, models, navigate } = useData('accounts', 'models', 'navigate');
   const agents = accounts.filter((a) => a.kind === 'cli' && a.enabled);
   const acct = agents.find((a) => a.id === s.fixes.accountId) ?? agents.find((a) => a.family === 'anthropic') ?? agents[0];
   const fixModels = models.filter((m) => m.enabled && (acct?.family === 'openai' ? m.provider === 'openai' : m.provider === 'anthropic'));
@@ -549,7 +549,7 @@ function FixesCard({ s, save }: { s: OnCallSettings; save(p: OnCallPatch): Promi
 
 /** A task kind as an on/off switch: Act and report (on) or Observe (off). */
 function KindSwitch({ kind, label, children }: { kind: string; label: string; children: React.ReactNode }) {
-  const { taskTypes, showError, loadTaskTypes } = useData();
+  const { taskTypes, showError, loadTaskTypes } = useData('taskTypes', 'showError', 'loadTaskTypes');
   const level = levelOf(taskTypes, kind);
   const on = level === 'act_and_report';
   return (
@@ -608,7 +608,7 @@ function QueryField({
   onSave(v: string): void;
   team: boolean;
 }) {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const [v, setV] = useState(value);
   const [result, setResult] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);

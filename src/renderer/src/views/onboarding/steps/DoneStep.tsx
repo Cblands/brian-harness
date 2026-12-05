@@ -15,7 +15,7 @@ const LATER: Partial<Record<OnboardingStepId, SettingsTab>> = {
 };
 
 export function DoneStep({ view }: { view: OnboardingView }) {
-  const { navigate } = useData();
+  const { navigate } = useData('navigate');
   const rows = ONBOARDING_STEPS.filter((s) => s.id !== 'welcome' && s.id !== 'done');
   return (
     <div className="stack" data-testid="ob-checklist">

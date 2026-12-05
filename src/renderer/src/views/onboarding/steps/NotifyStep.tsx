@@ -4,7 +4,7 @@ import { api } from '../../../api';
 import { useData } from '../../../stores/data';
 
 export function NotifyStep() {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const [g, setG] = useState<GeneralSettings | null>(null);
   useEffect(() => {
     api.invoke('settings:getGeneral').then(setG).catch(showError);

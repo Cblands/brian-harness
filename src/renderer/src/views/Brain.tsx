@@ -19,7 +19,7 @@ const TABS: { id: BrainTab; label: string }[] = [
 
 /** The brain: hybrid search, notes by kind with an editor, suggestions, the profile and the context log. */
 export function BrainView({ tab = 'search', noteId, q }: { tab?: BrainTab; noteId?: string; q?: string }) {
-  const { navigate } = useData();
+  const { navigate } = useData('navigate');
   const { data: status } = useIpcQuery('brain:status', { on: 'brain:changed' });
   return (
     <div className="page" data-testid="brain-view">
@@ -61,7 +61,7 @@ export function BrainView({ tab = 'search', noteId, q }: { tab?: BrainTab; noteI
 }
 
 function SearchTab({ initial }: { initial?: string }) {
-  const { navigate, showError } = useData();
+  const { navigate, showError } = useData('navigate', 'showError');
   const [q, setQ] = useState(initial ?? '');
   const [res, setRes] = useState<{ hits: BrainHit[]; vectors: boolean } | null>(null);
   useEffect(() => {
@@ -120,7 +120,7 @@ function SearchTab({ initial }: { initial?: string }) {
 }
 
 function NotesTab({ counts, focusId }: { counts: Record<string, number>; focusId?: string }) {
-  const { navigate, showError, notify } = useData();
+  const { navigate, showError, notify } = useData('navigate', 'showError', 'notify');
   const [kind, setKind] = useState<string | null>(null);
   const { data: notes, reload: load } = useIpcQuery('brain:notes', { args: { kind, limit: 200 }, on: 'brain:changed', onError: showError, initial: [] });
   const [editing, setEditing] = useState<{ id: string | null; kind: string; title: string; body: string } | null>(null);
@@ -260,7 +260,7 @@ function NotesTab({ counts, focusId }: { counts: Record<string, number>; focusId
 }
 
 function ProfileSuggestions() {
-  const { showError, notify } = useData();
+  const { showError, notify } = useData('showError', 'notify');
   const { data: list, setData: setList } = useIpcQuery('brain:profileSuggestions', { on: 'brain:changed', onError: showError });
   const [edits, setEdits] = useState<Record<string, string>>({});
   return (
@@ -321,7 +321,7 @@ function ProfileSuggestions() {
 }
 
 function SuggestionsTab() {
-  const { showError, notify } = useData();
+  const { showError, notify } = useData('showError', 'notify');
   const [list, setList] = useState<BrainSuggestion[] | null>(null);
   const load = useCallback(() => void api.invoke('brain:suggestions').then(setList).catch(showError), [showError]);
   useEffect(load, [load]);
@@ -365,7 +365,7 @@ function SuggestionsTab() {
 const DIGEST_KIND: Record<DigestInfo['kind'], string> = { repo: 'Repository', alert: 'Alert runbook', agent: 'Agent' };
 
 function DigestsTab() {
-  const { showError, navigate } = useData();
+  const { showError, navigate } = useData('showError', 'navigate');
   const { data: list, reload: load } = useIpcQuery('brain:digests', { on: 'brain:changed', onError: showError });
   return (
     <div className="stack">
@@ -404,7 +404,7 @@ function DigestsTab() {
 }
 
 function ContextTab() {
-  const { navigate, showError } = useData();
+  const { navigate, showError } = useData('navigate', 'showError');
   const [log, setLog] = useState<ContextLogEntry[] | null>(null);
   useEffect(() => void api.invoke('brain:contextLog', { limit: 100 }).then(setLog).catch(showError), [showError]);
   return (

@@ -27,7 +27,7 @@ export function RunControls({
   run: Pick<PipelineRun, 'id' | 'status'> & { waitingOn: PipelineRun['state']['waitingOn']; lastGate?: boolean };
   compact?: boolean;
 }) {
-  const { showError, notify } = useData();
+  const { showError, notify } = useData('showError', 'notify');
   const act = (p: Promise<unknown>, done: string) => p.then(() => notify(done)).catch(showError);
   const active = run.status === 'running' || run.status === 'waiting_approval' || run.status === 'paused';
   if (!active) return null;
@@ -68,7 +68,7 @@ export function RunControls({
 
 /** A PR's pipeline runs: the stage timeline with models, costs and links to every artifact. */
 export function PipelineDrawer({ prId, title, onClose }: { prId: string; title: string; onClose(): void }) {
-  const { showError, navigate } = useData();
+  const { showError, navigate } = useData('showError', 'navigate');
   const { data } = useIpcQuery('pipelineRuns:forPr', { args: { prId }, on: 'pipelines:changed', onError: showError });
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {

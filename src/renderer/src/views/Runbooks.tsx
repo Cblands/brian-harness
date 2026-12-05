@@ -29,7 +29,7 @@ type TestRow = { alertId: string; title: string; runbookId: string | null; runbo
 
 /** Settings › On-call › Runbooks. */
 export function RunbooksCard({ envs }: { envs: AwsEnv[] }) {
-  const { showError, notify } = useData();
+  const { showError, notify } = useData('showError', 'notify');
   const [list, setList] = useState<Runbook[] | null>(null);
   const [editing, setEditing] = useState<{ id: string | null; input: RunbookInput; isDefault: boolean } | null>(null);
   const [test, setTest] = useState<TestRow[] | null>(null);
@@ -220,7 +220,7 @@ function Editor({
   onClose(): void;
   onDeleted(): void;
 }) {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const f = editing.input;
   const set = (p: Partial<RunbookInput>) => setEditing({ ...editing, input: { ...f, ...p } });
   const setMatch = (p: Partial<RunbookInput['match']>) => {

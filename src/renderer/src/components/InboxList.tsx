@@ -26,7 +26,7 @@ const sourceOf = (it: InboxItem): SourceFilter =>
         : 'other';
 
 export function InboxList({ compact = false, limit, onOpen }: { compact?: boolean; limit?: number; onOpen(target: NavTarget): void }) {
-  const { showError, notify } = useData();
+  const { showError, notify } = useData('showError', 'notify');
   const { data: all, reload: load } = useIpcQuery('inbox:list', { on: 'inbox:changed', onError: showError });
   const [filter, setFilter] = useState<SourceFilter>('all');
 

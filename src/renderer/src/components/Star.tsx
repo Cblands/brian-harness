@@ -6,7 +6,7 @@ const norm = (s: string) => s.toLowerCase();
 
 /** Starred GitHub logins (Settings › GitHub), kept in sync across views. */
 export function useStarred(): { starred: string[]; isStarred(login: string | null): boolean; toggle(login: string): void } {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const [starred, setStarred] = useState<string[]>([]);
   useEffect(() => {
     const load = () =>

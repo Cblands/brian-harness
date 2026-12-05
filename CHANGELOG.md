@@ -188,6 +188,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   Now only the streaming message is rendered, and inside it only the block that changed. For one
   reply of 300 pieces in a thread of 82 messages, the window's script time fell from about
   630 ms to about 70 ms; in a thread of 302 messages, from about 1,900 ms to about 105 ms.
+- **A change to one piece of the window's data no longer redraws every view**: nearly every
+  component subscribed to all of the window's shared data, so a job's progress, a new inbox
+  count or a poll rendered most of the open view again. Components now subscribe to the fields
+  they read. A change to the conversation list used to render 6 to 24 components on views that
+  do not show conversations, and now renders none.
 
 ### Fixed
 - **Marking an MCP tool as a write no longer switches it off**: the Settings screen sent the tool's

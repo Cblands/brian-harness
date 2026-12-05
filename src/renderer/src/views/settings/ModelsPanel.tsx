@@ -6,7 +6,7 @@ import { HowTo } from '../../components/HowTo';
 import { modelKey, useData } from '../../stores/data';
 
 export function ModelsPanel({ addedSince }: { addedSince?: number }) {
-  const { models, providers, accounts, showError, notify } = useData();
+  const { models, providers, accounts, showError, notify } = useData('models', 'providers', 'accounts', 'showError', 'notify');
   const [filter, setFilter] = useState<string>('');
   const [onlyNew, setOnlyNew] = useState(!!addedSince);
   const [g, setG] = useState<GeneralSettings | null>(null);
@@ -151,7 +151,7 @@ function parseNum(raw: string, integer = false): number | null | 'invalid' {
 }
 
 function ModelRow({ m, providerLabel, highlight }: { m: ModelInfo; providerLabel: string; highlight?: boolean }) {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const update = (patch: InvokeRequest<'models:update'>['patch']) => api.invoke('models:update', { provider: m.provider, id: m.id, patch }).catch(showError);
   const saveNum = (field: PriceField | 'contextWindow', raw: string) => {
     const v = parseNum(raw, field === 'contextWindow');
@@ -238,7 +238,7 @@ function ModelRow({ m, providerLabel, highlight }: { m: ModelInfo; providerLabel
 }
 
 function AddModel({ defaultProvider }: { defaultProvider: string }) {
-  const { providers, showError } = useData();
+  const { providers, showError } = useData('providers', 'showError');
   const [provider, setProvider] = useState(defaultProvider);
   useEffect(() => setProvider(defaultProvider), [defaultProvider]);
   const [id, setId] = useState('');

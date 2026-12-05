@@ -5,7 +5,7 @@ import { useData } from '../stores/data';
 
 /** Tray popover: top inbox items with quick actions and a link to the full window. */
 export function Popover() {
-  const { inboxCount, toast, clearToast } = useData();
+  const { inboxCount, toast, clearToast } = useData('inboxCount', 'toast', 'clearToast');
   useEffect(() => {
     document.body.classList.add('popover-body');
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && void api.invoke('app:hidePopover');

@@ -7,7 +7,7 @@ import { HowTo } from '../components/HowTo';
 
 /** Settings › Repos: repositories Brian works in, their commands and pipeline. */
 export function ReposPanel() {
-  const { showError, notify, taskTypes } = useData();
+  const { showError, notify, taskTypes } = useData('showError', 'notify', 'taskTypes');
   const codeRunOff = levelOf(taskTypes, 'code.run') === 'observe';
   const [repos, setRepos] = useState<RepoInfo[] | null>(null);
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
@@ -210,7 +210,7 @@ function CommandField({ label, placeholder, value, onSave }: { label: string; pl
 
 /** Automatic adding: PR repos every poll, the selected teams' repos daily, clones under the home folder. */
 function AutoRepos({ onChanged }: { onChanged(): void }) {
-  const { showError, notify } = useData();
+  const { showError, notify } = useData('showError', 'notify');
   const [info, setInfo] = useState<RepoDiscoveryInfo | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -280,7 +280,7 @@ function AutoRepos({ onChanged }: { onChanged(): void }) {
 
 /** Commands read from the repo's manifests, applied only on a click (pipelines and fixes run them). */
 function SuggestCommands({ repo, onApplied }: { repo: RepoInfo; onApplied(): void }) {
-  const { showError, notify } = useData();
+  const { showError, notify } = useData('showError', 'notify');
   const [s, setS] = useState<InvokeResponse<'repos:suggestCommands'> | null>(null);
   const [busy, setBusy] = useState(false);
   if (repo.testCommand && repo.lintCommand && repo.setupCommand) return null;
@@ -345,7 +345,7 @@ function SuggestCommands({ repo, onApplied }: { repo: RepoInfo; onApplied(): voi
 
 /** Repos a review of this one always reads (comma-separated owner/repo; saved on blur or Enter). */
 function RelatedField({ value, onSave }: { value: string[]; onSave(v: string[]): void }) {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const [v, setV] = useState(value.join(', '));
   useEffect(() => setV(value.join(', ')), [value]);
   const save = () => {

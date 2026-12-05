@@ -29,7 +29,7 @@ const TABS: { id: SettingsTab; label: string }[] = [
 ];
 
 export function SettingsView({ tab: asked = 'accounts', accountId, modelsAddedSince }: { tab?: SettingsTab; accountId?: string; modelsAddedSince?: number }) {
-  const { navigate } = useData();
+  const { navigate } = useData('navigate');
   // MCP servers and Skills share one tab; older links (e.g. re-auth Inbox items) name a section.
   const tab: SettingsTab = asked === 'mcp' || asked === 'skills' ? 'tools' : asked;
   // The profile lives in the Brain view; links to a Settings profile tab land there.

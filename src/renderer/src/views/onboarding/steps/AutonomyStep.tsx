@@ -4,7 +4,7 @@ import { api } from '../../../api';
 import { levelOf, useData } from '../../../stores/data';
 
 export function AutonomyStep() {
-  const { taskTypes, showError, loadTaskTypes, navigate } = useData();
+  const { taskTypes, showError, loadTaskTypes, navigate } = useData('taskTypes', 'showError', 'loadTaskTypes', 'navigate');
   // Brian asks before a level goes up, in its own dialog.
   const raise = (kind: string, level: 'act_with_approval' | 'act_and_report') => {
     api

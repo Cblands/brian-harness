@@ -19,7 +19,7 @@ const slug = (s: string) =>
     .slice(0, 40);
 
 export function ProvidersPanel() {
-  const { providers, accounts, models, showError, loadProviders } = useData();
+  const { providers, accounts, models, showError, loadProviders } = useData('providers', 'accounts', 'models', 'showError', 'loadProviders');
   const run = (p: Promise<unknown>) => p.then(loadProviders).catch(showError);
   return (
     <div>
@@ -113,7 +113,7 @@ function ProviderRow({ p, accounts, models, run }: { p: ProviderInfo; accounts: 
 
 /** `stay`: don't jump to Settings › Models afterwards (the onboarding wizard). */
 export function AddProvider({ onAdded, stay }: { onAdded(): void; stay?: boolean }) {
-  const { showError, navigate } = useData();
+  const { showError, navigate } = useData('showError', 'navigate');
   const [label, setLabel] = useState('');
   const [id, setId] = useState('');
   const [family, setFamily] = useState<ProviderFamily>('openai');

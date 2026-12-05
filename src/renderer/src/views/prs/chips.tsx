@@ -33,7 +33,7 @@ export function Badges({ p, mine }: { p: PrListItem; mine: boolean }) {
 
 /** Review follow-up on a PR I reviewed: threads that need me, all settled (ready to approve), or followed. */
 export function FollowUpChip({ prId, f }: { prId: string; f: NonNullable<PrListItem['followUp']> }) {
-  const { navigate } = useData();
+  const { navigate } = useData('navigate');
   const label = f.needsYou ? `💬 ${f.needsYou}` : f.ready ? '✓ ready to approve' : '💬 followed';
   const title = f.needsYou
     ? `${f.needsYou} thread${f.needsYou === 1 ? '' : 's'} from your review need you`

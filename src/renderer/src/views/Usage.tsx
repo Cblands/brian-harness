@@ -3,10 +3,10 @@ import type { BudgetPeriod, UsageAccountSummary } from '@shared/types';
 import { api, cacheHitPct, formatRelative, formatTime, formatTokens, formatUsd } from '../api';
 import { useIpcQuery } from '../hooks/useIpcQuery';
 import { LimitBars } from '../components/LimitBars';
-import { useData } from '../stores/data';
+import { useData, useDataSelector } from '../stores/data';
 
 export function UsageView({ focusId }: { focusId?: string }) {
-  const { showError, accounts, navigate } = useData();
+  const { showError, accounts, navigate } = useData('showError', 'accounts', 'navigate');
   const [period, setPeriod] = useState<BudgetPeriod>('month');
   const { data: summary, reload: load } = useIpcQuery('usage:summary', { args: { period }, on: ['usage:changed', 'accounts:changed'], onError: showError });
 
@@ -143,7 +143,7 @@ export function UsageView({ focusId }: { focusId?: string }) {
 
 /** Pulls live plan limits (and admin-key spend) for every account now. */
 export function SyncButton() {
-  const { showError, notify, accounts } = useData();
+  const { showError, notify, accounts } = useData('showError', 'notify', 'accounts');
   const [busy, setBusy] = useState(false);
   const last = Math.max(0, ...accounts.map((a) => a.usageSync?.syncedAt ?? 0));
   return (
@@ -170,7 +170,7 @@ export function SyncButton() {
 }
 
 function AccountRow({ a, focused, onOpen }: { a: UsageAccountSummary; focused: boolean; onOpen(): void }) {
-  const view = useData((s) => s.accounts.find((x) => x.id === a.accountId));
+  const view = useDataSelector((s) => s.accounts.find((x) => x.id === a.accountId));
   const cost = Object.values(a.costBySource).reduce((x, y) => x + y, 0);
   const pct = a.budgetUsd ? Math.min(1, a.periodSpendUsd / a.budgetUsd) : 0;
   const barClass = pct >= 1 ? 'danger' : pct >= 0.8 ? 'warn' : '';

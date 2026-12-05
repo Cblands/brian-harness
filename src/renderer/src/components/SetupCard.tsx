@@ -19,7 +19,7 @@ export function importSummaryText(s: ImportSummary): string {
  * a started setup isn't finished, or was finished with every step skipped. Continue reopens the wizard.
  */
 export function SetupBanner() {
-  const { navigate, accounts } = useData();
+  const { navigate, accounts } = useData('navigate', 'accounts');
   const [banner, setBanner] = useState<OnboardingView['banner'] | null>(null);
   useEffect(() => {
     api

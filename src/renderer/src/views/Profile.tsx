@@ -6,7 +6,7 @@ import { useData } from '../stores/data';
 
 /** Settings › Profile: the brain's core profile, sent with every chat turn. */
 export function ProfilePanel() {
-  const { showError, notify } = useData();
+  const { showError, notify } = useData('showError', 'notify');
   const [info, setInfo] = useState<ProfileInfo | null>(null);
   const [text, setText] = useState('');
   useEffect(() => {

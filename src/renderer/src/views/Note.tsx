@@ -22,7 +22,7 @@ const DISCUSSABLE = new Set(Object.keys(KIND_LABEL));
 
 /** One brain note (pipeline reviews, validations, fix reports…), read-only. */
 export function NoteView({ id }: { id: string }) {
-  const { showError, navigate } = useData();
+  const { showError, navigate } = useData('showError', 'navigate');
   const [note, setNote] = useState<BrainNote | null>(null);
   useEffect(() => {
     api.invoke('notes:get', { id }).then(setNote).catch(showError);

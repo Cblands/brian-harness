@@ -19,7 +19,7 @@ export function InvestigateButton({
   running: boolean;
   onStarted?(): void;
 }) {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   // The ▾ button's position when opened: the picker is placed from it, inside the window.
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const label = investigated ? 'Re-investigate' : 'Investigate';
@@ -52,7 +52,7 @@ export function InvestigateButton({
 }
 
 function ChoicePop({ title, alertId, anchor, onClose, onStarted }: { title: string; alertId: string; anchor: DOMRect; onClose(): void; onStarted?(): void }) {
-  const { accounts, models: allModels, providers, showError } = useData();
+  const { accounts, models: allModels, providers, showError } = useData('accounts', 'models', 'providers', 'showError');
   const models = useMemo(() => selectableModels(allModels, providers), [allModels, providers]);
   const [accountId, setAccountId] = useState<string | null>(null);
   const [choice, setChoice] = useState('');

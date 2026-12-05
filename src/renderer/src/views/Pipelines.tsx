@@ -33,7 +33,7 @@ const BUILTIN_PERSONA: Partial<Record<StageKind, string>> = {
 
 /** Settings › Pipelines: the default pipeline, others, and which repos use them. */
 export function PipelinesPanel() {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const [pipelines, setPipelines] = useState<Pipeline[] | null>(null);
   const [repos, setRepos] = useState<RepoInfo[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -161,7 +161,7 @@ export function PipelinesPanel() {
 }
 
 function PipelineEditor({ pipeline, repos, onChanged, onDeleted }: { pipeline: Pipeline; repos: RepoInfo[]; onChanged(): void; onDeleted(): void }) {
-  const { showError, notify } = useData();
+  const { showError, notify } = useData('showError', 'notify');
   const [f, setF] = useState<PipelineInput>({
     name: pipeline.name,
     stages: pipeline.stages,
@@ -350,7 +350,14 @@ function StageCard({
   onMove(delta: number): void;
   onRemove(): void;
 }) {
-  const { personas, accounts, models: allModels, providers, taskTypes, tools: registry } = useData();
+  const {
+    personas,
+    accounts,
+    models: allModels,
+    providers,
+    taskTypes,
+    tools: registry,
+  } = useData('personas', 'accounts', 'models', 'providers', 'taskTypes', 'tools');
   const models = useMemo(() => selectableModels(allModels, providers), [allModels, providers]);
   const cli = s.kind === 'apply';
   const usable = cli ? accounts.filter((a) => a.kind === 'cli') : accounts;

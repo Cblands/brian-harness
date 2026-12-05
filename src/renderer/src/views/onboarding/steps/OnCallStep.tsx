@@ -7,7 +7,7 @@ import { AtlassianFields, SecretRow, TextField } from '../../oncall/shared';
 import { TestResult, errText, useOnCall } from '../shared';
 
 export function OnCallStep() {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const { s, save, setSecret } = useOnCall();
   const [choice, setChoice] = useState<OnCallSettings['connection'] | 'skip' | null>(null);
   const [query, setQuery] = useState<string | null>(null);

@@ -82,7 +82,7 @@ export function DangerZone() {
 }
 
 function ClearDialog({ what, onClose }: { what: ClearKind; onClose(): void }) {
-  const { showError, notify } = useData();
+  const { showError, notify } = useData('showError', 'notify');
   const c = CLEARS.find((x) => x.what === what)!;
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -126,7 +126,7 @@ function ClearDialog({ what, onClose }: { what: ClearKind; onClose(): void }) {
 }
 
 function ResetDialog({ onClose }: { onClose(): void }) {
-  const { showError, notify } = useData();
+  const { showError, notify } = useData('showError', 'notify');
   const [step, setStep] = useState<1 | 2>(1);
   const [typed, setTyped] = useState('');
   const [openedAt, setOpenedAt] = useState(0);

@@ -5,7 +5,7 @@ import { useData } from '../../../stores/data';
 
 /** The one-time start choice. */
 export function Start({ onChosen }: { onChosen(): void }) {
-  const { showError, notify, navigate } = useData();
+  const { showError, notify, navigate } = useData('showError', 'notify', 'navigate');
   const [pending, setPending] = useState<boolean | null>(null);
   useEffect(() => {
     api

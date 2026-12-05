@@ -5,7 +5,7 @@ import { useData } from '../stores/data';
 
 /** "Discuss" on any agent output: opens (or continues) a chat with the agent behind it. */
 export function DiscussButton({ kind, refId, label, disabled }: { kind: DiscussionKind; refId: string; label?: string; disabled?: string | null }) {
-  const { navigate, showError } = useData();
+  const { navigate, showError } = useData('navigate', 'showError');
   const [existing, setExisting] = useState<DiscussionInfo | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -45,7 +45,7 @@ export function DiscussButton({ kind, refId, label, disabled }: { kind: Discussi
 
 /** Above a discussion's thread: what it is about, Update Findings, and the versions it produced. */
 export function DiscussionBar({ conversationId, turnRunning }: { conversationId: string; turnRunning: boolean }) {
-  const { navigate, showError } = useData();
+  const { navigate, showError } = useData('navigate', 'showError');
   const [d, setD] = useState<DiscussionInfo | null>(null);
 
   useEffect(() => {

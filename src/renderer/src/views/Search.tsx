@@ -4,7 +4,7 @@ import { api, formatTime } from '../api';
 import { useData } from '../stores/data';
 
 export function SearchView({ initial }: { initial?: string }) {
-  const { navigate, showError } = useData();
+  const { navigate, showError } = useData('navigate', 'showError');
   const [q, setQ] = useState(initial ?? '');
   const [hits, setHits] = useState<SearchHit[] | null>(null);
 

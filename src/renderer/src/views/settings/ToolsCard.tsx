@@ -5,7 +5,7 @@ import { useData } from '../../stores/data';
 
 /** The CLIs Brian runs, with the exact binary, its version, and how to update it. */
 export function ToolsCard() {
-  const { showError, notify } = useData();
+  const { showError, notify } = useData('showError', 'notify');
   const [tools, setTools] = useState<ToolInfo[] | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(() => {

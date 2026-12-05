@@ -24,7 +24,7 @@ const where = (t: Pick<TrackedThread, 'path' | 'line'>) => `${t.path ?? 'general
  * j/k move, Enter posts the focused draft, e edits it, s skips.
  */
 export function PrThreadsView({ prId }: { prId: string }) {
-  const { navigate, showError, notify, taskTypes } = useData();
+  const { navigate, showError, notify, taskTypes } = useData('navigate', 'showError', 'notify', 'taskTypes');
   const [v, setV] = useState<PrThreadsView | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);

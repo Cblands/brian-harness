@@ -9,7 +9,7 @@ import { modelKey, parseModelKey, selectableModels, useData } from '../../stores
 import { ToolsCard } from './ToolsCard';
 
 export function GeneralPanel() {
-  const { accounts, models, providers, showError, notify, navigate } = useData();
+  const { accounts, models, providers, showError, notify, navigate } = useData('accounts', 'models', 'providers', 'showError', 'notify', 'navigate');
   const [g, setG] = useState<GeneralSettings | null>(null);
   useEffect(() => {
     api.invoke('settings:getGeneral').then(setG).catch(showError);

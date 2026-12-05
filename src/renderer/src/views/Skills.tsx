@@ -7,7 +7,7 @@ import { HowTo } from '../components/HowTo';
 
 /** Settings › Tools & skills › Skills: custom skills authored once and synced where they run, plus provider skills. */
 export function SkillsPanel() {
-  const { showError, notify } = useData();
+  const { showError, notify } = useData('showError', 'notify');
   const { data: skills, reload: reloadSkills } = useIpcQuery('skills:list', { on: 'skills:changed', onError: showError });
   const {
     data: options,
@@ -106,7 +106,7 @@ export function SkillsPanel() {
 }
 
 function SkillEditor({ skill, onSaved, onDeleted }: { skill: CustomSkill | null; onSaved(s: CustomSkill): void; onDeleted(): void }) {
-  const { accounts, showError, notify } = useData();
+  const { accounts, showError, notify } = useData('accounts', 'showError', 'notify');
   const [name, setName] = useState(skill?.name ?? '');
   const [description, setDescription] = useState(skill?.description ?? '');
   const [body, setBody] = useState(skill?.body ?? SKILL_TEMPLATE);
@@ -244,7 +244,7 @@ function SkillEditor({ skill, onSaved, onDeleted }: { skill: CustomSkill | null;
 }
 
 function ProviderSkills({ options, onRefreshed }: { options: SkillOption[]; onRefreshed(o: SkillOption[]): void }) {
-  const { accounts, showError, notify } = useData();
+  const { accounts, showError, notify } = useData('accounts', 'showError', 'notify');
   const apiAccounts = accounts.filter((a) => a.kind === 'api' && a.family === 'anthropic' && a.providerBuiltin);
   const [acct, setAcct] = useState(apiAccounts[0]?.id ?? '');
   const groups: [string, SkillOption[]][] = [

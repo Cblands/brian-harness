@@ -285,6 +285,23 @@ after it, on the same machine, and compare `scriptMs`. On an 8 GB Apple Silicon 
 | 82 messages | 630 ms | 71 ms |
 | 302 messages | 1,911 ms | 105 ms |
 
+```sh
+node e2e/perf/store-renders.mjs          # 20 changes to one field of the data store, per view
+```
+
+`store-renders.mjs` opens a few views and, on each, renames a conversation 20 times. Every rename
+sets one field of the window's data store. It prints how many components React rendered per
+change, counted by the hook React's developer tools use. A view that does not show conversations
+should print 0. On views with little data in them:
+
+| View | Components rendered per change, whole store subscribed | With named fields |
+| --- | --- | --- |
+| Inbox, PRs, On-call | 6 to 7 | 0 |
+| Usage | 24 | 0 |
+| Settings › Accounts | 20 | 0 |
+| Settings › Autonomy, Repos | 8 | 0 |
+| Chat, which lists conversations | 12 | 11 |
+
 ## Environment variables
 
 Brian reads the variables below. Those marked "test builds" are ignored unless `BRIAN_TEST=1`, so

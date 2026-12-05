@@ -7,7 +7,7 @@ import { useData } from '../stores/data';
 
 /** Settings › Brain: embeddings, auto-context, digests, learning from its own work and the nightly consolidation. */
 export function BrainSettingsPanel() {
-  const { showError, accounts, navigate } = useData();
+  const { showError, accounts, navigate } = useData('showError', 'accounts', 'navigate');
   const { data: s, reload: reloadSettings, setData: setS } = useIpcQuery('brain:settings', { on: 'brain:changed', onError: showError });
   const { data: status, reload: reloadStatus } = useIpcQuery('brain:status', { on: 'brain:changed', onError: showError });
   const load = useCallback(() => {

@@ -5,7 +5,7 @@ import { useData } from '../../stores/data';
 
 /** Choose which pipeline to start on a PR (the repo's own one is preselected by the server when none is chosen). */
 export function PipelinePopover({ onStart, onClose }: { onStart(pipelineId: string | null): Promise<unknown>; onClose(): void }) {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const [pipelines, setPipelines] = useState<Pipeline[] | null>(null);
   const [id, setId] = useState('');
   const [busy, setBusy] = useState(false);

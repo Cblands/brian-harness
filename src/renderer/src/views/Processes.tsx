@@ -43,7 +43,7 @@ export function useNow(on: boolean): number {
 
 /** Background processes (reviews, comment reviews and actions, conflict resolutions) with logs. */
 export function ProcessesView({ focusId }: { focusId?: string }) {
-  const { jobs, showError } = useData();
+  const { jobs, showError } = useData('jobs', 'showError');
   const { data: rows, reload: load } = useIpcQuery('processes:list', { args: { limit: 500 }, on: 'jobs:changed', onError: showError });
   const [open, setOpen] = useState<Set<string>>(new Set(focusId ? [focusId] : []));
   const [showAll, setShowAll] = useState<{ completed: boolean; failed: boolean }>({ completed: false, failed: false });
@@ -144,7 +144,7 @@ function ProcessItem({
   onChanged(): void;
   focused: boolean;
 }) {
-  const { accounts, navigate, showError, notify, jobs } = useData();
+  const { accounts, navigate, showError, notify, jobs } = useData('accounts', 'navigate', 'showError', 'notify', 'jobs');
   const job = jobs.find((j) => j.id === r.id) ?? null;
   const active = r.status === 'pending' || r.status === 'running';
   const account = r.accountId ? (accounts.find((a) => a.id === r.accountId)?.label ?? 'deleted account') : null;

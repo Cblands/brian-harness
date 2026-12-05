@@ -9,7 +9,7 @@ import { CopyCommand } from '../../settings/ToolsCard';
 import { TestResult, errText, useCopy } from '../shared';
 
 export function GitHubStep() {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const copy = useCopy();
   const [status, setStatus] = useState<GitHubStatus | null>(null);
   const [g, setG] = useState<GitHubSettings | null>(null);

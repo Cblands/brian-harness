@@ -12,7 +12,7 @@ import { InboxSuggestions } from './InboxSuggestions';
 import { MutesCard } from './MutesCard';
 
 export function GitHubPanel() {
-  const { showError, navigate } = useData();
+  const { showError, navigate } = useData('showError', 'navigate');
   // Optimistic: controls reflect the change immediately; the saved result replaces it.
   const { settings: g, save } = useSettings('github:getSettings', 'github:setSettings', {
     onError: showError,
@@ -238,7 +238,7 @@ export function GitHubPanel() {
 
 /** Summary of the GitHub task kinds' autonomy, linking to Settings › Autonomy. */
 function GitHubWrites() {
-  const { taskTypes, navigate } = useData();
+  const { taskTypes, navigate } = useData('taskTypes', 'navigate');
   const gh = taskTypes.filter((t) => t.integration === 'github');
   return (
     <div className="card stack" data-testid="github-writes">

@@ -28,7 +28,7 @@ export function JobStop({ jobId, what }: { jobId: string; what?: string }) {
 
 /** "Review failed · why?" linking to the process log (stopped jobs read as stopped, not failed). */
 export function FailedLine({ what, processId, error }: { what: string; processId: string; error: string | null }) {
-  const { navigate } = useData();
+  const { navigate } = useData('navigate');
   const stopped = error === 'Stopped by you';
   const hint = errorHint(error);
   return (

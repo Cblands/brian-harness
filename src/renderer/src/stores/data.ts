@@ -1,5 +1,6 @@
 import { CANCELLED } from '@shared/confirm';
 import { create } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 import type { AccountView, BackendStatus, Conversation, JobInfo, ModelInfo, NavTarget, Persona, ProviderInfo } from '@shared/types';
 import type { AutonomyLevel, TaskTypeInfo } from '@shared/autonomy';
 import type { BrianToolInfo } from '@shared/tools';
@@ -43,7 +44,7 @@ interface DataState {
   loadSkillOptions(): Promise<void>;
 }
 
-export const useData = create<DataState>((set, get) => ({
+const store = create<DataState>((set, get) => ({
   accounts: [],
   providers: [],
   models: [],
@@ -82,6 +83,31 @@ export const useData = create<DataState>((set, get) => ({
   loadTools: async () => set({ tools: await api.invoke('tools:list') }),
   loadSkillOptions: async () => set({ skillOptions: await api.invoke('skills:options') }),
 }));
+
+/**
+ * The named fields of the window's data, and nothing else: `const { accounts, showError } =
+ * useData('accounts', 'showError')`. The component renders again when one of those fields changes.
+ * A component that took the whole store rendered on every change to any field, so each push from
+ * the main process (a job's progress, the inbox count, a poll) rendered most of the window.
+ * At least one field must be named.
+ */
+function useFields<K extends keyof DataState>(...keys: [K, ...K[]]): Pick<DataState, K> {
+  return store(
+    useShallow((s) => {
+      const picked = {} as Pick<DataState, K>;
+      for (const k of keys) picked[k] = s[k];
+      return picked;
+    }),
+  );
+}
+
+export const useData = Object.assign(useFields, {
+  getState: store.getState,
+  setState: store.setState,
+});
+
+/** A value computed from the data: the component renders again when the value changes. */
+export const useDataSelector = <T>(selector: (s: DataState) => T): T => store(selector);
 
 /** Loads everything once and keeps it fresh from main-process pushes. */
 export function initDataSync(): () => void {

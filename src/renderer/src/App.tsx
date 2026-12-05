@@ -56,7 +56,15 @@ export function App() {
 }
 
 function Shell() {
-  const { view, navigate, inboxCount, oncallCount, toast, clearToast, jobs } = useData();
+  const { view, navigate, inboxCount, oncallCount, toast, clearToast, jobs } = useData(
+    'view',
+    'navigate',
+    'inboxCount',
+    'oncallCount',
+    'toast',
+    'clearToast',
+    'jobs',
+  );
 
   // A first run (or a setup left half-way) opens the onboarding wizard.
   useEffect(() => {

@@ -15,7 +15,7 @@ import { isClaudeSubscription, type Choice, type MenuItem, type WriteLevels } fr
 
 /** My PRs: comment review and conflict resolution status lines, and an Actions menu. */
 export function MyActions({ p, write }: { p: PrListItem; write: WriteLevels }) {
-  const { navigate, jobs, accounts, showError, notify } = useData();
+  const { navigate, jobs, accounts, showError, notify } = useData('navigate', 'jobs', 'accounts', 'showError', 'notify');
   const [picker, setPicker] = useState<'comments' | 'conflicts' | 'pipeline' | null>(null);
   const [drawer, setDrawer] = useState(false);
   const merge = mergeBadge(p);

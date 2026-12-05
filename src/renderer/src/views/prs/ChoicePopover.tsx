@@ -16,7 +16,7 @@ export function ChoicePopover({
   onStart(choice: Choice): Promise<unknown>;
   onClose(): void;
 }) {
-  const { accounts: all, models: allModels, providers, showError } = useData();
+  const { accounts: all, models: allModels, providers, showError } = useData('accounts', 'models', 'providers', 'showError');
   const accounts = kind === 'agent' ? all.filter(isClaudeSubscription) : all;
   const models = useMemo(
     () => selectableModels(allModels, providers).filter((m) => kind === 'review' || m.provider === 'anthropic'),

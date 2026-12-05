@@ -33,7 +33,7 @@ const defaultChecked = (a: CommentAction) => a.status !== 'done' && a.kind !== '
  * performed on GitHub), followed by the full findings doc.
  */
 export function PrCommentReviewView({ id }: { id: string }) {
-  const { showError, notify, navigate, accounts } = useData();
+  const { showError, notify, navigate, accounts } = useData('showError', 'notify', 'navigate', 'accounts');
   const [data, setData] = useState<Loaded | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [busy, setBusy] = useState(false);
@@ -222,7 +222,7 @@ export function PrCommentReviewView({ id }: { id: string }) {
  * and make the code changes. Built from this review (with your edits above), no model call.
  */
 function FixPromptCard({ review, pr, drafts }: { review: PrCommentReview; pr: PrRow; drafts: Record<string, Draft> }) {
-  const { notify, showError } = useData();
+  const { notify, showError } = useData('notify', 'showError');
   const [scope, setScope] = useState<'open' | 'code'>('open');
   const items = review.actions
     .map((a) => {

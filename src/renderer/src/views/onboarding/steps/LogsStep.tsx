@@ -6,7 +6,7 @@ import { AWS_REGIONS, HEALTH_LABEL, NewRelicAccountIdsField, SecretRow, TextFiel
 import { useDetect, useOnCall } from '../shared';
 
 export function LogsStep() {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const { s, save, setSecret } = useOnCall();
   const { detect } = useDetect();
   const [status, setStatus] = useState<OnCallStatus | null>(null);

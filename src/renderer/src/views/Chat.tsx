@@ -12,7 +12,7 @@ import { levelOf, modelKey, parseModelKey, selectableModels, useData } from '../
 import { levelNote } from './McpServers';
 
 export function ChatView({ conversationId, messageId }: { conversationId?: string; messageId?: string }) {
-  const { conversations, navigate, showError, personas } = useData();
+  const { conversations, navigate, showError, personas } = useData('conversations', 'navigate', 'showError', 'personas');
   const active = conversations.find((c) => c.id === conversationId) ?? null;
 
   useEffect(() => {
@@ -67,7 +67,14 @@ export function ChatView({ conversationId, messageId }: { conversationId?: strin
 }
 
 function Thread({ conversation, highlightId }: { conversation: Conversation; highlightId?: string }) {
-  const { accounts, models: allModels, providers, personas, showError, navigate } = useData();
+  const {
+    accounts,
+    models: allModels,
+    providers,
+    personas,
+    showError,
+    navigate,
+  } = useData('accounts', 'models', 'providers', 'personas', 'showError', 'navigate');
   const models = useMemo(() => selectableModels(allModels, providers), [allModels, providers]);
   // Only whether a turn runs, and which: the text of a streaming reply is followed by MessageList alone.
   const liveTurnId = useChat((s) => Object.values(s.live).find((l) => l.conversationId === conversation.id)?.turnId);
@@ -420,7 +427,7 @@ const MessageView = memo(function MessageView({
 
 /** The brain notes auto-context added to this turn's prompt. */
 function ContextUsed({ sources }: { sources: ContextSource[] }) {
-  const { navigate } = useData();
+  const { navigate } = useData('navigate');
   const tokens = sources.reduce((n, s) => n + s.tokens, 0);
   return (
     <details className="context-used" data-testid="context-used">
@@ -483,7 +490,7 @@ const ToolCall = memo(function ToolCall({ call, result: r }: { call: ToolUse; re
 
 /** The composer's Tools chip: registry tools grouped by source, remembered per conversation. */
 function ToolsChip({ conversation }: { conversation: Conversation }) {
-  const { tools, showError, navigate, taskTypes } = useData();
+  const { tools, showError, navigate, taskTypes } = useData('tools', 'showError', 'navigate', 'taskTypes');
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const selected = new Set(conversation.tools);
@@ -554,7 +561,7 @@ function ToolsChip({ conversation }: { conversation: Conversation }) {
 }
 
 function FileChip({ file }: { file: Extract<ContentBlock, { type: 'file' }> }) {
-  const { showError, notify } = useData();
+  const { showError, notify } = useData('showError', 'notify');
   const kb = file.size < 1024 ? `${file.size} B` : file.size < 1_048_576 ? `${Math.round(file.size / 1024)} KB` : `${(file.size / 1_048_576).toFixed(1)} MB`;
   return (
     <button
@@ -579,7 +586,7 @@ function FileChip({ file }: { file: Extract<ContentBlock, { type: 'file' }> }) {
  * at Observe.
  */
 function SkillsChip({ conversation, account }: { conversation: Conversation; account: AccountView | null }) {
-  const { skillOptions, taskTypes, showError, navigate } = useData();
+  const { skillOptions, taskTypes, showError, navigate } = useData('skillOptions', 'taskTypes', 'showError', 'navigate');
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const level = taskTypes.find((t) => t.kind === 'skills.use')?.autonomy ?? 'observe';

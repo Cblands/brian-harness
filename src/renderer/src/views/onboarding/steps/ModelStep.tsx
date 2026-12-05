@@ -8,7 +8,7 @@ import { CopyCommand } from '../../settings/ToolsCard';
 import { TestResult, errText, useCopy, useDetect } from '../shared';
 
 export function ModelStep() {
-  const { accounts, providers, showError, loadAccounts } = useData();
+  const { accounts, providers, showError, loadAccounts } = useData('accounts', 'providers', 'showError', 'loadAccounts');
   const { detect, redetect } = useDetect();
   const copy = useCopy();
   const [showProvider, setShowProvider] = useState(false);

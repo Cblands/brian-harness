@@ -9,7 +9,7 @@ import { AutonomyHint, PendingProposal, canWrite, writeLabel } from './Autonomy'
 
 /** An agent's conflict resolution for one of my PRs: the report, then Push or Discard. */
 export function ConflictResolutionView({ id }: { id: string }) {
-  const { showError, notify, navigate } = useData();
+  const { showError, notify, navigate } = useData('showError', 'notify', 'navigate');
   const { data, reload: load } = useIpcQuery('prs:getConflictResolution', { args: { id }, on: 'prs:changed', onError: showError });
   const [busy, setBusy] = useState(false);
   const job = useJob(data?.run.status === 'running' ? id : null);

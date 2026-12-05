@@ -19,7 +19,7 @@ const INTEGRATION_LABELS: Record<string, string> = {
 
 /** Settings › Autonomy: one 4-position control per task kind, grouped by integration. */
 export function AutonomyPanel() {
-  const { taskTypes, showError, notify } = useData();
+  const { taskTypes, showError, notify } = useData('taskTypes', 'showError', 'notify');
   const set = (kind: string, level: AutonomyLevel) => api.invoke('autonomy:set', { kind, level }).catch(showError);
   const groups = new Map<string, TaskTypeInfo[]>();
   for (const t of taskTypes) groups.set(t.integration, [...(groups.get(t.integration) ?? []), t]);
@@ -134,7 +134,7 @@ export function AutonomyPanel() {
 
 /** Inline hint under a write button whose task kind can't run from here yet. */
 export function AutonomyHint({ kind, level }: { kind: string; level: AutonomyLevel }) {
-  const { navigate } = useData();
+  const { navigate } = useData('navigate');
   if (level === 'act_with_approval' || level === 'act_and_report') return null;
   return (
     <span className="muted small" data-testid="autonomy-hint">
@@ -166,7 +166,7 @@ export function writeLabel(level: AutonomyLevel, label: string): string {
 
 /** A waiting proposal for this page's action, with Approve / Reject. */
 export function PendingProposal({ proposal, onDone }: { proposal: ActionProposal | null; onDone(): void }) {
-  const { taskTypes, showError, notify } = useData();
+  const { taskTypes, showError, notify } = useData('taskTypes', 'showError', 'notify');
   if (!proposal) return null;
   const level = taskTypes.find((t) => t.kind === proposal.taskKind)?.autonomy ?? 'observe';
   return (
@@ -208,7 +208,7 @@ export async function approveProposal(id: string, level: AutonomyLevel): Promise
  * trusted agents, summed up in plain sentences.
  */
 function OnItsOwn({ taskTypes }: { taskTypes: TaskTypeInfo[] }) {
-  const { tools } = useData();
+  const { tools } = useData('tools');
   const { data: agents } = useIpcQuery('agents:list', { on: 'agents:changed', initial: [] });
   const at = (l: AutonomyLevel) => taskTypes.filter((t) => t.autonomy === l && !t.placeholder);
   const name = (t: TaskTypeInfo) => t.label.replace(/\s*\(.*\)\s*$/, '');

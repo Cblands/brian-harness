@@ -27,7 +27,7 @@ const VERDICT_CLASS: Record<string, string> = { noise: 'ok', known: '', needs_hu
 
 /** On-call: open alerts, their investigations, and the health of every source. */
 export function OnCallView({ focusId }: { focusId?: string }) {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const [scope, setScope] = useState<Scope>('mine');
   const [maxPriority, setMaxPriority] = useState<AlertPriority | ''>('');
   const [selected, setSelected] = useState<string | null>(focusId ?? null);
@@ -217,7 +217,7 @@ export function OnCallView({ focusId }: { focusId?: string }) {
 
 /** Am I on call? From the schedule (read-only here) or the manual switch. */
 function OnCallPill({ status, onChanged }: { status: OnCallStatus | null; onChanged(): void }) {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   if (!status) return null;
   const s = status.onCall;
   const label = s.onCall ? `On call${s.until ? ` until ${formatTime(s.until)}` : ''}` : 'Not on call';
@@ -276,7 +276,7 @@ function blindText(logins: AwsLogin[]): string {
 }
 
 function HealthStrip({ status, onStatus }: { status: OnCallStatus | null; onStatus(s: OnCallStatus): void }) {
-  const { showError, navigate } = useData();
+  const { showError, navigate } = useData('showError', 'navigate');
   if (!status) return null;
   const chip = (label: string, h: SourceHealth, detail: string | null, extra?: ReactNode) => (
     <span className="row small" key={label} style={{ gap: 4 }} title={detail ?? undefined} data-source={label}>
@@ -359,7 +359,7 @@ function FixChip({ fix }: { fix: NonNullable<AlertListItem['fix']> }) {
  * and confirm implement it, run the tests, commit as you and open a draft PR).
  */
 function FixSection({ detail, onChanged }: { detail: AlertDetail; onChanged(): void }) {
-  const { showError, navigate, taskTypes } = useData();
+  const { showError, navigate, taskTypes } = useData('showError', 'navigate', 'taskTypes');
   const [plan, setPlan] = useState<BrainNote | null>(null);
   const fix = detail.fixes[0] ?? null;
   const inv = detail.alert.investigation;
@@ -484,7 +484,7 @@ function FixSection({ detail, onChanged }: { detail: AlertDetail; onChanged(): v
 
 /** Every alert in the drawer's incident (they share one investigation). */
 function IncidentAlerts({ incidentId }: { incidentId: string }) {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const [alerts, setAlerts] = useState<AlertListItem[]>([]);
   useEffect(() => {
     const load = () =>
@@ -512,7 +512,7 @@ function IncidentAlerts({ incidentId }: { incidentId: string }) {
 type WriteKind = 'opsgenie.ack' | 'opsgenie.note' | 'opsgenie.close';
 
 function AlertDrawer({ id, onClose }: { id: string; onClose(): void }) {
-  const { showError, taskTypes, navigate } = useData();
+  const { showError, taskTypes, navigate } = useData('showError', 'taskTypes', 'navigate');
   const [d, setD] = useState<AlertDetail | null>(null);
   const [report, setReport] = useState<BrainNote | null>(null);
   const [note, setNote] = useState('');

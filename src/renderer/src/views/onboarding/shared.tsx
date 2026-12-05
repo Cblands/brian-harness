@@ -8,7 +8,7 @@ import { useData } from '../../stores/data';
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function useCopy() {
-  const { notify, showError } = useData();
+  const { notify, showError } = useData('notify', 'showError');
   return (cmd: string) =>
     navigator.clipboard
       .writeText(cmd)
@@ -26,7 +26,7 @@ export function TestResult({ result }: { result: { ok: boolean; text: ReactNode 
 }
 
 export function useDetect() {
-  const { showError, loadBackends } = useData();
+  const { showError, loadBackends } = useData('showError', 'loadBackends');
   const [detect, setDetect] = useState<OnboardingDetect | null>(null);
   const run = useCallback(() => {
     void loadBackends();
@@ -40,7 +40,7 @@ export function useDetect() {
 
 /** On-call settings for a wizard step: saved without the optimistic merge Settings › On-call does. */
 export function useOnCall() {
-  const { showError } = useData();
+  const { showError } = useData('showError');
   const { settings: s, setSettings: setS, save } = useSettings('oncall:getSettings', 'oncall:setSettings', { onError: showError });
   const setSecret = (name: InvokeRequest<'oncall:setSecret'>['name'], value: string | null) =>
     api.invoke('oncall:setSecret', { name, value }).then(setS).catch(showError);

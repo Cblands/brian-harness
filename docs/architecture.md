@@ -548,9 +548,10 @@ shell while it is open.
   pieces used by more than one view.
 - `stores/` holds two zustand stores. The data store keeps lists that many views share (accounts,
   providers, models, personas, conversations, task kinds, tools, jobs, badge counts) and reloads
-  each when its `...:changed` push arrives. The chat store keeps streaming state for turns. A view
-  that is the only reader of some data fetches it itself and subscribes to the relevant push
-  channel.
+  each when its `...:changed` push arrives. A component names the fields it reads,
+  `useData('accounts', 'showError')`, and renders again only when one of them changes; the hook
+  takes no call without a field. The chat store keeps streaming state for turns. A view that is
+  the only reader of some data fetches it itself and subscribes to the relevant push channel.
 - All calls go through `api.invoke(channel, payload)`, which is fully typed from the contract and
   throws an `Error` with the main process's message on failure. Views pass errors to the store's
   `showError`, which shows a toast.

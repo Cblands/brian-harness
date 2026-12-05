@@ -10,7 +10,7 @@ import type { Choice, MenuItem } from './shared';
 
 /** Team PRs: the latest local review as a status line, and an Actions menu. */
 export function TeamActions({ p }: { p: PrListItem }) {
-  const { navigate, showError, notify } = useData();
+  const { navigate, showError, notify } = useData('navigate', 'showError', 'notify');
   const [picker, setPicker] = useState(false);
   const r = p.latestReview;
   const running = r?.status === 'running';

@@ -21,7 +21,7 @@ const AREA_LABEL: Record<string, string> = {
 
 /** Activity in the harness itself (not tokens or cost — that's Usage). */
 export function MetricsView() {
-  const { showError, navigate } = useData();
+  const { showError, navigate } = useData('showError', 'navigate');
   const [range, setRange] = useState<Range>('30d');
   const [by, setBy] = useState<'provider' | 'account' | 'model'>('provider');
   const [m, setM] = useState<MetricsSummary | null>(null);

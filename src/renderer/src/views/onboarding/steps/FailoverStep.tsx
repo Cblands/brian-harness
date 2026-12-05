@@ -2,7 +2,7 @@ import { api } from '../../../api';
 import { useData } from '../../../stores/data';
 
 export function FailoverStep() {
-  const { accounts, providers, showError, loadAccounts } = useData();
+  const { accounts, providers, showError, loadAccounts } = useData('accounts', 'providers', 'showError', 'loadAccounts');
   const addIsolated = (provider: 'anthropic' | 'openai') =>
     api
       .invoke('accounts:create', { provider, kind: 'cli', label: provider === 'anthropic' ? 'Claude (second login)' : 'ChatGPT (second login)' })

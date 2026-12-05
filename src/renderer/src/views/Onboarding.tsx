@@ -21,7 +21,7 @@ import { Welcome } from './onboarding/steps/Welcome';
  * quit resumes there. Nothing here raises an autonomy level without an explicit confirm.
  */
 export function OnboardingView() {
-  const { navigate, showError } = useData();
+  const { navigate, showError } = useData('navigate', 'showError');
   const [view, setView] = useState<OnboardingView | null>(null);
   const reload = useCallback(() => api.invoke('onboarding:get').then(setView).catch(showError), [showError]);
   useEffect(() => {
