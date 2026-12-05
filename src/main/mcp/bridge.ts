@@ -80,7 +80,14 @@ export class McpBridge {
     // Token files from a previous run are stale.
     rmSync(this.deps.dir, { recursive: true, force: true });
     mkdirSync(this.deps.dir, { recursive: true, mode: 0o700 });
-    this.server = createServer((req, res) => void this.handle(req, res));
+    this.server = createServer((req, res) => {
+      // A request can fail anywhere: a client killed while it sends, an SDK that does not load. It fails alone.
+      this.handle(req, res).catch((e: unknown) => {
+        if (res.headersSent || res.writableEnded) return void res.destroy();
+        res.writeHead(500, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }));
+      });
+    });
     await new Promise<void>((resolve) => this.server!.listen(0, '127.0.0.1', resolve));
     const addr = this.server.address();
     this.port = typeof addr === 'object' && addr ? addr.port : 0;
@@ -141,12 +148,8 @@ export class McpBridge {
     const server = this.mcpServer(session, sdk);
     const transport = new sdk.StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => void server.close());
-    try {
-      await server.connect(transport);
-      await transport.handleRequest(req, res, body);
-    } catch (e) {
-      if (!res.headersSent) send(500, e instanceof Error ? e.message : String(e));
-    }
+    await server.connect(transport);
+    await transport.handleRequest(req, res, body);
   }
 
   /** The MCP side of one request: this session's tools and nothing else. */

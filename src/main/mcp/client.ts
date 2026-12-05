@@ -356,9 +356,12 @@ export class McpClients {
     const s = this.row(id);
     repos.mcpServers.update(id, { status: 'connecting', lastError: null });
     this.deps.onChanged();
-    const { Client, StdioClientTransport, StreamableHTTPClientTransport, getDefaultEnvironment } = await loadSdk();
-    const client = new Client({ name: 'brian', version: '0.1.0' });
+    // What the failure path closes. The SDK is loaded inside the `try`: if it does not load, the server shows the error, not "connecting" for good.
+    let opened: { close(): Promise<void> } | null = null;
     try {
+      const { Client, StdioClientTransport, StreamableHTTPClientTransport, getDefaultEnvironment } = await loadSdk();
+      const client = new Client({ name: 'brian', version: '0.1.0' });
+      opened = client;
       if (s.transport === 'stdio') {
         if (!s.command) throw new Error('No command set');
         const path = this.deps.shellPath ? await this.deps.shellPath() : (process.env.PATH ?? '');
@@ -399,7 +402,7 @@ export class McpClients {
       );
       this.deps.onChanged();
     } catch (e) {
-      await client.close().catch(() => {});
+      await opened?.close().catch(() => {});
       this.conns.delete(id);
       if (isAuthError(e)) this.needsLogin(id);
       else repos.mcpServers.update(id, { status: 'error', lastError: e instanceof Error ? e.message : String(e) });

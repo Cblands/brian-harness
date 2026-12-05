@@ -168,6 +168,31 @@ describe("Brian's MCP server", () => {
     bridge.stop();
   });
 
+  it('a request cut off in its body fails alone: no stray rejection, and the next one is answered', async () => {
+    const { bridge, session } = await open(['brain_search']);
+    const { url, token } = session.launch;
+    const stray: unknown[] = [];
+    const onStray = (e: unknown) => stray.push(e);
+    process.on('unhandledRejection', onStray);
+    try {
+      // A CLI that is killed while it sends: the headers and half a body arrive, then the connection drops.
+      await new Promise<void>((done) => {
+        const req = request(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'content-length': '500', authorization: `Bearer ${token}` },
+        });
+        req.on('error', () => {});
+        req.write('{"jsonrpc":"2.0",', () => setTimeout(() => (req.destroy(), done()), 50));
+      });
+      await new Promise((r) => setTimeout(r, 100));
+      expect(stray).toEqual([]);
+      expect(await raw(url, { headers: { authorization: `Bearer ${token}` } })).toBe(200);
+    } finally {
+      process.off('unhandledRejection', onStray);
+      bridge.stop();
+    }
+  }, 20_000);
+
   it('answers only a local client that holds the turn’s token', async () => {
     const { bridge, session } = await open(['brain_search']);
     const { url, token } = session.launch;

@@ -363,6 +363,10 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   did not ask again until the alert next changed, and the On-call view was not told. An alert's
   detail is now stored only when all of it was read, and a failed read is repeated on the next
   poll.
+- **A tool request that is cut off fails alone**: when a command-line tool was stopped while it
+  sent a request to Brian's tool server, the read of that request failed with nothing to catch
+  it. Such a request is now answered with an error or dropped. An MCP server whose connection
+  cannot even start no longer stays at "connecting".
 
 ## [0.10.0] - 2026-11-10
 ### Added
