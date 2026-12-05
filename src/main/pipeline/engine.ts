@@ -122,7 +122,11 @@ export class PipelineEngine {
     return r;
   }
 
-  /** Resume a paused run: it re-enters its current stage (counts as approving it). */
+  /**
+   * Resume a paused run: it re-enters its current stage, which counts as approving that stage. Not
+   * so for a run that was paused while it waited for you to approve a stage or a gate: Resume puts
+   * the question back, because only Continue, which the main process asks about, answers it.
+   */
   resume(runId: string): PipelineRun {
     const { repos } = this.deps;
     const run = repos.pipelineRuns.get(runId);
@@ -133,11 +137,12 @@ export class PipelineEngine {
       const p = repos.proposals.get(sr.proposalId!);
       if (p && ['rejected', 'expired', 'failed'].includes(p.status)) repos.stageRuns.update(sr.id, { proposalId: null });
     }
+    const asked = run.state.waitingOn === 'stage' || run.state.waitingOn === 'gate';
     repos.pipelineRuns.update(runId, {
       status: 'running',
       waitReason: null,
       seenAt: null,
-      state: { ...run.state, approvedStage: run.currentStage, waitingOn: null },
+      state: { ...run.state, approvedStage: asked ? run.state.approvedStage : run.currentStage, waitingOn: null },
     });
     this.deps.onChanged();
     void this.drive(runId);

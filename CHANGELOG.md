@@ -204,6 +204,10 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   also opened every Unix socket on the Mac, and Docker's socket will start a container with the
   home folder mounted, which is a way out of the sandbox. The rule now names internet addresses
   only. Downloads and name lookups work as before.
+- **Resume is not Continue**: a pipeline that waited for your approval of a stage or a gate could
+  be paused and resumed, and Resume counted as the approval. Continue asks in a dialog of the
+  main process; Pause and Resume do not, and the menu-bar window can use them. A run paused
+  while it waited now waits again after Resume.
 ### Added
 - **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
   usage record and every agent and pipeline run and never deleted one, so the database grew with

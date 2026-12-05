@@ -482,6 +482,34 @@ describe('PipelineEngine', { timeout: 30_000 }, () => {
     expect(s.repos.proposals.list({ status: 'rejected' })).toHaveLength(1);
   });
 
+  it('Pause then Resume on a run that waits for your approval asks again: Resume is not the approval', async () => {
+    const s = setup('pauseresume', { stages: defaultStages() });
+    const run = s.ref.engine!.startRun('o/r#7', null);
+    await poll(() => s.repos.pipelineRuns.get(run.id)!.state.waitingOn, 'stage');
+    s.ref.engine!.pause(run.id);
+    expect(status(s.repos, run.id)).toBe('paused');
+    s.ref.engine!.resume(run.id);
+    await poll(() => status(s.repos, run.id), 'waiting_approval');
+    expect(s.repos.pipelineRuns.get(run.id)).toMatchObject({
+      currentStage: 1,
+      waitReason: 'Approve to start Apply fixes (stage 2 of 6)',
+      state: { waitingOn: 'stage', approvedStage: null },
+    });
+    expect(s.repos.stageRuns.forRun(run.id).filter((x) => x.stageKind === 'apply')).toEqual([]);
+    await s.ref.engine!.stop(run.id);
+
+    // The same at a gate: it is still waiting, not approved.
+    const g = setup('pausegate', { stages: [{ ...defaultStages()[5]! }] });
+    const r2 = g.ref.engine!.startRun('o/r#7', null);
+    await poll(() => g.repos.pipelineRuns.get(r2.id)!.state.waitingOn, 'gate');
+    g.ref.engine!.pause(r2.id);
+    g.ref.engine!.resume(r2.id);
+    await poll(() => status(g.repos, r2.id), 'waiting_approval');
+    expect(g.repos.pipelineRuns.get(r2.id)!.state.waitingOn).toBe('gate');
+    expect(g.repos.stageRuns.forRun(r2.id).map((x) => [x.stageKind, x.status])).toEqual([['gate', 'waiting']]);
+    await g.ref.engine!.stop(r2.id);
+  });
+
   it('ends a run waiting at the gate when the PR is merged elsewhere, and pauses when its push proposal expires', async () => {
     const gateOnly = [{ ...defaultStages()[5]! }];
     const s = setup('sweep', { stages: gateOnly });

@@ -131,7 +131,8 @@ converging, the run pauses with "Needs a human: N cycles without convergence".
 - Every stage waits for **Continue** unless its *Wait for my approval* box is unticked. Starting
   a run by hand approves the first stage. A gate always waits.
 - **Continue** is on the inbox row, on the pull request's row, and in the run's timeline.
-- **Pause** lets the current stage finish. **Resume** re-enters the current stage.
+- **Pause** lets the current stage finish. **Resume** re-enters the current stage. A run paused
+  while it waited for Continue waits for Continue again after Resume.
 - **Stop** cancels the current stage and discards unpushed fixes and undecided proposals.
 
 In the Inbox, a run that is waiting for Continue, at its last gate, or paused is one row with the
