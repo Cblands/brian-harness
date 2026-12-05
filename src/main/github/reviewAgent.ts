@@ -7,6 +7,8 @@ import type { JobHandle } from '../jobs/jobs';
 import type { GhClient, GhPrDetails } from './client';
 import { effortArg } from './jobLog';
 import { PIPELINE_TOOLS } from '../pipeline/tools';
+import { readJsonSetting } from '../lib/jsonSetting';
+import { readGitHubSettings, subscribedAuthors } from './monitor';
 import { pickRelated, type RelatedPick } from './related';
 
 /**
@@ -48,6 +50,20 @@ export interface RelatedCheckout {
   why: RelatedPick['why'];
 }
 
+/**
+ * Whether a pull request comes from the user's side: their own, one whose branch is in the repository
+ * itself (its author can push there), or one by someone whose pull requests they follow (teammates,
+ * starred people, team members). A pull request from a fork by anyone else is from outside.
+ */
+export function byTeam(repos: Repos, pr: Pick<PrRow, 'isMine' | 'authorLogin'>, details: Pick<GhPrDetails, 'isCrossRepository'>): boolean {
+  if (pr.isMine || details.isCrossRepository === false) return true;
+  const author = pr.authorLogin?.toLowerCase();
+  if (!author) return false;
+  const cache = readJsonSetting<{ members?: Record<string, string[]> }>(repos.settings, 'github_team_members', {});
+  const known = subscribedAuthors(readGitHubSettings(repos), { members: cache.members ?? {}, fetchedAt: null, error: null });
+  return known.some((l) => l.toLowerCase() === author);
+}
+
 /** Read-only checkouts of the related repos' default branches; one that fails is skipped (logged). */
 export async function relatedCheckouts(
   host: ReviewAgentHost,
@@ -60,6 +76,7 @@ export async function relatedCheckouts(
 ): Promise<RelatedCheckout[]> {
   const { repos } = host;
   const picks = pickRelated({
+    byTeam: byTeam(repos, pr, details),
     prRepo: pr.repo,
     fixed: repos.codeRepos.bySlug(pr.repo)?.related ?? [],
     candidates: repos.codeRepos.list().map((r) => r.slug),
@@ -68,7 +85,9 @@ export async function relatedCheckouts(
     diff,
   });
   if (!picks.length) {
-    job.log('Related repos: none listed for this repo and none named in the PR');
+    job.log(
+      `Related repos: none listed for this repo${byTeam(repos, pr, details) ? ' and none named in the PR' : '; the PR is from outside your team, so the repos it names are not read'}`,
+    );
     return [];
   }
   const wa = new WorktreeAgent({ ...agent, repos, gh: host.gh });

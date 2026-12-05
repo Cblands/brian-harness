@@ -15,7 +15,7 @@ import { coverageOf, followUpPrompt, readSet } from './coverage';
 import { relatedSection } from './related';
 import { diffLineMap, fileTier, splitDiff, type DiffLineMap } from './diff';
 import { startPrJob } from './prJob';
-import { relatedCheckouts, reviewAgentTurn, type RelatedCheckout, type ReviewAgentDeps } from './reviewAgent';
+import { byTeam, relatedCheckouts, reviewAgentTurn, type RelatedCheckout, type ReviewAgentDeps } from './reviewAgent';
 import { buildReviewPayload, postedComments, type ReviewPostSelection } from './reviewPayload';
 import { agentKind } from '../code/worktreeAgent';
 import { buildReviewPrompt, diffHow, parseReviewDraft } from './reviewPrompt';
@@ -248,7 +248,7 @@ export class PrReviewer {
       const voice = await this.voice(pr, review, job, null);
       // Related repos (Settings › Repos list, then repos the PR names): read-only checkouts of their default branch.
       if (settings.reviewRelated) related.push(...(await relatedCheckouts(this.deps, pr, details, diff, tag, job, agent)));
-      const relatedBlock = relatedSection(related);
+      const relatedBlock = relatedSection(related, byTeam(repos, pr, details));
       const promptFor = (account: Account) => [basePrompt(account).prompt, relatedBlock, voice?.block].filter(Boolean).join('\n\n');
       const addDirs = related.map((c) => c.dir);
       const persona = personaId ? repos.personas.get(personaId) : null;

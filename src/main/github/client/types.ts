@@ -41,6 +41,8 @@ export interface GhPrDetails {
   baseRefName: string;
   headRefName: string;
   headRefOid: string;
+  /** The head branch is in a fork. False means the author could push to the repository itself. */
+  isCrossRepository?: boolean;
   files: { path: string; additions: number; deletions: number }[];
   commits: { messageHeadline: string }[];
 }

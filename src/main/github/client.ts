@@ -347,10 +347,9 @@ export class GhClient {
   }
 
   async prDetails(url: string): Promise<GhPrDetails> {
-    const raw = JSON.parse(await this.exec(['pr', 'view', url, '--json', 'title,body,author,baseRefName,headRefName,headRefOid,files,commits'])) as Omit<
-      GhPrDetails,
-      'author'
-    > & { author?: { login?: string } | null };
+    const raw = JSON.parse(
+      await this.exec(['pr', 'view', url, '--json', 'title,body,author,baseRefName,headRefName,headRefOid,isCrossRepository,files,commits']),
+    ) as Omit<GhPrDetails, 'author'> & { author?: { login?: string } | null };
     return { ...raw, author: raw.author?.login ?? null, files: raw.files ?? [], commits: raw.commits ?? [] };
   }
 

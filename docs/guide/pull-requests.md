@@ -123,6 +123,13 @@ that uses it.
 Problems found in another repository are cited as `owner/repo:path:line` in the finding's text,
 because GitHub comments can only be attached to the pull request's own diff.
 
+Naming a repository is the author choosing what the reviewer reads, and your review is posted
+where the author reads it. So the second rule applies only to a pull request from your side:
+your own, one whose branch is in the repository itself (not a fork), or one by someone you
+follow (a teammate, a starred person, a member of a selected team). A pull request from a fork
+by anyone else gets only the repository's own list, and the reviewer is told not to quote those
+repositories in its findings.
+
 ### Diff size and effort
 
 - Small diffs go into the prompt whole, because that is cheaper than tool calls. The limit is

@@ -226,6 +226,13 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   because the CLI loads its settings from that folder. Account labels, that folder and AWS
   profile names must be one line with no control characters: they are typed into Terminal when
   you log in.
+- **A stranger's pull request cannot choose which of your repositories a review reads**: an
+  agent review also reads other repositories in Brian's list that the pull request names, and
+  was told to cite their code in its findings. A pull request from a fork could name your
+  private repositories in its description and have the review, which is posted where its author
+  reads it, quote them. Only a pull request from your side now gets this: your own, one whose
+  branch is in the repository itself, or one by someone you follow. Any other gets the
+  repository's own *Related repos* list and a reviewer told not to quote from it.
 ### Added
 - **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
   usage record and every agent and pipeline run and never deleted one, so the database grew with
