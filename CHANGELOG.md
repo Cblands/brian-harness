@@ -249,6 +249,10 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   request arrived. A request that arrived just before its turn ended, and whose body came after,
   still ran its tool, with the ended turn's permissions. The server now checks again before it
   calls anything.
+- **A link says where it goes**: a Markdown link in a reply, a review or a note showed only its
+  text, so `[github.com/login](https://attacker.example/login)` read as GitHub and opened
+  something else in your browser. A link now shows its address when you point at it, and when
+  its text names an address that is not the one it goes to, the real host is written beside it.
 - **Your own Claude Code settings cannot widen where an agent writes**: Brian passes an agent
   run one Edit and Write rule per working folder, but your Claude Code settings load for the run
   as well and allow rules add up, so an `Edit` rule without a path there let an agent write

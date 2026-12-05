@@ -20,13 +20,15 @@ The app has two parts:
 - **The main process** holds the database, the credentials, every network call and every
   subprocess.
 - **The window** is a sandboxed web page with context isolation. It reaches the main process only
-  through a fixed list of typed channels, and every request is validated before it is handled.
-  Its content security policy allows scripts only from the app itself, and no plugins, `<base>`
-  element or form posts. The page is served at `app://brian/` by the main process, from the
-  app's own built files only; it is not a `file://` page and cannot read files. The window
-  cannot be navigated to another page; `http` and `https` links open in your browser. The page
-  may copy text to the clipboard; every other web permission (camera, microphone, location,
-  reading the clipboard, USB and the rest) is refused.
+  through a fixed list of typed channels, and every request is validated before it is handled. Its
+  content security policy allows scripts only from the app itself, and no plugins, `<base>`
+  element or form posts. The page is served at `app://brian/` by the main process, from the app's
+  own built files only; it is not a `file://` page and cannot read files. The window cannot be
+  navigated to another page; `http` and `https` links open in your browser. A link in a reply
+  shows its full address when you point at it, and when its text reads as one address and it goes
+  to another, the host it goes to is written beside it. The page may copy text to the clipboard;
+  every other web permission (camera, microphone, location, reading the clipboard, USB and the
+  rest) is refused.
 
 Brian starts these programs as subprocesses, with your user's permissions:
 

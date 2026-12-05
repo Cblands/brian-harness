@@ -89,9 +89,12 @@ function inline(text: string): ReactNode[] {
   return inlineTokens(text).map((t, k) => {
     if (t.kind !== 'link') return t.kind === 'code' ? <code key={k}>{t.text}</code> : t.kind === 'bold' ? <strong key={k}>{t.text}</strong> : t.text;
     return (
-      <a key={k} href={t.href} target="_blank" rel="noreferrer">
-        {t.text}
-      </a>
+      <Fragment key={k}>
+        <a href={t.href} title={t.href} target="_blank" rel="noreferrer">
+          {t.text}
+        </a>
+        {t.goesTo && <span className="muted"> (goes to {t.goesTo})</span>}
+      </Fragment>
     );
   });
 }

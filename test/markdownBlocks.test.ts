@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseBlocks, sameBlock } from '@shared/markdownBlocks';
-import { inlineTokens } from '@shared/markdownInline';
+import { inlineTokens, misleadingLinkHost } from '@shared/markdownInline';
 
 const DOC = [
   '# Title',
@@ -99,11 +99,25 @@ describe('inline Markdown', () => {
       { kind: 'text', text: ', ' },
       { kind: 'bold', text: 'then' },
       { kind: 'text', text: ' see ' },
-      { kind: 'link', text: 'the PR', href: 'https://git.acme.test/acme/web/pull/7' },
+      { kind: 'link', text: 'the PR', href: 'https://git.acme.test/acme/web/pull/7', goesTo: null },
       { kind: 'text', text: '.' },
     ]);
     // Only http and https make a link; anything else stays text.
     expect(inlineTokens('[x](javascript:alert(1)) [y](file:///etc/passwd)').every((t) => t.kind === 'text')).toBe(true);
+  });
+
+  // The text of a link is written by a model, a pull request or a web page, and a click opens the browser.
+  it('names the real host beside a link whose text reads as another address', () => {
+    const goesTo = (text: string, href: string) => misleadingLinkHost(text, href);
+    expect(goesTo('git.acme.test/login', 'https://attacker.example/login')).toBe('attacker.example');
+    expect(goesTo('https://git.acme.test/acme/web', 'https://git.acme.test.attacker.example/acme/web')).toBe('git.acme.test.attacker.example');
+    expect(goesTo('Sign in at acme.test', 'http://xn--acm-epa.test/')).toBe('xn--acm-epa.test');
+    // Honest text: no address, the same host, or the domain the host is under.
+    expect(goesTo('the pull request', 'https://git.acme.test/acme/web/pull/7')).toBeNull();
+    expect(goesTo('git.acme.test/acme/web', 'https://git.acme.test/acme/web')).toBeNull();
+    expect(goesTo('acme.test docs', 'https://docs.acme.test/start')).toBeNull();
+    expect(goesTo('GIT.ACME.TEST', 'https://git.acme.test/')).toBeNull();
+    expect(inlineTokens('[git.acme.test](https://attacker.example/x)')[0]).toMatchObject({ kind: 'link', goesTo: 'attacker.example' });
   });
 
   it('reads a long run of brackets, backticks or stars in a time that grows with its length', () => {
