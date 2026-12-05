@@ -257,6 +257,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   its server changes the tool's description or inputs, and asks you to read the new text. The
   Settings page showed the description only, and a server can put instructions for the model
   into the description of an argument. Each tool's row now shows its inputs as well.
+- **The prompt copied for a coding agent keeps quoted text quoted**: **Copy prompt** on a comment
+  review puts the code a comment points at in a code fence, and a line of three backticks in
+  that code closed the fence, so the lines after it read as part of the prompt. The fence is now
+  longer than any run of backticks in the code, and the model's rationale and draft reply for a
+  thread are each kept to one line.
 - **Your own Claude Code settings cannot widen where an agent writes**: Brian passes an agent
   run one Edit and Write rule per working folder, but your Claude Code settings load for the run
   as well and allow rules add up, so an `Edit` rule without a path there let an agent write
