@@ -1,13 +1,162 @@
 # Security model
 
 This page describes how Brian handles your data, your credentials and the permission to act, as
-the code works today. It covers what runs on your Mac, where credentials are kept, what gates a
-write, what each kind of agent run is allowed to do, how content from outside is handled, and
-what is sent off the machine.
+the code works today. It starts with the threat model: what is protected, from whom, and what is
+taken for granted. The sections after it describe the mechanisms: what runs on your Mac, where
+credentials are kept, what gates a write, what each kind of agent run is allowed to do, how
+content from outside is handled, and what is sent off the machine.
 
 Terms such as *task kind*, *proposal* and *autonomy level* are defined in
 [Decisions](decisions.md#terms). The user guide for the dial is
 [Autonomy](guide/autonomy.md).
+
+## Threat model
+
+Brian reads what strangers wrote (pull requests, alerts, logs, web pages, tool output), gives it
+to models, and can act as you. The design assumes that any of that text may be written to steer a
+model, and that a model can be steered.
+
+### What is protected
+
+- **Your credentials.** The keys Brian stores, and the ones it does not store but could reach as
+  your user: the logins of `claude`, `codex` and `gh`, `~/.aws`, `~/.ssh`, and tokens in your
+  shell's environment.
+- **Your files.** Everything on the Mac outside the folders a run was given.
+- **Your name.** Posting, approving, merging, pushing, acknowledging and calling tools as you.
+- **What Brian holds.** Chats, notes, and the pull requests and alerts it caches.
+- **Your money.** What a model run may spend.
+
+### Who is trusted
+
+| Trusted | With what |
+| --- | --- |
+| You, at the keyboard | Everything. An answer in a dialog the main process shows is taken to be yours. |
+| The main process | The database, the credentials, every network call and every subprocess |
+| `gh`, `git`, `claude`, `codex` and `aws`, as found on your `PATH` | To be the real programs, and to keep their own rules: Claude Code its permission settings, Codex its sandbox |
+| macOS | To enforce the sandbox profile Brian writes, to keep the Keychain, and to keep other users out of your home folder |
+| The services you connected | With what Brian sends them, listed in [What leaves your Mac](#what-leaves-your-mac). What comes back from them is data. |
+| What you set up | A repository's commands, a local MCP server's command, a runbook, a persona. A local MCP server is a program you chose: it runs as you, outside any sandbox. The settings that could turn into code or send a key somewhere are asked about in a dialog when they change. |
+
+### Who is not trusted
+
+| Source | What it controls |
+| --- | --- |
+| Anyone who can open a pull request, push to its branch or comment on it | The title, description, comments and diff; branch and file names; every file in the checkout, among them git hooks, `.gitattributes`, `.gitmodules` and `.lfsconfig`, the scripts a test command runs, and the files an agent would load as configuration (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/`, `.mcp.json`) |
+| Anyone who can raise an alert or write a log line | The alert's text, tags and notes, and whatever a log query returns |
+| A web page | What `web_fetch` returns, and where it redirects |
+| An MCP server | Its list of tools, their descriptions and inputs, every result, and the addresses it names for sign-in |
+| Whoever wrote a config file you import | Autonomy levels, provider addresses, MCP servers and their commands, ids and names |
+| A model | Its replies and the links in them, its tool calls, the text of every write it drafts, the names of the files it makes, the notes it saves. A model that has read anything above may have been steered by it. |
+| Brian's own window | The requests it sends to the main process. It is Brian's code, and the main process still checks every one. |
+| A page in your browser | Requests to `127.0.0.1`, where Brian's MCP server and its sign-in page listen |
+
+### What an attacker wants, and what stands in the way
+
+The limits listed here are the ones that hold whatever a model does.
+
+**Running code on your Mac.**
+
+- A checkout cannot run code through git: no hooks, no submodules, no filter or driver from your
+  global configuration, no Git LFS download. See [What runs on your Mac](#what-runs-on-your-mac).
+- A repository's commands run only in the
+  [sandbox](#code-from-a-repository-runs-in-a-sandbox), and only once you raised `code.run`.
+- An agent has no shell, and nothing in a checkout is loaded as its configuration. What a run
+  leaves in a worktree cannot change what Brian's own git runs afterwards.
+- An MCP server's command runs only after you saw it in a dialog, and is asked about again when
+  it changes.
+- A file a model made opens from the app only if it is a document or a picture, and a link
+  opens only as a web address. See
+  [What Brian's own window may do](#what-brians-own-window-may-do).
+
+**Reading your credentials and files.**
+
+- Agents and repository commands start with a named list of environment variables and reach
+  only their own folders and the toolchains on `PATH`. See
+  [What each kind of run may do](#what-each-kind-of-run-may-do).
+- `web_fetch` refuses this Mac, private addresses and the networks this Mac is on. `aws_cli`
+  runs only listed read operations. See [Content from outside](#content-from-outside).
+- A stored key is encrypted, never returned to the window, never put on a command line and never
+  exported. See [Credentials](#credentials).
+
+**Writing as you.**
+
+- Every write goes through [the gate](#the-gate-for-writes). Every task kind starts at Observe,
+  an approval is your answer in the main process's own dialog, and the dialog shows the whole
+  text that will be sent.
+- An approval, a merge and a push are for the commit you were shown.
+- An MCP tool is off until you turn it on and counts as a write until you say it only reads. A
+  tool its server changed is switched off again.
+- An imported config file cannot raise a level without a question that lists each raise.
+
+**Sending your data out.**
+
+- Repository commands have no outbound network, except the setup command; a Codex agent's
+  commands have none.
+- The window loads nothing from the network, so a reply cannot make it fetch an address. A link
+  in a reply shows where it goes.
+- A write can carry text out, and writes are gated.
+- Read-only tools are the opening that is left. It is described below.
+
+**Spending your money.** A turn makes at most 25 tool calls, an investigation has limits on tool
+calls, time and cost, a pipeline has a budget, and one agent has at most 20 runs started or
+waiting.
+
+### What each autonomy level permits
+
+The dial is the part of this you set. For one task kind, this is what someone who has steered a
+model (through a comment, an alert, a web page or a tool result) can make of it:
+
+| Level | What a steered model can do with this kind | What stands between it and the write |
+| --- | --- | --- |
+| Observe | Nothing. The call is refused and nothing is drafted. | The code |
+| Propose | Put a draft in your Inbox, in words of its choosing. The draft cannot run at this level. | The code, then your reading of the draft |
+| Act with approval | The same draft. It runs after your yes in the main process's dialog. | Your reading of the dialog |
+| Act with approval, asked by an agent you marked **Trusted** | The write runs with no question. | The model |
+| Act and report | The write runs at once, in the model's words. You learn of it from the report. | The model |
+
+At the last two rows, for that kind, nothing but the model's own judgement stands between
+outside text and the write. Raise a kind that far only when the worst it could send is
+acceptable: acknowledging an alert is one thing, merging is another. A pipeline stage or an
+agent can lower a kind's level for itself and can never raise it.
+
+Three things are not on this ladder:
+
+- **`code.run` is a switch.** Above Observe, a repository's commands run in the sandbox without a
+  proposal for each. What code from a branch gets is then what the sandbox opens.
+- **Read-only tools run whenever a model calls them**, at every level. That includes an MCP tool
+  you said only reads.
+- **Brian's own notes** (reviews, digests, reports) are saved without `brain.write`. They stay
+  on this Mac, marked as a model's.
+
+### What is taken for granted
+
+- **Nothing hostile already runs as your macOS user.** Such a program can read Brian's data
+  folder, use your `gh` and `claude` logins directly and replace the app, which carries only an
+  ad-hoc signature.
+- **The command-line tools do what their settings say.** Brian depends on Claude Code and Codex
+  to keep the permission rules and sandbox profiles it passes. Some of those settings could not
+  be run where Brian was built; each is named in
+  [Known gaps](known-gaps.md#agents-and-sandboxing).
+- **You read a dialog before you agree to it.** Cancel is the default button.
+- **What you send a provider is handled as your agreement with it says.** Everything in a
+  prompt leaves the Mac, outside text and tool results included.
+- **A release build.** A run from source has none of the protections of the packaged app, and
+  reads the test switches when started with `BRIAN_TEST=1`.
+
+### What this does not stop
+
+- **A steered model can send out what it has read, where it has a tool that takes an address or
+  a query.** `web_fetch` makes a `GET` request to any public address, and the address itself can
+  carry text. A read-only MCP tool can do the same with its arguments. A chat or an agent that
+  has such a tool, and also something private to read (notes, pull requests, logs), depends on
+  the model not being steered. Investigations are not given `web_fetch`.
+- **The setup command has outbound network** and runs code from the branch. It can send out
+  what it can read: the repository's code.
+- **A repository command can reach anything that listens on this Mac.**
+- **Marking outside text does not make a model immune to it**, and redaction catches only the
+  shapes it knows.
+
+The full list, with the details, is in [Known gaps](known-gaps.md).
 
 ## What runs on your Mac
 
@@ -542,5 +691,3 @@ the app is started with `BRIAN_TEST=1`. A release build does not contain them: i
 a flag that removes the code, the names of the switches and the development page address, and
 `npm run dist` stops before packaging if any of them is still in the built files
 (`scripts/check-release.mjs`). Starting a release with `BRIAN_TEST=1` changes nothing.
-
-A threat model will be added to this page.

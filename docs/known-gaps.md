@@ -55,6 +55,11 @@ limits you may run into. Each entry was checked against the code. Planned featur
   `sh -c 'exec server --key "$KEY"'`.
 - **A model server on another machine must use `https`.** A provider address that is plain `http`
   to anything but this Mac is refused, including one on your local network.
+- **A model with `web_fetch` can send text out in an address.** The tool makes a `GET` request
+  to any public address a model names, without a proposal, and a read-only MCP tool takes
+  whatever arguments a model gives it. A model steered by something it read can use either to
+  send out what else it read in that chat. Brian does not limit the sites a chat may fetch;
+  choose the tools of a chat or an agent with that in mind.
 - **`web_fetch` knows the networks this Mac is attached to, not the ones behind them.** It
   refuses private address ranges and the subnets of this Mac's own network interfaces. A machine
   with a public address on another subnet of an office network, or one reached only through a

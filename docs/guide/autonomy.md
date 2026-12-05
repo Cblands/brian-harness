@@ -27,6 +27,10 @@ As an example, here is what each level means for merging your own pull request (
 **Nothing ships above Observe.** Every task kind starts there on a new install. A level is raised
 only by you: in Settings, or by agreeing to the levels a settings file you import would raise.
 
+Before raising a kind, read
+[what each level permits](../security.md#what-each-autonomy-level-permits) to a model that was
+steered by text it read: at Act and report, the model's judgement is all that is left.
+
 ## Setting levels
 
 **Settings › Autonomy** lists every task kind, grouped by integration, with a four-position
