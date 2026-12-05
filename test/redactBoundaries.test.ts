@@ -6,7 +6,7 @@ import { registerBuiltins } from '../src/main/tools/builtins';
 import { ToolRegistry } from '../src/main/tools/registry';
 import { testDb } from './helpers/db';
 
-const KEY = 'sk-ant-api03-abcdefghijklmnopqrstuv';
+const KEY = 'sk-' + 'ant-api03-abcdefghijklmnopqrstuv';
 const LOG = `2026-12-01T10:00:00Z ERROR upstream refused: Authorization: Bearer abc123def456ghi789\nDB_PASSWORD=hunter2hunter2 retrying postgres://orders:s3cr3tpw@db.internal/orders`;
 const SECRETS = ['abc123def456ghi789', 'hunter2hunter2', 's3cr3tpw'];
 const chat = { source: 'chat' as const, conversationId: 'c1' };

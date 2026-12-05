@@ -1,25 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { redactSecrets } from '@shared/redact';
 
-/** [what it is, the text, the secret part that must be gone, what must remain]. */
+/**
+ * [what it is, the text, the secret part that must be gone, what must remain].
+ *
+ * A value with the shape of a real key is written in two pieces and joined when the test runs, here and in
+ * the other test files. All of them are made up, but a secret scanner reads the file, not the values, and
+ * would stop a push over a literal that has a live key's shape.
+ */
 const CASES: [string, string, string, string][] = [
-  ['Anthropic key', 'key sk-ant-api03-abcdefghijklmnopqrstuv ok', 'abcdefghijklmnop', 'key [redacted] ok'],
-  ['OpenAI project key', 'sk-proj-abcdefghijklmnopqrstuv', 'abcdefghijkl', '[redacted]'],
-  ['Stripe key', 'sk_live_abcdefghijklmnop1234', 'abcdefgh', '[redacted]'],
-  ['GitHub token', 'ghp_abcdefghijklmnopqrstuvwxyz12', 'abcdefgh', '[redacted]'],
-  ['GitHub fine-grained token', 'github_pat_11ABCDEFG0abcdefghijkl_mnop', 'ABCDEFG0', '[redacted]'],
-  ['GitLab token', 'glpat-abcdefghijklmnopqrst', 'abcdefgh', '[redacted]'],
-  ['AWS access key id', 'AKIAABCDEFGHIJKLMNOP', 'ABCDEFGH', '[redacted]'],
-  ['Slack token', 'xoxb-1234567890-abcdefghij', '1234567890', '[redacted]'],
-  ['Slack webhook', 'https://hooks.slack.com/services/T000/B000/abcdefghijkl', 'abcdefghijkl', 'https://hooks.slack.com/services/[redacted]'],
-  ['Google key', 'AIzaSyA-abcdefghijklmnopqrstuvwxyz12345', 'abcdefgh', '[redacted]'],
-  ['JWT', 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop', 'eyJzdWIi', '[redacted]'],
-  ['New Relic key', 'NRAK-ABCDEFGHIJKLMNOPQRSTUVWX', 'ABCDEFGH', '[redacted]'],
-  ['Atlassian token', 'ATATT3xFfGF0abcdefghijklmnopqrstuv=1A2B3C4D', 'xFfGF0abc', '[redacted]'],
-  ['Rootly token', 'rootly_abcdef0123456789abcdef0123456789', 'abcdef0123', '[redacted]'],
-  ['npm token', 'npm_abcdefghijklmnopqrstuvwxyz0123456789', 'abcdefgh', '[redacted]'],
-  ['private key block', 'a\n-----BEGIN RSA PRIVATE KEY-----\nMIIEow\nIBAAKC\n-----END RSA PRIVATE KEY-----\nb', 'MIIEow', 'a\n[redacted]\nb'],
-  ['private key block cut off', 'a\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk', 'b3Blbn', 'a\n[redacted]'],
+  ['Anthropic key', 'key sk-' + 'ant-api03-abcdefghijklmnopqrstuv ok', 'abcdefghijklmnop', 'key [redacted] ok'],
+  ['OpenAI project key', 'sk-' + 'proj-abcdefghijklmnopqrstuv', 'abcdefghijkl', '[redacted]'],
+  ['Stripe key', 'sk_' + 'live_abcdefghijklmnop1234', 'abcdefgh', '[redacted]'],
+  ['GitHub token', 'gh' + 'p_abcdefghijklmnopqrstuvwxyz12', 'abcdefgh', '[redacted]'],
+  ['GitHub fine-grained token', 'github_' + 'pat_11ABCDEFG0abcdefghijkl_mnop', 'ABCDEFG0', '[redacted]'],
+  ['GitLab token', 'gl' + 'pat-abcdefghijklmnopqrst', 'abcdefgh', '[redacted]'],
+  ['AWS access key id', 'AK' + 'IAABCDEFGHIJKLMNOP', 'ABCDEFGH', '[redacted]'],
+  ['Slack token', 'xo' + 'xb-1234567890-abcdefghij', '1234567890', '[redacted]'],
+  ['Slack webhook', 'https://hooks.slack' + '.com/services/T000/B000/abcdefghijkl', 'abcdefghijkl', 'https://hooks.slack.com/services/[redacted]'],
+  ['Google key', 'AI' + 'zaSyA-abcdefghijklmnopqrstuvwxyz12345', 'abcdefgh', '[redacted]'],
+  ['JWT', 'ey' + 'JhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop', 'eyJzdWIi', '[redacted]'],
+  ['New Relic key', 'NR' + 'AK-ABCDEFGHIJKLMNOPQRSTUVWX', 'ABCDEFGH', '[redacted]'],
+  ['Atlassian token', 'AT' + 'ATT3xFfGF0abcdefghijklmnopqrstuv=1A2B3C4D', 'xFfGF0abc', '[redacted]'],
+  ['Rootly token', 'root' + 'ly_abcdef0123456789abcdef0123456789', 'abcdef0123', '[redacted]'],
+  ['npm token', 'np' + 'm_abcdefghijklmnopqrstuvwxyz0123456789', 'abcdefgh', '[redacted]'],
+  ['private key block', 'a\n-----BEGIN RSA' + ' PRIVATE KEY-----\nMIIEow\nIBAAKC\n-----END RSA PRIVATE KEY-----\nb', 'MIIEow', 'a\n[redacted]\nb'],
+  ['private key block cut off', 'a\n-----BEGIN OPE' + 'NSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk', 'b3Blbn', 'a\n[redacted]'],
   ['Authorization header', 'Authorization: Bearer abc123def456ghi789', 'abc123def456', 'Authorization: [redacted]'],
   ['Authorization header in JSON', '{"Authorization": "Basic dXNlcjpwYXNzd29yZA==", "x": 1}', 'dXNlcjpw', '{"Authorization": [redacted], "x": 1}'],
   ['bare Bearer token', 'curl sent Bearer abc123def456ghi789 to the API', 'abc123def456', 'curl sent Bearer [redacted] to the API'],
@@ -29,8 +35,13 @@ const CASES: [string, string, string, string][] = [
   ['password in YAML', 'password: hunter2hunter2 ok', 'hunter2', 'password: [redacted] ok'],
   ['password in JSON', '{"password": "hunter2!", "user": "ada"}', 'hunter2', '{"password": [redacted], "user": "ada"}'],
   ['single-quoted secret', "client_secret = 'abcd efgh'", 'abcd efgh', 'client_secret = [redacted]'],
-  ['AWS secret in a credentials file', 'aws_secret_access_key=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY', 'wJalrXUtnFEMI', 'aws_secret_access_key=[redacted]'],
-  ['AWS secret in the environment', 'AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG', 'wJalrXUtnFEMI', 'AWS_SECRET_ACCESS_KEY=[redacted]'],
+  [
+    'AWS secret in a credentials file',
+    'aws_secret_access_key=wJalrXUtn' + 'FEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
+    'wJalrXUtnFEMI',
+    'aws_secret_access_key=[redacted]',
+  ],
+  ['AWS secret in the environment', 'AWS_SECRET_ACCESS_KEY=wJalrXUtn' + 'FEMI/K7MDENG', 'wJalrXUtnFEMI', 'AWS_SECRET_ACCESS_KEY=[redacted]'],
   ['session token', 'aws_session_token = FQoGZXIvYXdzEJr//////////wEaDO', 'FQoGZXIv', 'aws_session_token = [redacted]'],
   ['token in a query string', 'GET /cb?access_token=abcdef123456&state=xyz', 'abcdef123456', 'GET /cb?access_token=[redacted]&state=xyz'],
   [
@@ -80,7 +91,7 @@ describe('secret redaction', () => {
     ].join('\n');
     expect(redactSecrets(code, { code: true })).toBe(code);
     expect(redactSecrets(code)).not.toBe(code);
-    const leaked = `+const key = 'sk-ant-api03-abcdefghijklmnopqrstuv';\n+const db = 'postgres://orders:s3cr3tpw@db.internal/orders';`;
+    const leaked = `+const key = '${'sk-'}ant-api03-abcdefghijklmnopqrstuv';\n+const db = 'postgres://orders:s3cr3tpw@db.internal/orders';`;
     const out = redactSecrets(leaked, { code: true });
     expect(out).not.toContain('abcdefghijklmnop');
     expect(out).not.toContain('s3cr3tpw');

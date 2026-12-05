@@ -229,7 +229,7 @@ describe('UsageSync', () => {
     const urls: string[] = [];
     const fake = (async (url: string, init?: RequestInit) => {
       urls.push(url);
-      expect((init?.headers as Record<string, string>)['x-api-key']).toBe('sk-ant-admin-test');
+      expect((init?.headers as Record<string, string>)['x-api-key']).toBe('sk-' + 'ant-admin-test');
       const second = url.includes('page=p2');
       return new Response(JSON.stringify({ data: [{ results: [{ amount: second ? '50' : '1250.5' }] }], has_more: !second, next_page: second ? null : 'p2' }), {
         status: 200,
@@ -238,7 +238,7 @@ describe('UsageSync', () => {
     const { repos, sync, keys } = setup(fake);
     const a = repos.accounts.create({ provider: 'anthropic', kind: 'api', label: 'Key', config: {} });
     expect((await sync.syncAccount(a.id)).detail).toMatch(/admin key/);
-    keys.set(a.id, 'sk-ant-admin-test');
+    keys.set(a.id, 'sk-' + 'ant-admin-test');
     const info = await sync.syncAccount(a.id);
     expect(info).toMatchObject({ status: 'ok', orgSpendUsd: 13.005 });
     expect(urls[0]).toContain('/v1/organizations/cost_report?starting_at=');

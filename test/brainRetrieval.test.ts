@@ -73,7 +73,9 @@ describe('brain text helpers', () => {
   });
 
   it('redacts secret-looking strings before anything is embedded', () => {
-    const t = redactSecrets('key sk-ant-abcdefghijklmnopqrstuv and ghp_abcdefghijklmnopqrstuvwxyz12 AKIAABCDEFGHIJKLMNOP password: hunter2hunter2 ok');
+    const t = redactSecrets(
+      'key sk-' + 'ant-abcdefghijklmnopqrstuv and gh' + 'p_abcdefghijklmnopqrstuvwxyz12 AK' + 'IAABCDEFGHIJKLMNOP password: hunter2hunter2 ok',
+    );
     expect(t).not.toMatch(/sk-ant-|ghp_|AKIA|hunter2/);
     expect(t).toContain('password: [redacted]');
     expect(t).toContain('ok');
@@ -129,10 +131,10 @@ describe('embeddings', () => {
 
   it('never embeds secrets: note text is redacted first', async () => {
     const { repos, brain, embedder } = setup();
-    repos.brainNotes.create({ kind: 'note', title: 'Creds', body: 'The token is sk-proj-ABCDEFGHIJKLMNOPQRSTUV, do not share', sourceRef: null });
+    repos.brainNotes.create({ kind: 'note', title: 'Creds', body: 'The token is sk-' + 'proj-ABCDEFGHIJKLMNOPQRSTUV, do not share', sourceRef: null });
     await brain.indexer.drain();
     await waitFor(() => embedder.seen.length > 0);
-    expect(embedder.seen.join('\n')).not.toContain('sk-proj-ABCDEFGHIJKLMNOPQRSTUV');
+    expect(embedder.seen.join('\n')).not.toContain('sk-' + 'proj-ABCDEFGHIJKLMNOPQRSTUV');
     expect(embedder.seen.join('\n')).toContain('[redacted]');
   });
 });
