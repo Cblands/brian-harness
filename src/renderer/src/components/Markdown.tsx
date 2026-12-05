@@ -1,5 +1,6 @@
 import { Fragment, memo, useMemo, type ReactNode } from 'react';
 import { parseBlocks, sameBlock, type Block } from '@shared/markdownBlocks';
+import { inlineTokens } from '@shared/markdownInline';
 
 /**
  * Minimal, injection-safe Markdown: fenced code, headings, bullet/numbered lists,
@@ -85,23 +86,12 @@ function withBreaks(text: string): ReactNode {
 }
 
 function inline(text: string): ReactNode[] {
-  const nodes: ReactNode[] = [];
-  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
-  let last = 0;
-  let m: RegExpExecArray | null;
-  let k = 0;
-  while ((m = re.exec(text))) {
-    if (m.index > last) nodes.push(text.slice(last, m.index));
-    if (m[1]) nodes.push(<code key={k++}>{m[1].slice(1, -1)}</code>);
-    else if (m[2]) nodes.push(<strong key={k++}>{m[2].slice(2, -2)}</strong>);
-    else if (m[3] && m[4])
-      nodes.push(
-        <a key={k++} href={m[4]} target="_blank" rel="noreferrer">
-          {m[3]}
-        </a>,
-      );
-    last = re.lastIndex;
-  }
-  if (last < text.length) nodes.push(text.slice(last));
-  return nodes;
+  return inlineTokens(text).map((t, k) => {
+    if (t.kind !== 'link') return t.kind === 'code' ? <code key={k}>{t.text}</code> : t.kind === 'bold' ? <strong key={k}>{t.text}</strong> : t.text;
+    return (
+      <a key={k} href={t.href} target="_blank" rel="noreferrer">
+        {t.text}
+      </a>
+    );
+  });
 }

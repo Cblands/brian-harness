@@ -374,6 +374,10 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
 - **The pipeline drawer names accounts as they are now**: it read the account list once per
   drawing and did not follow it, so a drawer opened before the accounts had loaded, or kept open
   while one was renamed, showed "deleted account" or the old name.
+- **A long run of `[` in a reply no longer stalls the window**: the pattern that finds links
+  tried every `[` against the rest of the line, so 40,000 of them took 2.5 seconds to read, and
+  a streaming reply is read again many times a second. Reading a line now takes time in
+  proportion to its length.
 
 ## [0.10.0] - 2026-11-10
 ### Added

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseBlocks, sameBlock } from '@shared/markdownBlocks';
+import { inlineTokens } from '@shared/markdownInline';
 
 const DOC = [
   '# Title',
@@ -87,5 +88,30 @@ describe('sameBlock', () => {
     expect(sameBlock(table('2'), table('3'))).toBe(false);
     expect(sameBlock(parseBlocks('```ts\nx\n```')[0]!, parseBlocks('```js\nx\n```')[0]!)).toBe(false);
     expect(sameBlock(parseBlocks('# x')[0]!, parseBlocks('## x')[0]!)).toBe(false);
+  });
+});
+
+describe('inline Markdown', () => {
+  it('splits a line into text, code, bold and links', () => {
+    expect(inlineTokens('Run `npm test`, **then** see [the PR](https://git.acme.test/acme/web/pull/7).')).toEqual([
+      { kind: 'text', text: 'Run ' },
+      { kind: 'code', text: 'npm test' },
+      { kind: 'text', text: ', ' },
+      { kind: 'bold', text: 'then' },
+      { kind: 'text', text: ' see ' },
+      { kind: 'link', text: 'the PR', href: 'https://git.acme.test/acme/web/pull/7' },
+      { kind: 'text', text: '.' },
+    ]);
+    // Only http and https make a link; anything else stays text.
+    expect(inlineTokens('[x](javascript:alert(1)) [y](file:///etc/passwd)').every((t) => t.kind === 'text')).toBe(true);
+  });
+
+  it('reads a long run of brackets, backticks or stars in a time that grows with its length', () => {
+    for (const run of ['[', '[a', '`', '**', '[x](', '[x](https://a']) {
+      const line = run.repeat(Math.ceil(200_000 / run.length));
+      const started = performance.now();
+      inlineTokens(line);
+      expect(performance.now() - started, JSON.stringify(run)).toBeLessThan(500);
+    }
   });
 });
