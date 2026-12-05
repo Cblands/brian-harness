@@ -24,6 +24,8 @@ function properties(channel: InvokeChannel): string[] {
       walk(child, at ? `${at}.${key}` : key);
     }
     if (n.items) walk(n.items, `${at}[]`);
+    // The values of a record (`{ [name]: value }`).
+    if (n.additionalProperties) walk(n.additionalProperties, `${at}{}`);
     for (const alt of alternatives(n)) walk(alt, at);
   };
   walk(schema, '');
@@ -38,7 +40,7 @@ const PATH_LIKE = /(^|\.|\[\])(path|paths|dir|dirs|file|folder|cwd|[a-z]+(Path|D
  */
 const ALLOWED: Record<string, string> = {
   'accounts:create configDir':
-    'The folder a CLI account signs in from, typed in Settings. It is handed to the CLI as its config folder; Brian never reads or deletes it.',
+    'The folder a CLI account signs in from, typed in Settings: an absolute path on one line. The CLI loads its settings from it and Brian writes the account’s skills into it, so the main process asks about it in its own dialog, with the path shown (test/ipcDispatch.test.ts).',
   'app:openFile path':
     "Resolved first and refused unless it is a file inside the attachments folder in Brian's data folder; only documents are opened (test/producedFile.test.ts).",
   'skills:create files[].path': "A name inside the skill's own folder: absolute, `..` and hidden names are refused.",
@@ -53,6 +55,28 @@ describe('paths in the IPC contract', () => {
         .map((p) => `${c} ${p}`),
     );
     expect(found.sort()).toEqual(Object.keys(ALLOWED).sort());
+  });
+
+  it('no field asks for an absolute path, whatever it is called, apart from the listed ones', () => {
+    // A field named `localRepos` held folders and passed the check by name: this one goes by what the schema demands.
+    const found: string[] = [];
+    const walk = (node: unknown, at: string) => {
+      if (!node || typeof node !== 'object') return;
+      if (Array.isArray(node)) return node.forEach((n) => walk(n, at));
+      const n = node as Record<string, unknown>;
+      if (typeof n.pattern === 'string' && /^\^\\?\//.test(n.pattern)) found.push(at);
+      for (const [key, child] of Object.entries(n))
+        walk(child, key === 'properties' || key === 'items' || key === 'additionalProperties' ? at : `${at}.${key}`);
+    };
+    for (const channel of Object.keys(requestSchemas) as InvokeChannel[]) {
+      try {
+        walk(z.toJSONSchema(requestSchemas[channel], { io: 'input', unrepresentable: 'any' }), channel);
+      } catch {
+        // z.void(): the channel takes nothing.
+      }
+    }
+    expect([...new Set(found.map((f) => f.split('.')[0]))]).toEqual(['accounts:create']);
+    expect(requestSchemas['github:setSettings'].parse({ localRepos: { 'acme/web': '/Users/name/elsewhere' } })).toEqual({});
   });
 
   it('imports and exports take no path: the file or folder is chosen in a dialog', () => {

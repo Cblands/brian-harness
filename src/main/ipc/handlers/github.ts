@@ -36,7 +36,6 @@ export function githubHandlers(d: HandlerDeps) {
         repos.settings.set('github_inbox_tiers', JSON.stringify(next));
       }
       if (r.starredAttention !== undefined) repos.settings.set('github_starred_attention', r.starredAttention ? '1' : '0');
-      if (r.localRepos) repos.codeRepos.setLocalPaths(r.localRepos);
       d.rescheduleGitHub();
       return readGitHubSettings(repos);
     },

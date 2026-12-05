@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import type { GitHubSettings, GitHubStatus, TeamMembers } from '../types';
-import { repoSlug } from './common';
 
 export const githubRequests = {
   'github:myTeams': z.void(),
@@ -30,8 +29,6 @@ export const githubRequests = {
       starred: z.array(z.string().regex(/^[A-Za-z0-9-]{1,39}$/, 'GitHub login')).max(200),
       inboxTiers: z.record(z.string(), z.enum(['attention', 'activity', 'off'])),
       starredAttention: z.boolean(),
-      /** owner/repo → absolute path of an existing local checkout (used for conflict resolution). */
-      localRepos: z.record(repoSlug, z.string().min(1).max(1000).startsWith('/', 'absolute path')),
     })
     .partial(),
 } as const;

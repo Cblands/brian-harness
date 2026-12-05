@@ -135,6 +135,14 @@ export function ipcConfirmations(
         };
       return null;
     },
+    'accounts:create': (r) =>
+      r.kind === 'cli' && typeof r.configDir === 'string'
+        ? {
+            message: `Use this folder for the ${r.provider === 'anthropic' ? 'Claude Code' : 'Codex'} account “${r.label}”?`,
+            detail: `${r.configDir}\n\nThe CLI signs in from this folder and loads its settings from it, and settings can start programs. Brian also writes the account’s skills there. Choose a folder that only you write to.`,
+            action: 'Use this folder',
+          }
+        : null,
     'agents:create': (r) => (r.trusted ? trustAgent(r.name) : null),
     'agents:update': (r) => {
       const cur = repos.agents.get(r.id);

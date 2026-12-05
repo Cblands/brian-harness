@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { AccountView, LoginState } from '../types';
-import { id, period, providerId } from './common';
+import { id, lineText, period, providerId } from './common';
 
 const kind = z.enum(['api', 'cli']);
 
@@ -9,15 +9,15 @@ export const accountsRequests = {
   'accounts:create': z.object({
     provider: providerId,
     kind,
-    label: z.string().min(1).max(80),
+    label: lineText(80),
     apiKey: z.string().min(1).optional(),
-    /** CLI only. null = CLI default dir; omitted = allocate a new isolated dir. */
-    configDir: z.string().min(1).nullable().optional(),
+    /** CLI only. null = CLI default dir; omitted = allocate a new isolated dir; a folder of the user's own is asked about first. */
+    configDir: lineText(1000).startsWith('/', 'an absolute path').nullable().optional(),
   }),
   'accounts:update': z.object({
     id,
     patch: z.object({
-      label: z.string().min(1).max(80).optional(),
+      label: lineText(80).optional(),
       enabled: z.boolean().optional(),
       budgetUsd: z.number().positive().nullable().optional(),
       budgetPeriod: period.optional(),

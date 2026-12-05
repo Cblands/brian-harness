@@ -219,6 +219,13 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   writes then skip the approval at Act with approval). Both let Brian act without asking, as
   raising an autonomy level does, and that already asked. Turning a tool back on after its server
   changed it asks too, and shows the description and inputs a model is given now.
+- **The window cannot map a repository to a folder or pick a CLI's settings folder unasked**:
+  the call that saves GitHub settings still took a list of repository checkouts, any absolute
+  path, from before checkouts were chosen in a folder dialog; it no longer does. A CLI account in
+  a folder of your own (the *custom* choice) is now asked about in the main process's dialog,
+  because the CLI loads its settings from that folder. Account labels, that folder and AWS
+  profile names must be one line with no control characters: they are typed into Terminal when
+  you log in.
 ### Added
 - **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
   usage record and every agent and pipeline run and never deleted one, so the database grew with

@@ -11,11 +11,12 @@ import { sleep } from '../lib/wait.mjs';
  * the conflict, is stopped once from Processes, and its result is pushed to the local origin.
  * Adds PRs #2 (conflicting) and #3 (blocked) to the world; mergeAndClose uses them next.
  */
-export async function conflicts({ outDir, flags, page, invoke, shot, nav, livePids, gh }) {
+export async function conflicts({ outDir, flags, page, invoke, shot, nav, livePids, gh, harnessTest }) {
   const { world, save, prNode } = gh;
   const gitRoot = join(outDir, 'git-world');
   rmSync(gitRoot, { recursive: true, force: true });
-  const origin = join(gitRoot, 'origin.git');
+  // Named as the repository is, so the checkout counts as a clone of acme/web when it is chosen below.
+  const origin = join(gitRoot, 'acme', 'web.git');
   const seed = join(gitRoot, 'seed');
   const checkout = join(gitRoot, 'checkout');
   mkdirSync(origin, { recursive: true });
@@ -48,8 +49,11 @@ export async function conflicts({ outDir, flags, page, invoke, shot, nav, livePi
     { reviewDecision: 'APPROVED', mergeStateStatus: 'BEHIND' },
   );
   save();
-  await invoke('github:setSettings', { localRepos: { 'acme/web': checkout } });
   await invoke('prs:refresh');
+  // The checkout is chosen as in Settings › Repos: through the folder dialog, which a test run answers.
+  const webRepo = (await invoke('repos:list')).find((r) => r.slug === 'acme/web') ?? (await invoke('repos:add', { slug: 'acme/web' }));
+  await harnessTest('pickNext', [checkout]);
+  await invoke('repos:pickCheckout', { id: webRepo.id });
   await nav('Inbox');
   await nav('PRs');
   await page.getByLabel('Active within').selectOption('any');

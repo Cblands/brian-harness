@@ -182,6 +182,7 @@ the page as something that could be wrong: none of the rules below depends on th
   | Saying an MCP tool only reads | Always, with the tool's description and inputs: such a tool runs on a model's call with no proposal |
   | Turning on an MCP tool the server changed | Always, with what the tool says now |
   | Marking an agent trusted | Always: its writes then skip the approval at Act with approval |
+  | A CLI account in a folder of your own | Always, with the folder shown: the CLI loads its settings from there |
   | A repository's setup, test or lint command | When one changes |
   | A provider's base URL | When it changes: it is where that provider's API keys are sent |
   | The Atlassian site | When it changes: it is where your Atlassian token is sent |
@@ -199,6 +200,8 @@ the page as something that could be wrong: none of the rules below depends on th
   no path. A chosen checkout must also be a clone of that repository. The fields that do name a
   place on disk are listed, each with its limit, in `test/ipcPaths.test.ts`, which fails when a
   call gains another.
+- Names that Brian shows in a dialog or types into a Terminal window (an account's label, a
+  CLI account's folder, an AWS profile) are one line with no control characters.
 - A file a model produced is opened from its chip only when it is a document or a picture, by a
   list of allowed extensions. The model chose the name, and macOS runs or follows some kinds of
   file on open (`.terminal`, `.command`, `.inetloc`, an app bundle), so everything else is shown

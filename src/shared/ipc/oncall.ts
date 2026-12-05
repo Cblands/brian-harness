@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { AlertDetail, AlertListItem, OnCallSettings, OnCallStatus } from '../oncall';
 import type { ActionProposal } from '../types';
-import { id, modelId } from './common';
+import { id, lineText, modelId } from './common';
 
 export const oncallRequests = {
   /** On-call: Settings › On-call, the alerts table, writes as proposals. */
@@ -25,7 +25,7 @@ export const oncallRequests = {
         .array(
           z.object({
             label: z.string().regex(/^[A-Za-z0-9._-]{1,40}$/, 'letters, digits, . _ - (max 40)'),
-            profile: z.string().min(1).max(200),
+            profile: lineText(200),
             region: z.string().regex(/^[a-z]{2}(-[a-z]+)+-\d$/, 'an AWS region like us-east-1'),
           }),
         )
@@ -55,7 +55,7 @@ export const oncallRequests = {
   /** One cheap call per AWS environment and New Relic. */
   'oncall:checkSources': z.void(),
   /** Opens Terminal running `aws sso login --profile <profile>` (configured profiles only). */
-  'oncall:awsLogin': z.object({ profile: z.string().min(1).max(200) }),
+  'oncall:awsLogin': z.object({ profile: lineText(200) }),
   'alerts:list': z.void(),
   'alerts:get': z.object({ id }),
   'alerts:propose': z.object({ id, kind: z.enum(['opsgenie.ack', 'opsgenie.note', 'opsgenie.close']), note: z.string().max(25_000).optional() }),
