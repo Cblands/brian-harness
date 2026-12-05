@@ -1,4 +1,5 @@
 // Small helpers for driving the windows.
+import { sleep } from './wait.mjs';
 
 /** Opens a PR row's "Actions ▾" menu and picks an item (name: string prefix or RegExp). */
 export async function pick(page, row, name) {
@@ -23,9 +24,6 @@ export async function startWith(page, row, item, accountId, modelKey) {
  * test). Find it afterwards with app.windows(): its URL ends in #popover.
  */
 export async function openPopover(app) {
-  await app.evaluate(async ({ BrowserWindow }) => {
-    const { paths } = globalThis.__harnessTest;
-    const w = new BrowserWindow({ width: 380, height: 520, show: false, webPreferences: { preload: paths.preload, sandbox: true } });
-    await w.loadFile(paths.rendererFile, { hash: 'popover' });
-  });
+  await app.evaluate(() => globalThis.__harnessTest.openPopover());
+  for (let i = 0; i < 50 && !app.windows().some((w) => w.url().includes('#popover')); i++) await sleep(100);
 }

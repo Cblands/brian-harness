@@ -178,12 +178,28 @@ all three bundles. It has three parts:
 - `PushPayloads`: the payload type of each channel the main process pushes to the renderer, such
   as `chat:event`, `inbox:changed` and `jobs:changed`.
 
-`registerIpc` (`src/main/ipc/register.ts`) registers one `ipcMain.handle` per channel. It parses
-the payload with the channel's schema, calls the handler, and returns `{ ok: true, value }` or
-`{ ok: false, error }`. Errors travel as values because Electron would otherwise wrap them in an
-opaque rejection; the preload bridge unwraps the envelope and throws a plain `Error` in the
-renderer. Channels listed as `mainOnly` (`app:reset` and `data:clear`) answer only the main window,
-never the popover.
+`registerIpc` (`src/main/ipc/register.ts`) registers one `ipcMain.handle` per channel and works
+out who is calling: the top frame of the main window or of the popover, showing the app's own
+page (`sender.ts`), or nobody. `dispatch` (`src/main/ipc/dispatch.ts`, free of Electron so it is
+unit-tested) then does the rest in order: it refuses a caller that is nobody, refuses a popover
+call outside `POPOVER_CHANNELS`, parses the payload with the channel's schema, asks the user when
+the channel has an entry in `ipcConfirmations` (both in `policy.ts`), calls the handler, and
+returns `{ ok: true, value }` or `{ ok: false, error }`. Errors travel as values because Electron
+would otherwise wrap them in an opaque rejection; the preload bridge unwraps the envelope and
+throws a plain `Error` in the renderer.
+
+**Confirmations.** A question is a `Confirmation` (`src/main/platform/confirm.ts`) and is asked
+by one function, built in `src/main/app/confirm.ts` on a native dialog and passed to both
+`dispatch` and the proposals service. A no comes back as the error text `Cancelled`
+(`src/shared/confirm.ts`), which the renderer's `showError` ignores. A channel that lets the page
+start a program, redirect a stored credential, raise autonomy or erase data needs an entry in
+`ipcConfirmations`; the entry builds its text from the validated request and stored state.
+
+**Each window's channel list.** A window is created with one extra process argument naming the
+channels it may call (`src/shared/ipc/allowlist.ts`): every channel for the main window,
+`POPOVER_CHANNELS` for the popover. The preload script refuses anything else before it leaves
+the window, and `dispatch` applies the same list again. A channel the popover's screen starts
+using must be added to `POPOVER_CHANNELS`.
 
 The preload script exposes `window.harness` with two methods: `invoke(channel, payload)` and
 `on(channel, listener)`, which returns an unsubscribe function. The renderer imports it as `api`

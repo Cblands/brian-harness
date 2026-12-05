@@ -23,6 +23,7 @@ import type { AlertInput } from '../src/main/db/repos/oncall';
 import { FakeBackend } from './helpers/backends';
 import { eventCount, testDb } from './helpers/db';
 import { testOrchestrator } from './helpers/orchestrator';
+import { yes } from './helpers/confirm';
 
 const REPORT = (extra = '') =>
   [
@@ -125,7 +126,7 @@ function setup() {
   const acct = repos.accounts.create({ provider: 'anthropic', kind: 'api', label: 'API', config: {} });
   const tools = new ToolRegistry({ tracker });
   const jobs = new Jobs(repos, () => {});
-  const proposals = new Proposals({ repos, jobs, tracker, onChanged: () => {} });
+  const proposals = new Proposals({ confirm: yes, repos, jobs, tracker, onChanged: () => {} });
   tools.attachProposals(proposals);
   registerBuiltins(tools, { repos, db, gh: { prDiff: async () => '', unresolvedThreads: async () => [] } });
   const sources = [

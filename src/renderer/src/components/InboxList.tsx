@@ -153,7 +153,7 @@ function Row({ it, compact, onOpen, act }: { it: InboxItem; compact: boolean; on
                 ? 'Run it now'
                 : `${it.proposal.taskKind} is set to ${it.proposal.level}; you will be asked to raise it`
             }
-            onClick={() => act(approveProposal(it.proposal!.id, it.proposal!.taskKind, it.proposal!.level))}
+            onClick={() => act(approveProposal(it.proposal!.id, it.proposal!.level))}
           >
             Approve
           </button>

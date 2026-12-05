@@ -1,5 +1,7 @@
 import { join } from 'node:path';
-import { BrowserWindow, Menu, nativeImage, screen, Tray, type NativeImage } from 'electron';
+import { BrowserWindow, Menu, nativeImage, screen, Tray, type NativeImage, type WebContents } from 'electron';
+import { channelsArgument } from '@shared/ipc/allowlist';
+import { POPOVER_CHANNELS } from '../ipc/policy';
 import { openExternalSafe } from './openExternal';
 
 const POPOVER = { width: 380, height: 520 };
@@ -80,6 +82,15 @@ export class HarnessTray {
     this.popover?.hide();
   }
 
+  /** Makes the popover's window without showing it (the smoke suite looks at it this way). */
+  preparePopover(): void {
+    this.ensurePopover();
+  }
+
+  isPopover(wc: WebContents): boolean {
+    return !!this.popover && !this.popover.isDestroyed() && wc === this.popover.webContents;
+  }
+
   private toggle(): void {
     const win = this.ensurePopover();
     if (win.isVisible()) {
@@ -112,7 +123,7 @@ export class HarnessTray {
       alwaysOnTop: true,
       vibrancy: 'popover',
       visualEffectState: 'active',
-      webPreferences: { preload: this.deps.preload, sandbox: true, contextIsolation: true },
+      webPreferences: { preload: this.deps.preload, sandbox: true, contextIsolation: true, additionalArguments: [channelsArgument(POPOVER_CHANNELS)] },
     });
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     // Links (e.g. "GitHub ↗" on PR items) open in the browser, never in an app window.

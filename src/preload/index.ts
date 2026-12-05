@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { HarnessBridge, InvokeResult, PushChannel } from '@shared/ipc';
+import { channelsFromArgv } from '@shared/ipc/allowlist';
 
 // Record<PushChannel, true> makes the compiler insist every push channel is listed here.
 const PUSH_CHANNEL_SET: Record<PushChannel, true> = {
@@ -25,8 +26,12 @@ const PUSH_CHANNEL_SET: Record<PushChannel, true> = {
 };
 const PUSH_CHANNELS = Object.keys(PUSH_CHANNEL_SET) as PushChannel[];
 
+/** The channels this window may call, as the main process passed them when it made the window. It checks again on its side. */
+const INVOKE_CHANNELS = channelsFromArgv(process.argv);
+
 const bridge: HarnessBridge = {
   async invoke(channel, ...args) {
+    if (!INVOKE_CHANNELS.has(channel)) throw new Error(`${channel} is not available in this window`);
     const res = (await ipcRenderer.invoke(channel, args[0])) as InvokeResult<never>;
     if (!res.ok) throw new Error(res.error);
     return res.value;

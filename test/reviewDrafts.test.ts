@@ -9,6 +9,7 @@ import { makeWrites } from './helpers/writes';
 import { Proposals } from '../src/main/autonomy/proposals';
 import { z } from 'zod';
 import { Exemplars } from '../src/main/brain/exemplars';
+import { yes } from './helpers/confirm';
 
 const DIFF = [
   'diff --git a/src/pay.ts b/src/pay.ts',
@@ -328,7 +329,7 @@ describe('Posting through the autonomy dial', () => {
     const { repos, reviewer, acct } = setup();
     const r = await reviewer.start('o/r#5', { accountId: acct.id, providerId: 'anthropic', modelId: 'claude-sonnet-5' }).done;
     let t = Date.now();
-    const clocked = new Proposals({ repos, jobs: new Jobs(repos, () => {}), onChanged: () => {}, now: () => t });
+    const clocked = new Proposals({ confirm: yes, repos, jobs: new Jobs(repos, () => {}), onChanged: () => {}, now: () => t });
     clocked.register({ taskKind: 'github.pr_review_post', integration: 'github', schema: z.object({ reviewId: z.string() }), run: async () => null });
     repos.autonomy.set('github.pr_review_post', 'propose');
     const p = await clocked.propose({

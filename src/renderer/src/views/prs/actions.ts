@@ -1,7 +1,7 @@
 import type { PrListItem } from '@shared/types';
 import { api } from '../../api';
 import { levelOf, useData } from '../../stores/data';
-import { confirmWrite } from '../Autonomy';
+import { canWrite } from '../Autonomy';
 import type { MenuItem } from './shared';
 
 /** Mute this PR, its repo or its author for a week (its future events go to Activity). */
@@ -28,19 +28,14 @@ export function openOnGitHub(p: PrListItem): void {
 }
 
 /**
- * Merge or close, per the kind's autonomy: a confirm at Act with approval (the confirm is the
- * approval), none at Act and report, and at Propose a proposal in the Inbox.
+ * Merge or close, per the kind's autonomy: at Act with approval Brian asks in its own dialog (the
+ * answer is the approval), at Act and report it runs, and at Propose it becomes a proposal in the Inbox.
  */
 export async function writeAction(p: PrListItem, what: 'merge' | 'close'): Promise<void> {
   const { notify } = useData.getState();
   const kind = what === 'merge' ? 'github.merge' : 'github.close';
   const level = levelOf(await api.invoke('autonomy:list'), kind);
-  const method = (p.mergeMethod ?? 'MERGE').toLowerCase();
-  const q =
-    what === 'merge'
-      ? `Merge ${p.repo}#${p.number} into ${p.baseRef} (${method === 'merge' ? 'merge commit' : method})?`
-      : `Close ${p.repo}#${p.number} without merging?`;
-  if (!confirmWrite(level, q)) return;
+  if (!canWrite(level)) return;
   const r = await api.invoke(what === 'merge' ? 'prs:merge' : 'prs:close', { prId: p.id });
   notify(
     !r.executed

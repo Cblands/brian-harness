@@ -17,6 +17,7 @@ import { chooseModel } from '../src/main/pipeline/choose';
 import { parseApply, parseValidation } from '../src/main/pipeline/findings';
 import { eventCount, prRow, testDb } from './helpers/db';
 import { testOrchestrator } from './helpers/orchestrator';
+import { yes } from './helpers/confirm';
 
 const tmp = mkdtempSync(join(tmpdir(), 'brian-pipe-'));
 /** The head commit of the test PR as Brian last saw it. */
@@ -189,7 +190,7 @@ function setup(name: string, opts: { test?: string; maxFixCycles?: number; stage
   const worktree = new WorktreeAgent({ repos, gh, userDataDir, shellPath, claude, recordUsage: (_a, _m, _s, u) => u.reportedCostUsd ?? 0 });
   const jobs = new Jobs(repos, () => {});
   const ref: { engine: PipelineEngine | null } = { engine: null };
-  const proposals = new Proposals({ repos, jobs, tracker, onChanged: () => {}, onDecided: (x) => ref.engine?.onProposalDecided(x) });
+  const proposals = new Proposals({ confirm: yes, repos, jobs, tracker, onChanged: () => {}, onDecided: (x) => ref.engine?.onProposalDecided(x) });
   const unused = new Proxy(
     {},
     {

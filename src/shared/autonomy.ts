@@ -8,7 +8,10 @@ export type AutonomyLevel = (typeof AUTONOMY_LEVELS)[number];
 export const AUTONOMY_LABELS: Record<AutonomyLevel, { label: string; explain: string }> = {
   observe: { label: 'Observe', explain: 'Read only. Brian never creates this action; its buttons are hidden.' },
   propose: { label: 'Propose', explain: 'Brian drafts the action as a proposal in the Inbox; it cannot run from the app.' },
-  act_with_approval: { label: 'Act with approval', explain: 'Runs after you approve it (your confirm on a button counts as approval).' },
+  act_with_approval: {
+    label: 'Act with approval',
+    explain: 'Runs after you approve it. Brian asks in a dialog of its own, and your yes there is the approval.',
+  },
   act_and_report: { label: 'Act and report', explain: 'Runs immediately without asking; an Inbox item reports what was done.' },
 };
 

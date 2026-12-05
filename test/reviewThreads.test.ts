@@ -8,6 +8,7 @@ import { registerGitHubExecutors } from '../src/main/github/actions';
 import { ReviewThreads, buildThreadCheckPrompt, parseThreadCheck, similarThread } from '../src/main/github/reviewThreads';
 import { openThreadsSection, postedComments } from '../src/main/github/reviews';
 import { prRow, testDb } from './helpers/db';
+import { yes } from './helpers/confirm';
 
 /** Head commits of the test PR, in the order they are pushed. */
 const [H1, H2, H3, H4] = ['1', '2', '3', '4'].map((d) => d.repeat(40)) as [string, string, string, string];
@@ -67,7 +68,7 @@ function setup(settings: Partial<ReviewFollowUpSettings> = {}) {
   repos.autonomy.set('github.thread_reply', 'act_with_approval');
   repos.autonomy.set('github.pr_approve', 'act_with_approval');
   const jobs = new Jobs(repos, () => {});
-  const proposals = new Proposals({ repos, jobs, tracker, onChanged: () => {} });
+  const proposals = new Proposals({ confirm: yes, repos, jobs, tracker, onChanged: () => {} });
   let now = 1_800_000_000_000;
   const { st, gh, postThread, reply } = stubGh();
   const pr = prRow({

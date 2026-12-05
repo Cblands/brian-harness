@@ -8,7 +8,7 @@ import { DiscussButton } from '../components/Discuss';
 import { Markdown } from '../components/Markdown';
 import { PrRunPage, RunProgress } from '../components/PrRunPage';
 import { useData } from '../stores/data';
-import { AutonomyHint, PendingProposal, canAct, confirmWrite, writeLabel } from './Autonomy';
+import { AutonomyHint, PendingProposal, canAct, canWrite, writeLabel } from './Autonomy';
 
 type Loaded = InvokeResponse<'prs:getCommentReview'>;
 
@@ -71,10 +71,7 @@ export function PrCommentReviewView({ id }: { id: string }) {
 
   const perform = () => {
     const actions = selected.map((a) => ({ threadId: a.threadId, kind: drafts[a.threadId]!.kind, reply: drafts[a.threadId]!.reply }));
-    const posts = actions.filter((a) => a.reply.trim() && a.kind !== 'resolve').length;
-    const resolves = actions.filter((a) => a.kind === 'resolve' || a.kind === 'reply_and_resolve').length;
-    if (!confirmWrite(autonomy, `Post ${posts} repl${posts === 1 ? 'y' : 'ies'} and resolve ${resolves} thread${resolves === 1 ? '' : 's'} on GitHub as you?`))
-      return;
+    if (!canWrite(autonomy)) return;
     setBusy(true);
     api
       .invoke('prs:performCommentActions', { id, actions })

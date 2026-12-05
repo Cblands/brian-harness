@@ -1,3 +1,4 @@
+import { CANCELLED } from '@shared/confirm';
 import { AUTONOMY_LABELS, AUTONOMY_LEVELS, type AutonomyLevel, type TaskTypeInfo } from '@shared/autonomy';
 import { HowTo } from '../components/HowTo';
 import type { ActionProposal } from '@shared/types';
@@ -145,14 +146,12 @@ export function AutonomyHint({ kind, level }: { kind: string; level: AutonomyLev
 export const canAct = (level: AutonomyLevel) => level === 'act_with_approval' || level === 'act_and_report';
 
 /**
- * Asks before a write button runs, per its kind's level: Act with approval confirms (that
- * confirm is the approval), Act and report runs without asking, Propose only drafts a
- * proposal (nothing is written, so no confirm), Observe never runs.
+ * Whether a write button does anything at its kind's level: everything but Observe. The window asks
+ * nothing itself. At Act with approval Brian asks in its own dialog once the call is made, and that
+ * answer is the approval; Act and report runs without asking; Propose drafts a proposal.
  */
-export function confirmWrite(level: AutonomyLevel, question: string): boolean {
-  if (level === 'observe') return false;
-  if (level === 'act_with_approval') return confirm(question);
-  return true;
+export function canWrite(level: AutonomyLevel): boolean {
+  return level !== 'observe';
 }
 
 /** Button label prefix for a write at this level ("Propose …" when it only drafts). */
@@ -173,7 +172,7 @@ export function PendingProposal({ proposal, onDone }: { proposal: ActionProposal
       <span className="spacer" />
       <button
         onClick={() =>
-          void approveProposal(proposal.id, proposal.taskKind, level)
+          void approveProposal(proposal.id, level)
             .then((ok) => ok && (notify('Approved'), onDone()))
             .catch(showError)
         }
@@ -185,20 +184,18 @@ export function PendingProposal({ proposal, onDone }: { proposal: ActionProposal
   );
 }
 
-/** Approves a proposal; below Act with approval, asks to raise the kind first. Resolves false if declined. */
-export async function approveProposal(id: string, taskKind: string, level: AutonomyLevel): Promise<boolean> {
-  if (level === 'observe' || level === 'propose') {
-    if (
-      !confirm(
-        `${taskKind} is set to ${AUTONOMY_LABELS[level].label}, so this proposal can't run.\n\nRaise it to Act with approval and run it now? You can lower it again in Settings › Autonomy.`,
-      )
-    )
-      return false;
-    await api.invoke('proposals:approve', { id, raise: true });
+/**
+ * Approves a proposal. Brian asks in its own dialog before it runs, and below Act with approval that
+ * dialog also asks to raise the kind. Resolves false when the answer was no.
+ */
+export async function approveProposal(id: string, level: AutonomyLevel): Promise<boolean> {
+  try {
+    await api.invoke('proposals:approve', { id, raise: level === 'observe' || level === 'propose' });
     return true;
+  } catch (e) {
+    if (e instanceof Error && e.message === CANCELLED) return false;
+    throw e;
   }
-  await api.invoke('proposals:approve', { id });
-  return true;
 }
 
 /**

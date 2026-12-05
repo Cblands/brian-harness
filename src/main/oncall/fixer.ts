@@ -536,14 +536,14 @@ export class Fixer {
       } as Partial<FixPr>);
       keep = true;
       const body = this.prBody(fix, alert, part, checks);
-      // The user clicked Open PR and confirmed: at Act with approval this pushes and opens it now.
+      // Open PR started this run some time ago, and nobody has seen the commit or the description yet.
+      // So the pull request waits for approval in On-call unless the level is Act and report.
       const res = await this.deps.proposals.propose({
         taskKind: OPEN_PR_KIND,
         action: { fixId: fix.id, repo: part.repo, sha, branch: prBranch, base: branch, title: part.title, body } satisfies z.infer<typeof openPr>,
         title: `Open a draft PR in ${part.repo}: ${part.title}`.slice(0, 200),
         preview: `Push \`${prBranch}\` (commit \`${sha.slice(0, 12)}\`) to ${part.repo} and open a **draft** PR into \`${branch}\` with this title and description:\n\n**${part.title}**\n\n${body}`,
         source: { kind: 'alert', id: `${alert.id}:${OPEN_PR_KIND}:${part.repo}` },
-        confirmed: true,
       });
       if (!res.executed) job.log(`${OPEN_PR_KIND} is at ${repos.autonomy.level(OPEN_PR_KIND)}: the PR waits for your approval in On-call`);
     } catch (e) {

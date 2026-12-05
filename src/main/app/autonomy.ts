@@ -3,6 +3,7 @@ import type { Inbox } from '../inbox/inbox';
 import type { NotificationCenter } from '../inbox/notifications';
 import type { Jobs } from '../jobs/jobs';
 import type { PipelineEngine } from '../pipeline/engine';
+import type { Confirm } from '../platform/confirm';
 import type { Core, Ref } from './context';
 
 /**
@@ -18,6 +19,8 @@ export function wireProposals(d: {
   proposalsRef: Ref<Proposals>;
   /** Pipelines need the proposals queue, and proposals tell pipelines when a push is decided. */
   pipelineRef: Ref<PipelineEngine>;
+  /** The main-process dialog in which the user approves a write. */
+  confirm: Confirm;
 }): Proposals {
   const { repos, tracker, push, changed } = d.core;
   const { jobs, notifier, inbox, proposalsRef, pipelineRef } = d;
@@ -35,6 +38,7 @@ export function wireProposals(d: {
       push.send('oncall:changed', undefined);
     },
     onDecided: (p) => pipelineRef.current?.onProposalDecided(p),
+    confirm: d.confirm,
   }));
 
   return proposals;

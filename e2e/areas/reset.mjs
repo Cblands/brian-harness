@@ -45,8 +45,8 @@ export async function reset({ outDir, launch, mock }) {
     const noWord = await invoke('app:reset', { confirm: 'reset' }).then(() => 'accepted', errText);
     check(
       'reset: refused from the tray popover and without the typed word',
-      /only available from Brian's Settings page/.test(fromPopover) &&
-        /only available/.test(clearFromPopover) &&
+      /app:reset is not available in this window/.test(fromPopover) &&
+        /data:clear is not available in this window/.test(clearFromPopover) &&
         /Invalid app:reset payload/.test(noWord) &&
         !existsSync(join(prof, '.reset-requested')),
       `${fromPopover} | ${clearFromPopover} | ${noWord.split('\n')[0]}`,

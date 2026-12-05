@@ -376,7 +376,7 @@ function FixSection({ detail, onChanged }: { detail: AlertDetail; onChanged(): v
   const open = (repos: string[] | undefined, what: string) => {
     if (
       !confirm(
-        `${what}\n\nA coding agent makes the change in a fresh checkout of the default branch, the repo's lint and tests run, it is committed as you, and a draft PR is opened. Nothing is merged.`,
+        `${what}\n\nA coding agent makes the change in a fresh checkout of the default branch, the repo's lint and tests run, and it is committed as you. The draft PR then waits here for your approval. Nothing is merged.`,
       )
     )
       return;
@@ -548,7 +548,9 @@ function AlertDrawer({ id, onClose }: { id: string; onClose(): void }) {
     const level = levelOf(taskTypes, kind);
     const what = kind === 'opsgenie.ack' ? 'Acknowledge' : kind === 'opsgenie.note' ? 'Add this note to' : 'Close';
     const runs = level === 'act_with_approval' || level === 'act_and_report';
+    // At Act with approval Brian asks in its own dialog, and that answer is the approval.
     if (
+      level !== 'act_with_approval' &&
       !confirm(
         `${what} ${a.priority} ${alertRef(a)} ?${runs ? '' : `\n\n${kind} is at ${AUTONOMY_LABELS[level].label}: this creates a proposal in the Inbox; it won't run from here.`}`,
       )
@@ -662,7 +664,7 @@ function AlertDrawer({ id, onClose }: { id: string; onClose(): void }) {
                   · {p.actor === 'agent' ? 'from the investigation' : 'from you'} · {p.taskKind}
                 </span>
               </span>
-              <button className="primary" onClick={() => approveProposal(p.id, p.taskKind, levelOf(taskTypes, p.taskKind)).then(load).catch(showError)}>
+              <button className="primary" onClick={() => approveProposal(p.id, levelOf(taskTypes, p.taskKind)).then(load).catch(showError)}>
                 Approve
               </button>
               <button onClick={() => api.invoke('proposals:reject', { id: p.id }).then(load).catch(showError)}>Reject</button>

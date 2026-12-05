@@ -236,6 +236,11 @@ check where the state it needs already exists.
   small set of read-mostly hooks (tray title, live subprocess ids, banner count, activity event
   counts, audit rows, emitting a bus event) that exists only when `BRIAN_TEST=1`.
   `harnessTest(name, ...args)` calls one by name.
+- The main process asks for approvals and other dangerous calls in a native dialog, which a test
+  cannot click. With `BRIAN_TEST=1` no dialog opens: each question is recorded and answered yes.
+  `harnessTest('confirmations')` returns what was asked (message, detail, button label, time) and
+  `harnessTest('answerConfirmations', false)` makes the next answers no. The window shows no
+  confirm of its own for these, so there is no page dialog to accept.
 - `flatInbox()` in `e2e/lib/ipc.mjs` expands one-row-per-PR inbox items into their events, for
   checks that look for a kind of event.
 - The mock provider always answers as the model `mock-large`, and usage is priced by the model

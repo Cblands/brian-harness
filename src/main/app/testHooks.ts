@@ -1,6 +1,7 @@
 import type { EventBus } from '../agents/events';
 import type { NotificationCenter } from '../inbox/notifications';
 import type { Tracker } from '../metrics/metrics';
+import type { ConfirmService } from './confirm';
 import type { Core } from './context';
 import type { HarnessTray } from './tray';
 
@@ -11,9 +12,10 @@ export function installTestHooks(d: {
   notifier: NotificationCenter;
   bus: EventBus;
   paths: { preload: string; rendererFile: string };
+  confirms: ConfirmService;
 }): void {
   const { db, repos, tracker, procs } = d.core;
-  const { tray, notifier, bus, paths } = d;
+  const { tray, notifier, bus, paths, confirms } = d;
 
   if (process.env.BRIAN_TEST === '1') {
     // Read-only hooks for e2e/smoke.mjs (Playwright evaluates in the main process).
@@ -35,6 +37,11 @@ export function installTestHooks(d: {
         )?.meta_json ?? null,
       // Audit rows for a task kind (the On-call smoke checks an approved ack carries its proposal id).
       audit: (taskKind: string) => repos.audit.recent(200).filter((a) => a.taskKind === taskKind),
+      // The questions the main process asked instead of showing a dialog, and the answer the next ones get.
+      confirmations: () => confirms.asked,
+      answerConfirmations: (yes: boolean) => (confirms.answer.yes = yes),
+      // The tray's own popover window, made without a click on the menu-bar icon.
+      openPopover: () => tray.preparePopover(),
       paths,
     };
   }

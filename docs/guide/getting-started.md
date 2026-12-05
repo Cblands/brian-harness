@@ -59,7 +59,7 @@ blocks you from continuing.
 | GitHub | Checks your `gh` login and shows the command to run if you are signed out. Pick teams, starred people and owners; pull requests from bots are off. The test runs one pull request search. |
 | On-call | Choose Rootly, Jira Service Management or OpsGenie, enter credentials and test the alert query. The step explains that Brian acts on alerts only while you are on call. |
 | Logs | Tick profiles from `~/.aws/config` and give each a label; the region comes from the profile. An expired profile shows its `aws sso login` command. Enter a New Relic key and account ids. The test checks each source. |
-| Autonomy | The dial is explained on one example. Four task kinds that people raise first are offered, each behind its own confirm. Nothing else is raised. |
+| Autonomy | The dial is explained on one example. Four task kinds that people raise first are offered, and Brian asks in its own dialog before it raises one. Nothing else is raised. |
 | Notifications | Set quiet hours. Banners and the menu-bar count are explained. |
 | Done | A checklist of what is connected, with **Set up later** links for the rest. |
 

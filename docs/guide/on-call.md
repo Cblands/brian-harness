@@ -313,13 +313,16 @@ stopped after 20 minutes. The alert's row shows "fix ready".
 
 ### Opening pull requests
 
-**Open PR** (per repository) or **Open all PRs** is the task kind `github.open_pr`. Your click and
-confirm are the approval. Then, for each repository:
+**Open PR** (per repository) or **Open all PRs** is the task kind `github.open_pr`. Your click
+starts the work. For each repository:
 
 1. A coding agent implements the plan in a fresh checkout. It is stopped after 30 minutes.
 2. Brian runs the repository's lint and test commands. A failing test is never committed.
-3. Brian commits as you, pushes a new `fix/<title>-<id>` branch, and opens a **draft** pull
-   request describing the alert, cause, evidence, change and checks.
+3. Brian commits as you and prepares a **draft** pull request describing the alert, cause,
+   evidence, change and checks. Nothing has been pushed yet.
+4. The pull request waits on the alert's page with its commit and full description. **Approve**
+   opens Brian's dialog; your yes pushes a new `fix/<title>-<id>` branch and opens the draft.
+   At Act and report, step 4 happens without asking.
 
 Nothing is merged. The row then shows "PR open". A failed or stopped implementation leaves no
 branch. The investigation's dollar budget does not apply to fixes.

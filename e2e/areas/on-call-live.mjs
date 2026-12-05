@@ -118,7 +118,7 @@ export async function oncallLive({ outDir, launch, og, aws, nr, awsHome }) {
     console.log(`\n--- live investigation report ---\n${body}\n---`);
 
     // ---- Live: a powerful model plans the fix from the investigation, then Open PR opens a draft PR ----
-    // github.open_pr ships at Observe; raised here so Open PR is offered (its click and confirm are the approval).
+    // github.open_pr ships at Observe; raised here so Open PR is offered. The prepared PR then waits for approval.
     await invoke('autonomy:set', { kind: 'github.open_pr', level: 'act_with_approval' });
     const plannedFix = await waitFor(
       'the fix plan',
@@ -138,14 +138,17 @@ export async function oncallLive({ outDir, launch, og, aws, nr, awsHome }) {
     );
     if (plannedFix.status === 'planned') {
       await invoke('alerts:openFixPrs', { fixId: plannedFix.id });
-      const opened = await waitFor(
-        'the fix PR',
+      await waitFor(
+        'the prepared fix',
         async () => {
           const f = (await invoke('alerts:get', { id: a4.id })).fixes[0];
           return f && f.status !== 'implementing' ? f : null;
         },
         30 * 60_000,
       );
+      const waiting = (await invoke('proposals:list', { status: 'proposed' })).find((x) => x.taskKind === 'github.open_pr');
+      if (waiting) await invoke('proposals:approve', { id: waiting.id });
+      const opened = (await invoke('alerts:get', { id: a4.id })).fixes[0];
       const pr = opened.prs.find((p) => p.repo === 'acme/orders');
       const gh = JSON.parse(readFileSync(ghState, 'utf8'));
       const created = gh.createdPrs?.[0];

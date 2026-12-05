@@ -3,6 +3,7 @@ import { Proposals } from '../../src/main/autonomy/proposals';
 import type { Repos } from '../../src/main/db/repos/index';
 import { Jobs } from '../../src/main/jobs/jobs';
 import type { Tracker } from '../../src/main/metrics/metrics';
+import { yes } from './confirm';
 
 const unused = new Proxy(
   {},
@@ -21,6 +22,7 @@ export function makeWrites(
 ) {
   const jobs = new Jobs(repos, () => {});
   const proposals = new Proposals({
+    confirm: yes,
     repos,
     jobs,
     tracker: opts.tracker,

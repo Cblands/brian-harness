@@ -95,8 +95,9 @@ keeps every credential.
    tokens and passwords. Secret values are encrypted with the macOS Keychain and never shown
    again. Brian does not start servers in their own folder, so a server that normally reads a
    `.env` file will not find it: copy the values it needs here.
-4. Click **Add**. The server connects and lists its tools, all switched off. If it shows
-   *error*, the message under it says why.
+4. Click **Add**. Brian shows the command in a dialog of its own and asks before it runs it. The
+   server then connects and lists its tools, all switched off. If it shows *error*, the message
+   under it says why.
 
 ### A remote server with sign-in
 
@@ -123,6 +124,8 @@ tools are unavailable until you log in; a call to one returns a clear error.
 
 **Import from JSON** accepts a `{"mcpServers": {…}}` block, as found in a `.mcp.json` file or a
 server's README. Environment values whose names look like credentials are stored as secrets.
+When the block has servers that run a command, Brian lists the commands in its own dialog and
+asks before it runs them.
 
 ### Turning tools on
 

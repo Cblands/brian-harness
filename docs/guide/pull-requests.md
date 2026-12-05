@@ -159,8 +159,8 @@ review from your `gh` login.
 - If the pull request has new commits since the review, the page warns that comments are placed
   on the reviewed commit and may show as outdated, and suggests a re-review.
 
-Posting is the task kind `github.pr_review_post`. At Act with approval your click and confirm are
-the approval; the write is recorded in the audit log.
+Posting is the task kind `github.pr_review_post`. At Act with approval your click opens Brian's
+dialog, and your yes there is the approval; the write is recorded in the audit log.
 
 When you edit a draft before posting, Brian keeps the difference as an example of how you write.
 See [Brain › Voice examples](brain.md#voice-examples).
@@ -236,7 +236,8 @@ On its page, an actions panel lets you edit and tick the actions. **Perform** th
 replies and resolves the threads as you.
 
 - This is the task kind `github.comment_actions`. At Observe the button is not offered; at
-  Propose it adds a proposal; at Act with approval your click and confirm run it.
+  Propose it adds a proposal; at Act with approval your click and your yes in Brian's dialog run
+  it.
 - A comment review never changes code. A "code change" action posts only its reply.
 - Actions that are done are never repeated.
 
@@ -262,7 +263,7 @@ resolution needs a Claude subscription account.
    shows exactly how the resolution differs from git's automatic merge.
 
 Nothing is pushed until you open the report and click **Push**. The push is the task kind
-`github.push`, with a confirm. It is a plain `git push`, never forced, so it fails safely if
+`github.push`, approved in Brian's dialog. It is a plain `git push`, never forced, so it fails safely if
 someone pushed in the meantime. **Discard** deletes the worktree.
 
 The project's tests are not run, so check the result before pushing. Your own checkout is never
@@ -273,10 +274,10 @@ touched. Fetches and pushes use `gh auth git-credential`.
 On your own pull requests, the **Actions** menu offers **Merge** and **Close PR**.
 
 - Merge is enabled only when GitHub reports the pull request mergeable, and uses the repository's
-  default merge method. A merge is for the head commit shown in its confirm or proposal: if the
+  default merge method. A merge is for the head commit shown in its dialog or proposal: if the
   branch gets another commit before it runs, GitHub refuses the merge and you start it again.
-- Each needs its task kind (`github.merge`, `github.close`) above Observe, and a confirm at Act
-  with approval. At Propose the menu item reads "Propose: merge…" and adds a proposal. At Observe
+- Each needs its task kind (`github.merge`, `github.close`) above Observe, and your yes in
+  Brian's dialog at Act with approval. At Propose the menu item reads "Propose: merge…" and adds a proposal. At Observe
   the items are hidden and the menu links to **Settings › Autonomy** instead.
 - Once GitHub confirms, the pull request leaves the table at once and a refresh runs in the
   background. A pushed conflict resolution switches the badge to "merge state pending" in the

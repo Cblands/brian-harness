@@ -1,4 +1,4 @@
-import { dialog, nativeTheme, shell } from 'electron';
+import { dialog, nativeTheme, shell, type WebContents } from 'electron';
 import type { Proposals } from '../autonomy/proposals';
 import type { Brain } from '../brain';
 import type { Consolidator } from '../brain/consolidation';
@@ -10,11 +10,14 @@ import type { GhClient } from '../github/client';
 import type { ReviewThreads } from '../github/reviewThreads';
 import type { Inbox } from '../inbox/inbox';
 import { createHandlers } from '../ipc/handlers';
+import { ipcConfirmations, POPOVER_CHANNELS } from '../ipc/policy';
 import { registerIpc } from '../ipc/register';
+import type { AppPage } from '../ipc/sender';
 import type { Jobs } from '../jobs/jobs';
 import type { McpClients } from '../mcp/client';
 import type { PipelineEngine } from '../pipeline/engine';
 import type { AccountsService } from '../providers/accounts';
+import type { Confirm } from '../platform/confirm';
 import type { ModelCatalog } from '../providers/catalog';
 import type { SkillsService } from '../skills/service';
 import type { ToolRegistry } from '../tools/registry';
@@ -32,6 +35,12 @@ export interface IpcDeps {
   windows: MainWindowController;
   /** Hides the tray's popover. */
   hidePopover(): void;
+  /** True for the tray popover's page. */
+  isPopover(wc: WebContents): boolean;
+  /** Where Brian's own page is loaded from; calls from any other page are refused. */
+  page: AppPage;
+  /** The main-process dialog for calls that need the user's yes. */
+  confirm: Confirm;
   inbox: Inbox;
   accounts: AccountsService;
   usageSync: UsageSync;
@@ -172,6 +181,10 @@ export function wireIpc(d: IpcDeps): void {
       },
       changed,
     }),
-    { mainOnly: ['app:reset', 'data:clear'], isMainWindow: (wc) => d.windows.isMainWindow(wc) },
+    {
+      policy: { popover: POPOVER_CHANNELS, confirmations: ipcConfirmations(repos), confirm: d.confirm },
+      page: d.page,
+      callerOf: (wc) => (d.windows.isMainWindow(wc) ? 'main' : d.isPopover(wc) ? 'popover' : null),
+    },
   );
 }

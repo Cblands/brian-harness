@@ -6,6 +6,7 @@ import { McpClients } from '../src/main/mcp/client';
 import type { KeyedSecrets } from '../src/main/providers/secrets';
 import { ToolRegistry } from '../src/main/tools/registry';
 import { testDb } from './helpers/db';
+import { yes } from './helpers/confirm';
 
 type Fake = { url: string; base: string; stats: Record<string, number>; revokeAll(): void; close(): void };
 type FakeOptions = { authorizationEndpoint?: string };
@@ -29,7 +30,7 @@ class MemorySecrets implements KeyedSecrets {
 
 function setup() {
   const { repos, tracker } = testDb();
-  const proposals = new Proposals({ repos, jobs: new Jobs(repos, () => {}), tracker, onChanged: () => {} });
+  const proposals = new Proposals({ confirm: yes, repos, jobs: new Jobs(repos, () => {}), tracker, onChanged: () => {} });
   const registry = new ToolRegistry({ tracker });
   registry.attachProposals(proposals);
   const secrets = new MemorySecrets();

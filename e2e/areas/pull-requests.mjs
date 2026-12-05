@@ -99,7 +99,7 @@ export async function githubSettingsAndPrList({ page, invoke, shot, nav, tab }) 
 }
 
 /** Merge and Close from the Actions menu, each following its autonomy level; a close proposal approved from the Inbox. */
-export async function mergeAndClose({ app, page, invoke, shot, nav, gh }) {
+export async function mergeAndClose({ app, page, invoke, shot, nav, gh, harnessTest }) {
   const { world, save, statePath } = gh;
   const row2 = page.locator('tr[data-pr="acme/web#2"]');
   const row3 = page.locator('tr[data-pr="acme/web#3"]');
@@ -115,17 +115,36 @@ export async function mergeAndClose({ app, page, invoke, shot, nav, gh }) {
   await page.getByLabel('Active within').selectOption('any');
   await sleep(500);
   await shot('prs-mergeable');
-  // Merge at Act with approval: the confirm is the approval. Close at Propose: a proposal, approved from the Inbox.
+  // Merge at Act with approval: Brian asks in a dialog of its own (recorded and answered by the test
+  // hooks here), and that answer is the approval. Close at Propose: a proposal, approved from the Inbox.
   await invoke('autonomy:set', { kind: 'github.merge', level: 'act_with_approval' });
   await invoke('autonomy:set', { kind: 'github.close', level: 'propose' });
-  const dialogs = [];
-  let confirmedAt = 0;
+  const raises = (await harnessTest('confirmations')).map((c) => c.message);
+  const askedFrom = raises.length;
+  const asked = async () => (await harnessTest('confirmations')).slice(askedFrom);
+  // The page shows no dialog of its own any more; one would be dismissed and counted here.
+  const pageDialogs = [];
   const onDialog = (d) => {
-    dialogs.push(d.message());
-    if (d.message().startsWith('Merge ')) confirmedAt = Date.now();
-    void d.accept();
+    pageDialogs.push(d.message());
+    void d.dismiss();
   };
   page.on('dialog', onDialog);
+  await harnessTest('answerConfirmations', false);
+  await pick(page, row2, 'Merge');
+  await sleep(1000);
+  const declined = await asked();
+  check(
+    'raising a level and merging are asked about by the main process; a no merges nothing and the page shows no error',
+    raises.filter((m) => /^Raise “.+” to Act with approval\?$/.test(m)).length >= 1 &&
+      declined.length === 1 &&
+      declined[0].message === 'Merge acme/web#2' &&
+      (await row2.count()) === 1 &&
+      (await page.locator('.toast.error').count()) === 0 &&
+      !JSON.parse(readFileSync(statePath, 'utf8')).mutations.some((m) => m.kind === 'merge') &&
+      !(await invoke('proposals:list', {})).some((x) => x.taskKind === 'github.merge'),
+    `${JSON.stringify(raises)} | ${JSON.stringify(declined.map((c) => c.message))}`,
+  );
+  await harnessTest('answerConfirmations', true);
   // Slow GitHub searches: a poll now takes seconds. The merged row must go at once anyway.
   world.searchDelayMs = 4000;
   save();
@@ -133,6 +152,7 @@ export async function mergeAndClose({ app, page, invoke, shot, nav, gh }) {
   await pick(page, row2, 'Merge');
   let goneAfter = null;
   for (let i = 0; i < 60; i++) {
+    const confirmedAt = (await asked())[1]?.at;
     if (confirmedAt && (await row2.count()) === 0) {
       goneAfter = Date.now() - confirmedAt;
       break;
@@ -177,18 +197,21 @@ export async function mergeAndClose({ app, page, invoke, shot, nav, gh }) {
   await proposalRow.getByRole('button', { name: 'Approve' }).click();
   await sleep(1500);
   page.off('dialog', onDialog);
+  const dialogs = (await asked()).slice(1);
   const closedP = await invoke('proposals:list', {}).then((l) => l.find((x) => x.id === closeProposal?.id));
   check(
-    'Merge (Act with approval) confirms once; Close (Propose) makes an Inbox proposal and runs only when approved, after raising the level',
+    'Merge (Act with approval) is asked about once; Close (Propose) makes an Inbox proposal and runs only when approved, after raising the level',
     dialogs.length === 2 &&
-      dialogs[0].startsWith('Merge acme/web#2') &&
-      dialogs[1].includes('github.close is set to Propose') &&
+      pageDialogs.length === 0 &&
+      dialogs[0].message === 'Merge acme/web#2' &&
+      dialogs[1].action === 'Raise and approve' &&
+      dialogs[1].detail.includes('github.close is set to Propose') &&
       !!closeProposal &&
       stillOpen &&
       rowShown &&
       closedP?.status === 'executed' &&
       (await invoke('autonomy:list')).find((t) => t.kind === 'github.close').autonomy === 'act_with_approval',
-    `${JSON.stringify(dialogs)} proposal=${closeProposal?.status}→${closedP?.status} stillOpenBeforeApprove=${stillOpen} row=${rowShown}`,
+    `${JSON.stringify(dialogs.map((c) => [c.message, c.action]))} page=${JSON.stringify(pageDialogs)} proposal=${closeProposal?.status}→${closedP?.status} stillOpenBeforeApprove=${stillOpen} row=${rowShown}`,
   );
   await nav('PRs');
   const writes = JSON.parse(readFileSync(statePath, 'utf8')).mutations.filter((m) => m.kind === 'merge' || m.kind === 'close');

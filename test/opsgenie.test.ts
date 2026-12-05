@@ -12,6 +12,7 @@ import { alertFingerprint } from '../src/shared/oncall';
 import { eventCount, testDb } from './helpers/db';
 // @ts-expect-error plain .mjs test fixture
 import { matches, startFakeOpsGenie } from '../e2e/fakes/fake-opsgenie.mjs';
+import { yes } from './helpers/confirm';
 
 type Fake = Awaited<ReturnType<typeof startFakeOpsGenie>>;
 const ME = 'me@example.com';
@@ -270,7 +271,7 @@ describe('on call or not', () => {
 describe('OpsGenie writes', () => {
   it('follow the autonomy dial; an approved ack runs, is audited with the proposal id and refreshes the alert', async () => {
     const { db, repos, monitor, events, tracker, count } = setup();
-    const proposals = new Proposals({ repos, jobs: new Jobs(repos, () => {}), tracker, onChanged: () => {} });
+    const proposals = new Proposals({ confirm: yes, repos, jobs: new Jobs(repos, () => {}), tracker, onChanged: () => {} });
     registerOnCallExecutors(proposals, {
       repos,
       tracker,
@@ -310,6 +311,7 @@ describe('auto-ack while on call', () => {
     const inboxNotes: string[] = [];
     let now = Date.now();
     const proposals = new Proposals({
+      confirm: yes,
       repos,
       jobs: new Jobs(repos, () => {}),
       tracker,
@@ -453,7 +455,7 @@ describe('stale alert proposals', () => {
   it('are retired when the alert is acknowledged (acks) or closes (all)', async () => {
     const { repos, monitor, tracker } = setup();
     const { OnCall } = await import('../src/main/oncall/oncall');
-    const proposals = new Proposals({ repos, jobs: new Jobs(repos, () => {}), tracker, onChanged: () => {} });
+    const proposals = new Proposals({ confirm: yes, repos, jobs: new Jobs(repos, () => {}), tracker, onChanged: () => {} });
     registerOnCallExecutors(proposals, {
       repos,
       writer: () => {

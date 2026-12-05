@@ -515,8 +515,10 @@ The brief was written and the feature built on 2026-10-07.
 - **Built-in on-call texts follow the shipped version until edited.** The investigator persona and
   the Default runbook are updated with the app for as long as the user has not changed them.
 - **Fix pull requests are drafts, opened on a click.** When an investigation finds a real problem,
-  Brian can plan a fix; opening the PR is a task kind that ships at Observe, the click and confirm
-  are the approval, and nothing is merged. (2026-10-14)
+  Brian can plan a fix; opening the PR is a task kind that ships at Observe, and nothing is
+  merged. (2026-10-14) The click starts the agent; the prepared pull request then waits for
+  approval, because the click came before there was a commit or a description to approve.
+  (2026-12-04)
 - **Findings are not posted to Slack.** They go to the On-call page and the brain; posting waits
   for the Slack integration (see [roadmap.md](roadmap.md)). (2026-10-07)
 
@@ -592,7 +594,8 @@ The brief was written on 2026-10-15 and the feature built by 2026-10-16.
   folder or any folder containing it, a filesystem root, the app-data folder itself, a symbolic
   link, and a malformed marker.
 - **Reset and clears are reachable only from Settings.** They cannot be triggered from the menu-bar
-  popover, agents or tools, and the handler itself requires the typed confirmation.
+  popover, agents or tools, the handler itself requires the typed confirmation, and the main
+  process asks once more in its own dialog.
 - **Lighter clears exist for credentials, the brain, chat history, and metrics with the audit
   log.** Each needs a typed word, runs in one transaction and writes an audit row.
 - **Clearing the brain deletes every brain note,** including the documents of reviews,

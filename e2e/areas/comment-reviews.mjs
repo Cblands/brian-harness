@@ -88,7 +88,6 @@ export async function commentReviews({ app, page, invoke, shot, nav, mock, gh })
   await page.locator('.inbox-item', { hasText: 'Comment review ready' }).getByRole('button', { name: 'Open' }).click();
   await sleep(600);
   await page.locator('.action-row[data-thread="T1"] textarea').fill('Added the nil guard on line 1 (thanks!).');
-  page.once('dialog', (d) => void d.accept());
   await page.getByRole('button', { name: 'Perform 1 action' }).click();
   await sleep(1500);
   const after = JSON.parse(readFileSync(statePath, 'utf8'));

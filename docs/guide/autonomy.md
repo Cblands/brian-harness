@@ -12,7 +12,7 @@ audit log.
 | --- | --- |
 | **Observe** | Read only. Brian never creates the action, and its buttons are hidden. |
 | **Propose** | Brian drafts the action as a proposal in the Inbox. It cannot run from the app. |
-| **Act with approval** | The action runs after you approve it. Your confirm on a button counts as the approval. |
+| **Act with approval** | The action runs after you approve it. Brian asks in a dialog of its own, and your yes there is the approval. |
 | **Act and report** | The action runs at once without asking, and an inbox item reports what was done. |
 
 As an example, here is what each level means for merging your own pull request (`github.merge`):
@@ -20,7 +20,8 @@ As an example, here is what each level means for merging your own pull request (
 - Observe: the Merge action is hidden.
 - Propose: Merge adds a proposal to the Inbox. Nothing is merged, and **Approve** on the proposal
   offers to raise the level first.
-- Act with approval: your confirm on Merge, or **Approve** on its inbox row, merges it.
+- Act with approval: Merge, or **Approve** on its inbox row, opens Brian's dialog; your yes there
+  merges it.
 - Act and report: Merge merges at once, and an inbox item says it happened.
 
 **Nothing ships above Observe.** Every task kind starts there on a new install. A level is raised
@@ -63,8 +64,9 @@ A task kind that Brian does not know is treated as Observe, so nothing unlisted 
 
 On a first run the setup wizard asks once: start with everything at Observe (recommended), or
 import a teammate's settings file. An imported file sets the autonomy level of every kind it
-lists and can raise them. The wizard then offers four kinds that people usually raise first,
-each behind its own confirm. See [Getting started](getting-started.md#the-setup-wizard).
+lists and can raise them. The wizard then offers four kinds that people usually raise first.
+Raising any level, there or in Settings, opens Brian's dialog first; lowering one never asks.
+See [Getting started](getting-started.md#the-setup-wizard).
 
 ### The panic button
 
@@ -88,7 +90,7 @@ Every write is proposed first, and the dial decides what happens to the proposal
 | --- | --- |
 | Observe | Refused. No proposal is created. A write button shows a hint that links to **Settings › Autonomy**. |
 | Propose | A proposal is created and waits in the Inbox. The button's label starts with "Propose:". |
-| Act with approval | If you clicked the button and confirmed, it runs now. If a pipeline or an agent that is not trusted asked, the proposal waits for **Approve**. |
+| Act with approval | If you clicked the button and said yes in Brian's dialog, it runs now. If a pipeline or an agent that is not trusted asked, the proposal waits for **Approve**, which opens the same dialog. |
 | Act and report | It runs now, and an inbox item reports it. |
 
 A proposal row shows what it will do as a Markdown preview, with **Approve**, **Reject** and

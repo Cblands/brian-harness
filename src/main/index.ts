@@ -34,6 +34,7 @@ import { installTestHooks } from './app/testHooks';
 import { wireBuiltinTools, wireToolRegistry } from './app/tools';
 import { HarnessTray, rendererPaths } from './app/tray';
 import { mainWindowController } from './app/window';
+import { createConfirm } from './app/confirm';
 
 const paths = rendererPaths(__dirname);
 const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
@@ -64,6 +65,8 @@ app.whenReady().then(() => {
   // ---- Core, inbox, chat ----
   const core = wireCore({ procs });
   const windows = mainWindowController({ paths, rendererUrl, push: core.push, hidePopover: () => tray.hidePopover(), isQuitting: () => quitting });
+  // Questions only the main process asks: approvals of writes and the calls a page must not make on its own word.
+  const confirms = createConfirm({ focusedMain: () => windows.focusedMain() });
   // The tray exists before any service that can change the inbox count: startup itself changes it
   // (a proposal that expired while Brian was closed), and the count is written to the tray title.
   const tray = new HarnessTray({
@@ -95,7 +98,7 @@ app.whenReady().then(() => {
   // Review follow-up is created after the proposals it writes through; the reviewer reaches it by ref.
   const threadsRef: Ref<ReviewThreads> = { current: null };
   const prs = wireGitHub({ core, gh, bus, notifier, exemplars, orchestrator, jobs, pipelineRef, threadsRef, agentGitTools: agentGit.open });
-  const proposals = wireProposals({ core, jobs, notifier, inbox, proposalsRef, pipelineRef });
+  const proposals = wireProposals({ core, jobs, notifier, inbox, proposalsRef, pipelineRef, confirm: confirms.confirm });
   const { reviewThreads, threadCheckouts } = wireReviewThreads({ core, gh, proposals, jobs, orchestrator, exemplars, episodes, inbox, threadsRef });
   const githubWrites = wireGitHubWrites({ core, prs, proposals, reviewThreads, pipelineRef });
   wireBuiltinTools({ core, tools, proposals, gh, brain });
@@ -187,6 +190,9 @@ app.whenReady().then(() => {
     core,
     windows,
     hidePopover: () => tray.hidePopover(),
+    isPopover: (wc) => tray.isPopover(wc),
+    page: { rendererUrl, rendererFile: paths.rendererFile },
+    confirm: confirms.confirm,
     inbox,
     accounts,
     usageSync,
@@ -220,7 +226,7 @@ app.whenReady().then(() => {
   // Hourly check; it refreshes only when models_refresh_days have passed (first run shortly after start).
   setTimeout(() => monitors.schedule(catalog, 60), 30_000);
 
-  installTestHooks({ core, tray, notifier, bus, paths });
+  installTestHooks({ core, tray, notifier, bus, paths, confirms });
 
   // ---- Lifecycle ----
   app.on('activate', () => windows.openMain());

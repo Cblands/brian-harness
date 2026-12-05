@@ -8,6 +8,7 @@ import { ToolRegistry } from '../src/main/tools/registry';
 import { testRegistry } from './helpers/backends';
 import { testDb } from './helpers/db';
 import { testOrchestrator } from './helpers/orchestrator';
+import { yes } from './helpers/confirm';
 
 /** A tiny Anthropic Messages API: first asks for one tool, then answers from the tool result. */
 let server: Server;
@@ -69,7 +70,7 @@ afterAll(() => server.close());
 function setup() {
   const { db, repos, tracker } = testDb();
   const jobs = new Jobs(repos, () => {});
-  const proposals = new Proposals({ repos, jobs, tracker, onChanged: () => {} });
+  const proposals = new Proposals({ confirm: yes, repos, jobs, tracker, onChanged: () => {} });
   const tools = new ToolRegistry({ tracker });
   tools.attachProposals(proposals);
   registerBuiltins(tools, { repos, db, gh: { prDiff: async () => '', unresolvedThreads: async () => [] } });

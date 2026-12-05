@@ -7,7 +7,7 @@ import { DiscussButton } from '../components/Discuss';
 import { Markdown } from '../components/Markdown';
 import { PrRunPage, RunProgress } from '../components/PrRunPage';
 import { useData } from '../stores/data';
-import { AutonomyHint, PendingProposal, canAct, confirmWrite, writeLabel } from './Autonomy';
+import { AutonomyHint, PendingProposal, canAct, canWrite, writeLabel } from './Autonomy';
 import type { AutonomyLevel } from '@shared/autonomy';
 
 type Loaded = InvokeResponse<'prs:getReview'>;
@@ -185,14 +185,7 @@ function DraftPanel({ review, pr, autonomy, onPosted }: { review: PrReviewInfo; 
   const set = (id: string, patch: Partial<CommentDraft>) => setComments((cur) => ({ ...cur, [id]: { ...cur[id]!, ...patch } }));
   const moved = !!pr?.headSha && !!review.headSha && pr.headSha !== review.headSha;
   const post = () => {
-    const what = `${EVENT_LABEL[event].toLowerCase()} review${selected.length ? ` with ${selected.length} comment${selected.length === 1 ? '' : 's'}` : ''}`;
-    if (
-      !confirmWrite(
-        autonomy,
-        `Post a ${what} on ${pr ? `${pr.repo}#${pr.number}` : 'this PR'} as you?${event === 'PENDING' ? '\n\nIt stays pending (visible only to you) until you submit it on GitHub.' : ''}`,
-      )
-    )
-      return;
+    if (!canWrite(autonomy)) return;
     setBusy(true);
     api
       .invoke('prs:postReview', {

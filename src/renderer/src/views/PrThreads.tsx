@@ -4,7 +4,7 @@ import { api, formatRelative, formatTime } from '../api';
 import { DiscussButton } from '../components/Discuss';
 import { Markdown } from '../components/Markdown';
 import { levelOf, useData } from '../stores/data';
-import { AutonomyHint, confirmWrite, writeLabel } from './Autonomy';
+import { AutonomyHint, canWrite, writeLabel } from './Autonomy';
 
 const VERDICT: Record<ThreadVerdict, { label: string; tone: '' | 'ok' | 'warn' }> = {
   fixed: { label: 'fixed', tone: 'ok' },
@@ -70,18 +70,13 @@ export function PrThreadsView({ prId }: { prId: string }) {
   };
   const post = (ts: TrackedThread[]) => {
     const items = ts.map((t) => ({ id: t.id, body: (drafts[t.id] ?? '').trim() })).filter((x) => x.body);
-    if (!items.length || !confirmWrite(replyLevel, `Post ${items.length} repl${items.length === 1 ? 'y' : 'ies'} on ${ref} as you?`)) return;
+    if (!items.length || !canWrite(replyLevel)) return;
     void act(api.invoke('threads:post', { items }), `Posted ${items.length} repl${items.length === 1 ? 'y' : 'ies'}`);
   };
   const resolve = (ts: TrackedThread[]) => {
-    if (
-      !ts.length ||
-      !confirmWrite(
-        resolveLevel === 'act_and_report' ? 'act_with_approval' : resolveLevel,
-        `Resolve ${ts.length} thread${ts.length === 1 ? '' : 's'} on ${ref}?`,
-      )
-    )
-      return;
+    if (!ts.length || !canWrite(resolveLevel)) return;
+    // Resolving asks even at Act and report, where Brian's own dialog does not: a misclick would hide a thread.
+    if (resolveLevel === 'act_and_report' && !confirm(`Resolve ${ts.length} thread${ts.length === 1 ? '' : 's'} on ${ref}?`)) return;
     void act(api.invoke('threads:resolve', { ids: ts.map((t) => t.id) }), `Resolved ${ts.length} thread${ts.length === 1 ? '' : 's'}`);
   };
   const skip = (t: TrackedThread, skipped = true) => void act(api.invoke('threads:skip', { id: t.id, skipped }));
@@ -254,9 +249,7 @@ export function PrThreadsView({ prId }: { prId: string }) {
             <button
               className="primary"
               disabled={busy}
-              onClick={() =>
-                confirmWrite(approveLevel, `Approve ${ref} as you, with no comment?`) && void act(api.invoke('threads:approve', { prId }), `Approved ${ref}`)
-              }
+              onClick={() => canWrite(approveLevel) && void act(api.invoke('threads:approve', { prId }), `Approved ${ref}`)}
             >
               {writeLabel(approveLevel, 'Approve')}
             </button>

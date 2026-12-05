@@ -12,10 +12,11 @@ import { McpBridge } from '../src/main/mcp/bridge';
 import { registerBuiltins } from '../src/main/tools/builtins';
 import { ToolRegistry } from '../src/main/tools/registry';
 import { eventCount, testDb } from './helpers/db';
+import { yes } from './helpers/confirm';
 
 function setup() {
   const { db, repos, tracker } = testDb();
-  const proposals = new Proposals({ repos, jobs: new Jobs(repos, () => {}), tracker, onChanged: () => {} });
+  const proposals = new Proposals({ confirm: yes, repos, jobs: new Jobs(repos, () => {}), tracker, onChanged: () => {} });
   const reg = new ToolRegistry({ tracker });
   reg.attachProposals(proposals);
   const gh = { prDiff: async () => 'diff --git a/x b/x\n+1\n', unresolvedThreads: async () => [] };

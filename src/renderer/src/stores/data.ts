@@ -1,3 +1,4 @@
+import { CANCELLED } from '@shared/confirm';
 import { create } from 'zustand';
 import type { AccountView, BackendStatus, Conversation, JobInfo, ModelInfo, NavTarget, Persona, ProviderInfo } from '@shared/types';
 import type { AutonomyLevel, TaskTypeInfo } from '@shared/autonomy';
@@ -59,6 +60,8 @@ export const useData = create<DataState>((set, get) => ({
   toast: null,
   navigate: (view) => set({ view }),
   showError: (err) => {
+    // The user said no in a dialog: not an error.
+    if (err instanceof Error && err.message === CANCELLED) return;
     set({ toast: { text: err instanceof Error ? err.message : String(err), kind: 'error' } });
     setTimeout(() => get().clearToast(), 6000);
   },

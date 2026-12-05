@@ -5,8 +5,8 @@ import { levelOf, useData } from '../../../stores/data';
 
 export function AutonomyStep() {
   const { taskTypes, showError, loadTaskTypes, navigate } = useData();
-  const raise = (kind: string, level: 'act_with_approval' | 'act_and_report', label: string) => {
-    if (!confirm(`Raise “${label}” (${kind}) to ${AUTONOMY_LABELS[level].label}? You can lower it any time in Settings › Autonomy.`)) return;
+  // Brian asks before a level goes up, in its own dialog.
+  const raise = (kind: string, level: 'act_with_approval' | 'act_and_report') => {
     api
       .invoke('autonomy:set', { kind, level })
       .then(() => loadTaskTypes())
@@ -43,7 +43,7 @@ export function AutonomyStep() {
               {level === r.level ? (
                 <span className="muted">raised</span>
               ) : (
-                <button onClick={() => raise(r.kind, r.level, r.label)}>Raise to {AUTONOMY_LABELS[r.level].label}…</button>
+                <button onClick={() => raise(r.kind, r.level)}>Raise to {AUTONOMY_LABELS[r.level].label}…</button>
               )}
               <span className="muted">{r.why}</span>
             </div>

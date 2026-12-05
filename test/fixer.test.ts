@@ -14,6 +14,7 @@ import { rankRepos } from '../src/main/code/rankRepos';
 import { readOnCallSettings } from '../src/main/oncall/monitor';
 import type { AlertInput } from '../src/main/db/repos/oncall';
 import { testDb } from './helpers/db';
+import { yes } from './helpers/confirm';
 
 const tmp = mkdtempSync(join(tmpdir(), 'brian-fix-'));
 afterAll(() => execFileSync('rm', ['-rf', tmp]));
@@ -110,7 +111,7 @@ function setup(name: string, opts: { applyValue?: string } = {}) {
     ),
     defaultBranch: async () => 'main',
   };
-  const proposals = new Proposals({ repos, jobs, tracker, onChanged: () => {} });
+  const proposals = new Proposals({ confirm: yes, repos, jobs, tracker, onChanged: () => {} });
   const fixer = new Fixer({
     repos,
     worktree,
@@ -223,14 +224,22 @@ describe('fix plans', () => {
 
 describe('fixer (real git, scripted coding agent)', () => {
   it('plans read-only with the fix model, then Open PR implements, tests, commits as me, pushes a new branch and opens a draft PR', async () => {
-    const { repos, origin, agentCalls, prs, fixer } = setup('happy');
+    const { repos, origin, agentCalls, prs, fixer, proposals } = setup('happy');
     const planned = await fixer.plan('A1', 'manual').done;
     expect(planned).toMatchObject({ status: 'planned', modelId: 'claude-fable-5-1', plan: { fixable: true, repos: [{ repo: 'acme/orders' }] } });
     expect(agentCalls[0]).toMatchObject({ writable: false, model: 'claude-fable-5-1' });
     expect(repos.brainNotes.get(planned.noteId!)!.kind).toBe('fix_plan');
     expect(branches(origin)).toEqual(['main']);
 
-    const done = await fixer.openPrs(planned.id, null).done;
+    // Open PR starts the agent. What it prepared waits for approval: nothing is pushed on the strength of
+    // a click made before the commit and the description existed.
+    const prepared = await fixer.openPrs(planned.id, null).done;
+    expect(prepared.prs[0]).toMatchObject({ repo: 'acme/orders', status: 'committed' });
+    expect(branches(origin)).toEqual(['main']);
+    expect(prs).toEqual([]);
+    const waiting = repos.proposals.list({ status: 'proposed' }).find((p) => p.taskKind === 'github.open_pr')!;
+    await proposals.approve(waiting.id);
+    const done = repos.alertFixes.get(planned.id)!;
     expect(done.status).toBe('opened');
     expect(done.prs[0]).toMatchObject({ repo: 'acme/orders', status: 'opened', url: 'https://github.com/acme/orders/pull/7' });
     expect(agentCalls[1]).toMatchObject({ writable: true });

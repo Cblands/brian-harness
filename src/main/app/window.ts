@@ -1,4 +1,6 @@
 import { app, BrowserWindow, type WebContents } from 'electron';
+import { requestSchemas } from '@shared/ipc';
+import { channelsArgument } from '@shared/ipc/allowlist';
 import type { NavTarget } from '@shared/types';
 import type { PushBus } from '../platform/push';
 import { openExternalSafe } from './openExternal';
@@ -22,7 +24,7 @@ function createMainWindow(deps: Pick<MainWindowDeps, 'paths' | 'rendererUrl' | '
     minHeight: 520,
     show: false,
     titleBarStyle: 'hiddenInset',
-    webPreferences: { preload: paths.preload, sandbox: true, contextIsolation: true },
+    webPreferences: { preload: paths.preload, sandbox: true, contextIsolation: true, additionalArguments: [channelsArgument(Object.keys(requestSchemas))] },
   });
   win.on('ready-to-show', () => win.show());
   // Closing hides: the app keeps running in the menu bar.
@@ -67,6 +69,8 @@ export function mainWindowController(deps: MainWindowDeps) {
       mainWindow = createMainWindow(deps);
     },
     isMainWindow: (wc: WebContents) => !!mainWindow && !mainWindow.isDestroyed() && wc === mainWindow.webContents,
+    /** The main window when it is the window in front, for dialogs that belong to it. */
+    focusedMain: () => (mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused() ? mainWindow : null),
   };
 }
 

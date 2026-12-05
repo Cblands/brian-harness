@@ -5,7 +5,7 @@ import { Markdown } from '../components/Markdown';
 import { PrRunPage, RunProgress } from '../components/PrRunPage';
 import { useIpcQuery } from '../hooks/useIpcQuery';
 import { useData } from '../stores/data';
-import { AutonomyHint, PendingProposal, confirmWrite, writeLabel } from './Autonomy';
+import { AutonomyHint, PendingProposal, canWrite, writeLabel } from './Autonomy';
 
 /** An agent's conflict resolution for one of my PRs: the report, then Push or Discard. */
 export function ConflictResolutionView({ id }: { id: string }) {
@@ -19,13 +19,7 @@ export function ConflictResolutionView({ id }: { id: string }) {
   const pushable = run.status === 'ready' || run.status === 'clean';
 
   const push = () => {
-    if (
-      !confirmWrite(
-        autonomy,
-        `Push the merge commit to ${run.headRef} on GitHub${pr ? ` (${pr.repo}#${pr.number})` : ''}?\n\nThis is a plain push: it fails if the branch changed since the merge was prepared. It never force-pushes.`,
-      )
-    )
-      return;
+    if (!canWrite(autonomy)) return;
     setBusy(true);
     api
       .invoke('prs:pushConflictResolution', { id })

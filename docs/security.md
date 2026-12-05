@@ -81,7 +81,7 @@ Every write has a task kind, and every task kind has an autonomy level:
 | --- | --- |
 | Observe | The write is refused. Nothing is drafted, and the buttons for it are hidden. |
 | Propose | The write is drafted as a proposal in the Inbox. It cannot run from the app at this level. |
-| Act with approval | The write runs after you approve it. Your confirm on a button counts as the approval. |
+| Act with approval | The write runs after you approve it, in a dialog the main process shows. |
 | Act and report | The write runs at once and is reported in the Inbox. |
 
 What the code enforces:
@@ -94,6 +94,10 @@ What the code enforces:
   until you have looked at it.
 - Writes go through the proposal service, which checks the level and records the proposal before
   the action runs.
+- An approval is your answer in a dialog that the main process shows, with the proposal's title
+  and what it will do. A button in the window only says which action you asked for. This holds
+  for a write button at Act with approval and for **Approve** on a waiting proposal, in the
+  main window and in the menu-bar popover.
 - A tool call from a model never runs a write directly. It creates a proposal, on every kind of
   account.
 - A pipeline stage or an agent can lower the level for its own writes but cannot go past the
@@ -110,6 +114,35 @@ What the code enforces:
 - The panic button in **Settings › Autonomy** sets every task kind back to Observe.
 - Every write that runs is recorded in the `audit_log` table of the database, with who asked,
   the task kind, the action, the proposal it came from and whether it succeeded.
+
+## What Brian's own window may do
+
+The window is a web page. The main process holds the secrets and does the work, and it treats
+the page as something that could be wrong: none of the rules below depends on the page behaving.
+
+- A call is answered only when it comes from the top frame of the main window or of the
+  menu-bar popover, and only while that frame shows Brian's own page. The windows cannot
+  navigate anywhere else, and links open in the browser.
+- Each window can reach only its own list of calls. The popover's list is what its screen uses:
+  the inbox and the buttons on its rows. Settings, credentials, repositories and the reset
+  answer the main window only. The list is applied twice, by the bridge inside the window and
+  again by the main process.
+- Every payload is checked against the call's schema before anything else happens.
+- These calls wait for your answer in a dialog the main process shows, written by the main
+  process from what is stored, not from text the page sent:
+
+  | Call | Asked when |
+  | --- | --- |
+  | A write button, or **Approve** on a proposal | Always, unless the level is Act and report |
+  | Raising an autonomy level | Always. Lowering never asks. |
+  | Adding or importing an MCP server that runs a command, or changing its command | Always, with the command shown |
+  | A repository's setup, test or lint command | When one changes |
+  | A provider's base URL | When it changes: it is where that provider's API keys are sent |
+  | The Atlassian site | When it changes: it is where your Atlassian token is sent |
+  | Continuing a pipeline that waits for you | Always |
+  | A reset or a clear | Always |
+
+  Cancel is the default button. A no changes nothing and shows no error.
 
 ## What each kind of run may do
 
@@ -251,7 +284,8 @@ the local database.
 
 The full reset and the clear actions are in **Settings › General › Danger zone**. The main
 process accepts a reset or a clear only from the main window, not from the menu-bar popover, an
-agent or a tool. Each asks for confirmation, and each clear writes an audit record. See
+agent or a tool. Each asks for a typed word in the window and then once more in the main
+process's own dialog, and each clear writes an audit record. See
 [Getting started](guide/getting-started.md#reset-and-clears).
 
 ## Environment variables

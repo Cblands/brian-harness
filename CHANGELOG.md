@@ -67,6 +67,22 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   whatever its scheme, which lets a server start another app on your Mac. Every link Brian opens
   now goes through one check: `https`, or `http` on this Mac. A plain `http` link to another
   machine in a chat no longer opens.
+- **The window is no longer trusted with decisions**: the main process did whatever Brian's page
+  asked, and every "are you sure?" was drawn by the page itself. Nothing was found that lets
+  outside content take over the page, so this closes what such a flaw would have reached: it
+  could have merged, raised autonomy, added a program to run or sent stored keys to another
+  host, with no prompt. Now a call is answered only from Brian's own page in one of its two
+  windows; the menu-bar popover reaches only the calls its screen uses; and approvals, raising
+  a level, adding an MCP server that runs a command, changing a repository's commands, a
+  provider's address or the Atlassian site, continuing a pipeline, and resets are confirmed in
+  a dialog the main process shows. **Approve** in the Inbox now asks once in that dialog, where
+  before the click alone ran the write.
+
+### Changed
+- **A fix pull request waits for approval after the agent has prepared it**: at Act with approval,
+  **Open PR** used to push and open the pull request as soon as the agent finished, on the
+  strength of the click that started it. The prepared commit and description now wait on the
+  alert's page for **Approve**.
 
 ### Fixed
 - **Marking an MCP tool as a write no longer switches it off**: the Settings screen sent the tool's

@@ -302,38 +302,7 @@ export class McpClients {
    * Env values whose names look like credentials are stored as secrets.
    */
   importJson(text: string): McpServerInfo[] {
-    let raw: unknown;
-    try {
-      raw = JSON.parse(text);
-    } catch (e) {
-      throw new Error(`Not valid JSON: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
-    }
-    const map = (raw && typeof raw === 'object' && 'mcpServers' in raw ? (raw as { mcpServers: unknown }).mcpServers : raw) as Record<string, unknown>;
-    if (!map || typeof map !== 'object' || Array.isArray(map)) throw new Error('Expected {"mcpServers": {"name": {...}}}');
-    const entry = z.object({
-      type: z.string().optional(),
-      command: z.string().optional(),
-      args: z.array(z.string()).optional(),
-      env: z.record(z.string(), z.string()).optional(),
-      url: z.string().optional(),
-    });
-    const added: McpServerInfo[] = [];
-    for (const [name, v] of Object.entries(map)) {
-      const e = entry.parse(v);
-      const http = !!e.url || e.type === 'http' || e.type === 'streamable-http' || e.type === 'sse';
-      added.push(
-        this.create({
-          name,
-          transport: http ? 'http' : 'stdio',
-          command: e.command ?? null,
-          args: e.args ?? [],
-          url: e.url ?? null,
-          env: Object.entries(e.env ?? {}).map(([key, value]) => ({ key, value, secret: SECRET_ENV.test(key) })),
-        }),
-      );
-    }
-    if (!added.length) throw new Error('No servers in that JSON');
-    return added;
+    return parseMcpImport(text).map((s) => this.create(s));
   }
 
   // ---------------------------------------------------------------- connections
@@ -644,6 +613,39 @@ function gateTool(prev: McpToolEntry | undefined, listed: Pick<McpToolEntry, 'na
     .digest('hex');
   if (prev?.hash === hash) return { ...prev, ...listed };
   return { ...listed, hash, enabled: false, write: true, review: !prev || prev.review === 'new' ? 'new' : 'changed' };
+}
+
+/** The servers in a Claude Code style `{"mcpServers": {...}}` blob (or the inner map). Throws when there are none. */
+export function parseMcpImport(text: string): McpServerInput[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (e) {
+    throw new Error(`Not valid JSON: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
+  }
+  const map = (raw && typeof raw === 'object' && 'mcpServers' in raw ? (raw as { mcpServers: unknown }).mcpServers : raw) as Record<string, unknown>;
+  if (!map || typeof map !== 'object' || Array.isArray(map)) throw new Error('Expected {"mcpServers": {"name": {...}}}');
+  const entry = z.object({
+    type: z.string().optional(),
+    command: z.string().optional(),
+    args: z.array(z.string()).optional(),
+    env: z.record(z.string(), z.string()).optional(),
+    url: z.string().optional(),
+  });
+  const servers = Object.entries(map).map(([name, v]): McpServerInput => {
+    const e = entry.parse(v);
+    const http = !!e.url || e.type === 'http' || e.type === 'streamable-http' || e.type === 'sse';
+    return {
+      name,
+      transport: http ? 'http' : 'stdio',
+      command: e.command ?? null,
+      args: e.args ?? [],
+      url: e.url ?? null,
+      env: Object.entries(e.env ?? {}).map(([key, value]) => ({ key, value, secret: SECRET_ENV.test(key) })),
+    };
+  });
+  if (!servers.length) throw new Error('No servers in that JSON');
+  return servers;
 }
 
 function validate(s: { name: string; transport: McpTransport; command?: string | null; url?: string | null }): void {

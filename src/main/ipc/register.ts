@@ -1,24 +1,19 @@
 import { ipcMain, type WebContents } from 'electron';
-import { requestSchemas, type InvokeChannel, type InvokeResult } from '@shared/ipc';
+import { requestSchemas, type InvokeChannel } from '@shared/ipc';
+import { dispatch, type Caller, type IpcPolicy } from './dispatch';
 import type { Handlers } from './handlers';
+import { isAppPage, type AppPage } from './sender';
 
 /**
- * Every invoke is zod-validated, and failures come back as values ({ok:false}), not throws.
- * `mainOnly` channels answer only the main window (never the tray popover).
+ * Registers every channel. A call is answered only when it comes from the top frame of one of Brian's
+ * two windows and that frame shows Brian's own page; the rest is in `dispatch`.
  */
-export function registerIpc(handlers: Handlers, opts: { mainOnly?: InvokeChannel[]; isMainWindow?(sender: WebContents): boolean } = {}): void {
-  const mainOnly = new Set(opts.mainOnly ?? []);
+export function registerIpc(handlers: Handlers, opts: { policy: IpcPolicy; page: AppPage; callerOf(sender: WebContents): Caller | null }): void {
   for (const channel of Object.keys(requestSchemas) as InvokeChannel[]) {
-    ipcMain.handle(channel, async (event, payload: unknown): Promise<InvokeResult<unknown>> => {
-      if (mainOnly.has(channel) && !opts.isMainWindow?.(event.sender)) return { ok: false, error: `${channel} is only available from Brian's Settings page` };
-      const parsed = requestSchemas[channel].safeParse(payload);
-      if (!parsed.success) return { ok: false, error: `Invalid ${channel} payload: ${parsed.error.message}` };
-      try {
-        const handler = handlers[channel] as (req: unknown) => unknown;
-        return { ok: true, value: await handler(parsed.data) };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
-      }
+    ipcMain.handle(channel, (event, payload: unknown) => {
+      const frame = event.senderFrame;
+      const ours = !!frame && frame === event.sender.mainFrame && isAppPage(frame.url, opts.page);
+      return dispatch(handlers, opts.policy, ours ? opts.callerOf(event.sender) : null, channel, payload);
     });
   }
 }

@@ -186,7 +186,6 @@ export async function conflicts({ outDir, flags, page, invoke, shot, nav, livePi
     await row2.getByRole('button', { name: /Conflicts resolved · review and push/ }).click();
     await sleep(600);
     await shot('conflict-report');
-    page.once('dialog', (d) => void d.accept());
     await page.getByRole('button', { name: 'Push to conflict-feat' }).click();
     for (let i = 0; i < 60; i++) {
       if ((await invoke('prs:getConflictResolution', { id: run.id })).run.status !== 'ready') break;

@@ -14,6 +14,7 @@ import type { LogSource } from '../src/main/oncall/logs/types';
 import { FakeBackend } from './helpers/backends';
 import { prRow, testDb } from './helpers/db';
 import { testOrchestrator } from './helpers/orchestrator';
+import { yes } from './helpers/confirm';
 
 const report = (verdict: string, cause: string) =>
   [
@@ -73,7 +74,7 @@ function setup() {
   repos.settings.set('default_account_id', acct.id);
   const tools = new ToolRegistry({ tracker });
   const jobs = new Jobs(repos, () => {});
-  const proposals = new Proposals({ repos, jobs, tracker, onChanged: () => {} });
+  const proposals = new Proposals({ confirm: yes, repos, jobs, tracker, onChanged: () => {} });
   tools.attachProposals(proposals);
   registerBuiltins(tools, { repos, db, gh: { prDiff: async () => '', unresolvedThreads: async () => [] } });
   const awsTool = {

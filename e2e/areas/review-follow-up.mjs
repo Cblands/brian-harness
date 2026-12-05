@@ -68,7 +68,6 @@ export async function reviewFollowUp({ page, invoke, shot, nav, gh }) {
   await sleep(600);
   const shown = (await page.getByTestId('pr-threads').count()) === 1 && /Needs you \(1\)/.test((await page.getByTestId('pr-threads').textContent()) ?? '');
   await shot('pr-threads');
-  page.once('dialog', (d) => void d.accept());
   await page.getByRole('button', { name: 'Post reply' }).click();
   await sleep(1200);
   const posted = JSON.parse(readFileSync(statePath, 'utf8'));
@@ -89,7 +88,6 @@ export async function reviewFollowUp({ page, invoke, shot, nav, gh }) {
   v = await invoke('threads:checkNow', { prId: 'acme/web#10' });
   await sleep(600);
   const ready = v.readyToApprove && (await page.getByTestId('ready-to-approve').count()) === 1;
-  page.once('dialog', (d) => void d.accept());
   await page.getByTestId('ready-to-approve').getByRole('button', { name: 'Approve' }).click();
   await sleep(1200);
   const fin = JSON.parse(readFileSync(statePath, 'utf8'));

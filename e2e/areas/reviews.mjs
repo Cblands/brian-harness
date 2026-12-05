@@ -67,7 +67,6 @@ export async function draftAndPostReview({ page, invoke, shot, nav, gh, mockAcct
     await invoke('autonomy:set', { kind: 'github.pr_review_post', level: 'act_with_approval' });
     await sleep(500);
   }
-  page.once('dialog', (d) => void d.accept());
   await panel.getByRole('button', { name: /^Post review/ }).click();
   await sleep(1500);
   {
