@@ -265,7 +265,13 @@ describe('code Brian did not write', () => {
       'conftest.py',
       'Makefile',
     ]);
-    // A finding about the file is a reason to change it.
-    expect(gatedChanges(['package.json', 'src/pay.test.ts', 'vitest.config.ts'], ['package.json', 'src/pay.test.ts'])).toEqual(['vitest.config.ts']);
+    // A finding of the review about the file is a reason to change it.
+    const about = (path: string, source: 'review' | 'comment' | 'ci' = 'review', isNew = false) => ({ path, source, isNew });
+    const touched = ['package.json', 'src/pay.test.ts', 'vitest.config.ts'];
+    expect(gatedChanges(touched, [about('package.json'), about('src/pay.test.ts')])).toEqual(['vitest.config.ts']);
+    // A finding that came later, from a validator, a reviewer's comment or a CI log, can ask for a test to change,
+    // but not for the files that decide what the test command runs.
+    for (const late of [about('package.json', 'review', true), about('package.json', 'comment'), about('package.json', 'ci')])
+      expect(gatedChanges(touched, [late, about('src/pay.test.ts', 'comment')])).toEqual(['package.json', 'vitest.config.ts']);
   });
 });

@@ -110,10 +110,7 @@ export async function applyStage(deps: PipelineEngineDeps, c: StageCtx): Promise
     }
     // The test gate can't be passed by rewriting tests or what the test command runs: those files stay as
     // they were unless a finding is about them.
-    const touchedTests = gatedChanges(
-      changed,
-      findings.flatMap((x) => (x.path ? [x.path] : [])),
-    );
+    const touchedTests = gatedChanges(changed, findings);
     if (touchedTests.length) {
       const note = report(`\n\nNot committed: the fix changed tests no finding asked to change (${touchedTests.join(', ')}).`);
       endStageRun(

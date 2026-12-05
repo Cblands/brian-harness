@@ -239,6 +239,12 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   message as it came. That message is part of the system prompt. The drafts and plans are now
   wrapped as untrusted data, and the alert's message, the cause and the note's title are cut to
   one line.
+- **A late finding cannot switch the test gate off**: a pipeline's fix is committed only when the
+  tests pass, and may not change test files or the files that decide what the test command runs
+  (`package.json`, a runner's config, a `Makefile`) unless a finding is about that file. Any
+  finding counted, including one a validator added after reading reviewers' comments or one made
+  from a CI log, so text from outside could name `package.json` and let the fix repoint
+  `npm test`. Those files are now let through only by a finding of the review itself.
 ### Added
 - **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
   usage record and every agent and pipeline run and never deleted one, so the database grew with
