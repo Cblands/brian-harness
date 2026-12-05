@@ -1,11 +1,20 @@
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { TASK_KINDS } from '@shared/autonomy';
-import { ensureSandboxDirs, removeSandboxDirs, SANDBOX_EXEC, sandboxDirs, sandboxedCommand, sandboxProfile } from '../src/main/code/sandbox';
+import {
+  cloneGitReads,
+  configHoldsCredential,
+  ensureSandboxDirs,
+  removeSandboxDirs,
+  SANDBOX_EXEC,
+  sandboxDirs,
+  sandboxedCommand,
+  sandboxProfile,
+} from '../src/main/code/sandbox';
 import { cliBaseEnv } from '../src/main/platform/shellEnv';
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'brian-sbx-test-')));
@@ -98,6 +107,42 @@ describe('the sandbox profile', () => {
     expect(existsSync(dirs.root)).toBe(false);
   });
 
+  it('opens what git needs from a worktree’s clone, and no git config that holds a credential', () => {
+    const clone = join(tmp, 'layout', 'clone', '.git');
+    const wt = join(tmp, 'layout', 'wt');
+    for (const d of ['objects', 'refs', 'worktrees/wt', 'worktrees/other', 'modules/lib', 'logs']) mkdirSync(join(clone, d), { recursive: true });
+    mkdirSync(wt, { recursive: true });
+    writeFileSync(join(clone, 'config'), '[remote "origin"]\n\turl = https://git.acme.test/acme/web.git\n');
+    writeFileSync(join(wt, '.git'), `gitdir: ${join(clone, 'worktrees/wt')}\n`);
+    const names = (reads: string[]) => reads.map((p) => p.slice(clone.length + 1)).sort();
+    expect(names(cloneGitReads(wt, clone))).toEqual(['HEAD', 'config', 'info', 'objects', 'packed-refs', 'refs', 'shallow', 'worktrees/wt']);
+    const profile = () => sandboxedCommand({ cwd: wt, command: 'true', base: base(), gitDir: clone }).args[1]!;
+    expect(profile()).toContain(`(subpath ${JSON.stringify(join(clone, 'objects'))})`);
+    expect(profile()).not.toContain(`(subpath ${JSON.stringify(clone)})`);
+    expect(profile()).not.toContain('(deny file-read* file-write*');
+    // A link that names another folder opens nothing more.
+    writeFileSync(join(wt, '.git'), `gitdir: ${join(clone, 'modules/lib')}\n`);
+    expect(names(cloneGitReads(wt, clone))).not.toContain('modules/lib');
+
+    writeFileSync(join(clone, 'config'), '[remote "origin"]\n\turl = https://erin:not-a-real-password@git.acme.test/acme/web.git\n');
+    expect(profile()).toContain(`(deny file-read* file-write* (literal ${JSON.stringify(join(clone, 'config'))})`);
+
+    for (const text of [
+      'url = https://erin:not-a-real-password@git.acme.test/acme/web.git',
+      `url = https://${'a1B2'.repeat(10)}@git.acme.test/acme/web.git`,
+      '[http "https://git.acme.test/"]\n\textraheader = AUTHORIZATION: basic eDp5',
+      '[sendemail]\n\tsmtppass = not-a-real-password',
+    ])
+      expect(configHoldsCredential(text), text).toBe(true);
+    for (const text of [
+      'url = https://git.acme.test/acme/web.git',
+      'url = ssh://git@git.acme.test:2222/acme/web.git',
+      'url = git@git.acme.test:acme/web.git',
+      '[core]\n\taskpass = /usr/bin/ssh-askpass\n[credential]\n\thelper = osxkeychain',
+    ])
+      expect(configHoldsCredential(text), text).toBe(false);
+  });
+
   it('code.run is on the dial, and starts at Observe', () => {
     expect(TASK_KINDS.find((k) => k.kind === 'code.run')).toMatchObject({ integration: 'code', def: 'observe' });
   });
@@ -134,6 +179,44 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync(SANDBOX_EXEC))('a c
     expect(out).toContain('plain settings');
     expect(out).toContain('exit 1');
     expect(out).not.toContain('registry login');
+  });
+
+  it('uses git in a worktree, and reads no more of the clone’s git folder than git needs', async () => {
+    const clone = join(tmp, 'clone');
+    const wt = join(tmp, 'wt');
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString();
+    mkdirSync(clone);
+    g(clone, 'init', '-q', '-b', 'main');
+    writeFileSync(join(clone, 'a.txt'), 'one\n');
+    g(clone, 'add', '.');
+    g(clone, '-c', 'user.name=Erin', '-c', 'user.email=erin@acme.test', 'commit', '-q', '-m', 'first');
+    g(clone, 'worktree', 'add', '-q', '-b', 'feat', wt);
+    writeFileSync(join(wt, 'a.txt'), 'two\n');
+    const gitDir = join(clone, '.git');
+    writeFileSync(join(gitDir, 'FETCH_HEAD'), 'fetched from somewhere\n');
+    mkdirSync(join(gitDir, 'modules', 'lib'), { recursive: true });
+    writeFileSync(join(gitDir, 'modules', 'lib', 'config'), 'another repository\n');
+    const inWorktree = (command: string) => {
+      const boxed = sandboxedCommand({ cwd: wt, command, base: base(), gitDir });
+      return new Promise<string>((resolve) =>
+        execFile(boxed.file, boxed.args, { cwd: wt, env: boxed.env, timeout: 20_000 }, (_e, stdout, stderr) => resolve(`${stdout}${stderr}`)),
+      );
+    };
+    try {
+      const out = await inWorktree(
+        `git status --short; git log --format=%s -1; cat ${gitDir}/FETCH_HEAD; echo "fetch $?"; cat ${gitDir}/modules/lib/config; echo "modules $?"`,
+      );
+      expect(out).toMatch(/ M a\.txt\n[\s\S]*first\n[\s\S]*fetch 1[\s\S]*modules 1/);
+      expect(out).not.toMatch(/fetched from somewhere|another repository/);
+
+      // A remote address with a password in it: the config is closed, and git in the command with it.
+      g(clone, 'config', 'remote.origin.url', 'https://erin:not-a-real-password@git.acme.test/acme/web.git');
+      const closed = await inWorktree(`git status --short; echo "git $?"; cat ${gitDir}/config; echo "cat $?"`);
+      expect(closed).toMatch(/git 128[\s\S]*cat 1/);
+      expect(closed).not.toContain('not-a-real-password');
+    } finally {
+      await removeSandboxDirs(wt);
+    }
   });
 
   it('cannot write outside its checkout, nor to the checkout’s git folder', async () => {

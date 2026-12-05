@@ -252,12 +252,15 @@ worked, they are code a model wrote from text it was given: review comments, CI 
 text. Brian runs them in one place, under the macOS sandbox (`sandbox-exec`), with a profile
 that denies everything and then opens only this:
 
-- **Reads:** the system folders, the toolchains on your `PATH` that sit in the home folder (a
-  Node installed by nvm, `~/.cargo` without its credentials file), the worktree, and the `.git`
-  folder of the clone it belongs to. `~/.local/bin` on `PATH` does not open all of `~/.local`,
-  where many programs keep their data and some their shell history: it opens `~/.local/bin`,
-  `~/.local/lib` and the folder of each tool that `~/.local/bin` links to, such as
-  `~/.local/share/uv` or `~/.local/pipx`.
+- **Reads:** the system folders, the toolchains on your `PATH` that sit in the home folder (a Node
+  installed by nvm, `~/.cargo` without its credentials file), the worktree, and what git needs
+  from the `.git` folder of the clone it belongs to: the objects, the refs, the config and the
+  worktree's own entry. The other worktrees, the reflogs, `FETCH_HEAD` and submodule clones stay
+  closed. A git config that holds a credential (a remote address with a password or token in it,
+  an `extraheader`, a key named like a password) is closed too, and git then fails inside the
+  command. `~/.local/bin` on `PATH` does not open all of `~/.local`, where many programs keep
+  their data and some their shell history: it opens `~/.local/bin`, `~/.local/lib` and the folder
+  of each tool that `~/.local/bin` links to, such as `~/.local/share/uv` or `~/.local/pipx`.
 - **Writes:** the worktree, except its `.git` entry, and a home folder and a temporary folder
   made for that worktree under `/private/tmp`. `HOME` and `TMPDIR` point at them, and they are
   deleted with the worktree.

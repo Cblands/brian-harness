@@ -267,6 +267,12 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   check are not approved with it. For a pull request whose GitHub id Brian had not stored yet it
   compared with the head it had saved instead, which is the one the approval was made from. It
   now refuses.
+- **A repository's commands read only what git needs from the clone**: the sandbox opened the
+  whole `.git` folder of the clone a worktree belongs to, and the setup command runs with
+  network. That folder also holds the other worktrees, the reflogs, `FETCH_HEAD`, submodule
+  clones and a config that may carry a remote's password. The sandbox now opens the objects, the
+  refs, the config and the worktree's own entry, and closes a config that holds a credential
+  (git then fails inside the command; see Known gaps).
 ### Added
 - **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
   usage record and every agent and pipeline run and never deleted one, so the database grew with

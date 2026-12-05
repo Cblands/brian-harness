@@ -168,6 +168,13 @@ What the sandbox is and why is in [Security](security.md#code-from-a-repository-
   cache in `~/.npm`, fails there with "Operation not permitted". The same holds for a
   repository's commands, and for a tool in `~/.local/bin` that reads another program's folder
   under `~/.local/share` or anything under `~/.local/state`.
+- **A repository's commands cannot use git when the git config holds a credential.** Brian closes
+  a `.git/config` with a password or token in it to the sandbox, and git cannot start without
+  its config: `git describe` in a build script fails with "Operation not permitted". Move the
+  credential to a credential helper (`gh auth setup-git`, the macOS keychain helper). The check
+  reads the config for known shapes; a credential written another way is not noticed.
+- **A Codex run reads the whole `.git` folder of a worktree's clone,** not only what git needs
+  from it. Its commands have no network.
 
 ## On-call
 

@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { redactSecrets } from '@shared/redact';
 import { toolchainDirs } from '../backends/codexSandbox';
 import { envForUntrustedCode } from '../platform/shellEnv';
 
@@ -14,7 +15,7 @@ import { envForUntrustedCode } from '../platform/shellEnv';
  * (`sandbox-exec`) with a profile that denies everything and then opens:
  *
  * - reads: the system folders, the toolchains on PATH that live under the home folder, the checkout,
- *   and the clone's git folder;
+ *   and what git needs from the clone's git folder (see `cloneGitReads`);
  * - writes: the checkout except its `.git` entry, and a home folder and a temporary folder made for
  *   this checkout (`HOME` and `TMPDIR` point at them);
  * - network: this Mac only (`localhost`), because test suites start servers there. Setup alone gets
@@ -170,6 +171,54 @@ const real = (p: string): string | null => {
   }
 };
 
+/** What git in a worktree reads from its clone's git folder, besides the worktree's own entry there. */
+const CLONE_GIT = ['HEAD', 'config', 'objects', 'refs', 'packed-refs', 'info', 'shallow'];
+
+/**
+ * A git config with a credential in it: a remote address that carries a password or a token, an
+ * `extraheader`, a key named like a password, or a value shaped like a known key.
+ */
+export function configHoldsCredential(text: string): boolean {
+  return (
+    /:\/\/[^/\s:@]+:[^/\s@]+@/.test(text) ||
+    /https?:\/\/[^/\s:@]{20,}@/.test(text) ||
+    /^\s*extraheader\s*=/im.test(text) ||
+    /^\s*\w*(password|passwd|smtppass|token|secret)\s*=\s*\S/im.test(text) ||
+    redactSecrets(text, { code: true }) !== text
+  );
+}
+
+/** The git config at `file` when a command must not read it, else nothing. One that cannot be read here is closed too. */
+function closedConfig(file: string): string[] {
+  try {
+    if (statSync(file).size > 1024 * 1024) return [file];
+    return configHoldsCredential(readFileSync(file, 'utf8')) ? [file] : [];
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? [] : [file];
+  }
+}
+
+/**
+ * What a command in the worktree `cwd` reads from its clone's git folder `gitDir`: the objects, the
+ * refs, the config and this worktree's own entry. Not the rest: the other worktrees, the reflogs,
+ * `FETCH_HEAD` (it records the addresses fetched from), submodule clones under `modules`, or any
+ * file a tool left there. Setup runs with network, and what it can read it can send.
+ */
+export function cloneGitReads(cwd: string, gitDir: string): string[] {
+  const common = real(gitDir);
+  if (!common) return [];
+  const reads = CLONE_GIT.map((name) => join(common, name));
+  try {
+    // A worktree's `.git` is a file that names its entry in the clone: `gitdir: <clone>/.git/worktrees/<name>`.
+    const link = /^gitdir: (.+)$/m.exec(readFileSync(join(cwd, '.git'), 'utf8'))?.[1];
+    const entry = link ? real(link.trim()) : null;
+    if (entry?.startsWith(`${join(common, 'worktrees')}/`)) reads.push(entry);
+  } catch {
+    // No link: git will not work in the command, and nothing more is opened.
+  }
+  return reads;
+}
+
 export interface SandboxedCommand {
   file: string;
   args: string[];
@@ -208,7 +257,9 @@ export function sandboxedCommand(o: {
     if (r) read.add(r);
   };
   tools.read.forEach(add);
-  add(o.gitDir);
+  // Not through `add`: `packed-refs` and `shallow` may not exist yet, and git has to be able to read them when they do.
+  if (o.gitDir) for (const p of cloneGitReads(cwd, o.gitDir)) read.add(p);
+  const gitConfig = join(real(o.gitDir ?? '') ?? join(cwd, '.git'), 'config');
   const onPath = new Set((env.PATH ?? '').split(':'));
   for (const m of MANAGERS) {
     const dir = join(userHome, m.dir);
@@ -221,7 +272,8 @@ export function sandboxedCommand(o: {
     read: [...read],
     write: [cwd, dirs.home, dirs.tmp],
     protect: [join(cwd, '.git')],
-    deny: tools.deny.map((f) => real(f) ?? f),
+    // A credential in the repository's git config is not the command's to read. Git in the command then fails.
+    deny: [...tools.deny.map((f) => real(f) ?? f), ...closedConfig(gitConfig)],
     network: !!o.network,
   });
   return { file: SANDBOX_EXEC, args: ['-p', profile, '/bin/sh', '-c', o.command], env };
