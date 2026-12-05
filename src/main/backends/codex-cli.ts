@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
 import { serializeForCli } from '../chat/transcript';
-import { cliBaseEnv, directLoopback, which, withoutCredentials } from '../platform/shellEnv';
+import { cliBaseEnv, directLoopback, which, envForUntrustedCode } from '../platform/shellEnv';
 import { parseCodexRateLimits } from '../usage/planUsage';
 import { runNdjson } from './cliRunner';
 import { cliExitEvent, errorEventFromText } from './errors';
@@ -261,7 +261,7 @@ export class CodexCliBackend implements ChatBackend {
     }
     const parser = new CodexStreamParser();
     // The run works in a checkout of someone's branch: it gets no credentials from Brian's environment.
-    const env = withoutCredentials(await this.env(account));
+    const env = envForUntrustedCode(await this.env(account));
     yield* runNdjson({
       procs: this.ctx.procs,
       command: bin,

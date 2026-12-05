@@ -107,6 +107,12 @@ limits you may run into. Each entry was checked against the code. Planned featur
 
 ## Agents and sandboxing
 
+- **A test command does not see your shell's variables.** Repository commands and agents start
+  with a fixed list of variables (paths, locale, certificates, proxy, version managers). A test
+  suite that needs another one, such as `DATABASE_URL`, has to set it in the command itself:
+  `DATABASE_URL=postgres://localhost/test npm test`. There is no per-repository list of extra
+  variables to pass.
+
 What the sandbox is and why is in [Security](security.md#code-from-a-repository-runs-in-a-sandbox).
 
 - **A repository command can reach anything that listens on this Mac.** Test suites start

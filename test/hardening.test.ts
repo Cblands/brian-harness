@@ -8,7 +8,7 @@ import { openDatabase } from '../src/main/db/db';
 import { oauthFetch } from '../src/main/mcp/client';
 import { startLoopback } from '../src/main/mcp/oauth';
 import { gatedChanges } from '../src/main/pipeline/testGate';
-import { withoutCredentials } from '../src/main/platform/shellEnv';
+import { envForUntrustedCode } from '../src/main/platform/shellEnv';
 import { managedLoginDir, removeAllCliLogins, removeCliLogin } from '../src/main/providers/cliLogins';
 
 const accepts = (channel: keyof typeof requestSchemas, payload: unknown) => requestSchemas[channel].safeParse(payload).success;
@@ -174,13 +174,25 @@ describe('files on disk', () => {
 });
 
 describe('code Brian did not write', () => {
-  it('runs without the credentials in Brian’s environment', () => {
-    const env = withoutCredentials({
+  it('is started with the variables it needs by name, and nothing else from Brian’s environment', () => {
+    const env = envForUntrustedCode({
       PATH: '/usr/bin',
       HOME: '/Users/name',
       LANG: 'en_GB.UTF-8',
+      LC_ALL: 'en_GB.UTF-8',
       NVM_DIR: '/Users/name/.nvm',
+      NODE_EXTRA_CA_CERTS: '/etc/ssl/corp.pem',
+      CLAUDE_CONFIG_DIR: '/Users/name/data/claude-accounts/01ACC',
       CI: '1',
+      // Nothing about these names says "credential", and they are not passed on either.
+      DATABASE_URL: 'postgres://app:hunter2@db.internal/prod',
+      KUBECONFIG: '/Users/name/.kube/config',
+      AWS_PROFILE: 'prod',
+      npm_config_registry: 'https://npm.internal/',
+      SENTRY_DSN: 'https://abc@sentry.internal/1',
+      MY_SETTING: '1',
+      // On the list, but the value is a key.
+      TERM: `ghp_${'a1B2'.repeat(9)}`,
       GIT_CONFIG_COUNT: '2',
       GIT_CONFIG_KEY_0: 'core.hooksPath',
       GIT_CONFIG_VALUE_0: '/dev/null',
@@ -204,7 +216,21 @@ describe('code Brian did not write', () => {
       UNSET: undefined,
     });
     expect(Object.keys(env).sort()).toEqual(
-      ['CI', 'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'HOME', 'HTTPS_PROXY', 'LANG', 'NO_PROXY', 'NVM_DIR', 'PATH'].sort(),
+      [
+        'CI',
+        'CLAUDE_CONFIG_DIR',
+        'GIT_CONFIG_COUNT',
+        'GIT_CONFIG_KEY_0',
+        'GIT_CONFIG_VALUE_0',
+        'HOME',
+        'HTTPS_PROXY',
+        'LANG',
+        'LC_ALL',
+        'NODE_EXTRA_CA_CERTS',
+        'NO_PROXY',
+        'NVM_DIR',
+        'PATH',
+      ].sort(),
     );
   });
 

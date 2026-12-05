@@ -77,23 +77,44 @@ export function cliBaseEnv(path: string): NodeJS.ProcessEnv {
   return env;
 }
 
-/** Variable names that hold a credential, or a handle to one (the ssh agent's socket signs with your keys). */
-const CREDENTIAL_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|(^|_)KEY(_|$)|AUTH|_PAT$|^SSH_AGENT_PID$/i;
+/**
+ * The variables code Brian did not write is started with, by name. Everything else in Brian's
+ * environment stays behind. They are what a build or a test run needs to find its tools and behave
+ * as it does in a terminal: where things are, the locale, the certificates to trust, the proxy,
+ * and the folders of the version managers.
+ */
+const PASSED_ON: ReadonlySet<string> = new Set([
+  ...['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'PWD', 'SHLVL'],
+  ...['LANG', 'LANGUAGE', 'TZ', 'TERM', 'COLORTERM', 'COLUMNS', 'LINES', 'NO_COLOR', 'FORCE_COLOR', 'CI', '__CF_USER_TEXT_ENCODING'],
+  ...['NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE'],
+  ...['NVM_DIR', 'NVM_BIN', 'NVM_INC', 'VOLTA_HOME', 'PYENV_ROOT', 'RBENV_ROOT', 'ASDF_DIR', 'ASDF_DATA_DIR', 'RUSTUP_HOME', 'CARGO_HOME'],
+  ...['GOPATH', 'GOROOT', 'GOBIN', 'JAVA_HOME', 'PNPM_HOME', 'BUN_INSTALL', 'COREPACK_HOME', 'DEVELOPER_DIR', 'SDKROOT'],
+  ...['HOMEBREW_PREFIX', 'HOMEBREW_CELLAR', 'HOMEBREW_REPOSITORY'],
+  // Set by Brian for the run itself: the command-line tool's own folder for this account, and no self-update.
+  ...['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'DISABLE_AUTOUPDATER'],
+]);
+/** Passed on by pattern: the locale settings, Brian's git settings (`GIT_CONFIG_KEY_n`), and the proxy the tools need to reach the network at all. */
+const PASSED_ON_PATTERN = /^(LC_[A-Z]+|GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+)|(https?|all|no)_proxy)$/i;
 
 /**
- * The same environment without credentials, for code Brian did not write: an agent working in a
- * checkout of someone's branch, and a repository's setup, test and lint commands. A variable goes
- * when its name says it is a credential (`GH_TOKEN`, `NPM_TOKEN`, `AWS_SECRET_ACCESS_KEY`,
- * `SSH_AUTH_SOCK`) or its value has the shape of a known key. Brian's own git settings
- * (`GIT_CONFIG_KEY_n`) and the proxy variables stay. Brian's own `gh`, `git` and `aws` calls do not use this.
+ * The environment for code Brian did not write: an agent working in a checkout of someone's
+ * branch, and a repository's setup, test and lint commands. Only the variables named above are
+ * passed on, so a token, a database address or anything else that happens to be in Brian's
+ * environment is not there for a test script to read, whatever it is called. A listed variable
+ * whose value has the shape of a known key is dropped too. Brian's own `gh`, `git` and `aws`
+ * calls do not use this.
+ *
+ * A command that needs another variable can set it itself (`DATABASE_URL=... npm test`); the
+ * command is the user's own text.
  */
-export function withoutCredentials(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function envForUntrustedCode(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(env)) {
     if (value === undefined) continue;
-    // Kept whatever they hold: Brian's git settings, and the proxy the tools need to reach the network at all.
-    const kept = name.startsWith('GIT_CONFIG_') || /^(https?|all|no)_proxy$/i.test(name);
-    if (!kept && (CREDENTIAL_NAME.test(name) || redactSecrets(value, { code: true }) !== value)) continue;
+    if (!PASSED_ON.has(name) && !PASSED_ON_PATTERN.test(name)) continue;
+    // Brian's git settings and the proxy are kept whatever they hold: git fails on a missing value, and the tools need the proxy.
+    const asIs = /^GIT_CONFIG_/.test(name) || /_proxy$/i.test(name);
+    if (!asIs && redactSecrets(value, { code: true }) !== value) continue;
     out[name] = value;
   }
   return out;

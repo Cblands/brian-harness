@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { z } from 'zod';
 import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
 import { serializeForCli } from '../chat/transcript';
-import { cliBaseEnv, directLoopback, which, withoutCredentials } from '../platform/shellEnv';
+import { cliBaseEnv, directLoopback, which, envForUntrustedCode } from '../platform/shellEnv';
 import { windowsFromUnified } from '../usage/planUsage';
 import { runCapture, runNdjson } from './cliRunner';
 import { cliExitEvent, errorEventFromText } from './errors';
@@ -415,7 +415,7 @@ export class ClaudeCliBackend implements ChatBackend {
       // Auto memory is kept per repository and loaded into later runs: a run that read a hostile
       // pull request must not be able to leave notes for the next one.
       // The run works in a checkout of someone's branch: it gets no credentials from Brian's environment.
-      env: { ...withoutCredentials(await this.env(account)), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
+      env: { ...envForUntrustedCode(await this.env(account)), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
       cwd: opts.cwd,
       stdin: opts.prompt,
       signal,

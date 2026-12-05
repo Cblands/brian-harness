@@ -4,7 +4,7 @@ import { rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { toolchainDirs } from '../backends/codexSandbox';
-import { withoutCredentials } from '../platform/shellEnv';
+import { envForUntrustedCode } from '../platform/shellEnv';
 
 /**
  * The sandbox a repository's commands run in (setup, lint, tests).
@@ -191,7 +191,7 @@ export function sandboxedCommand(o: {
   if (!cwd) throw new Error(`${o.cwd} does not exist`);
   const userHome = o.home ?? homedir();
   const dirs = ensureSandboxDirs(o.cwd);
-  const clean = withoutCredentials(o.base);
+  const clean = envForUntrustedCode(o.base);
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(clean)) {
     // Without outbound network a proxy is no use, and the command is not told about one that runs on this Mac.

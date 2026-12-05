@@ -178,6 +178,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   raise it in **Settings › Autonomy** Brian runs no repository command. A pipeline's fix stage
   pauses, and an on-call fix fails, for a repository that has commands. A setup command that
   needs a credential (a private registry) no longer works.
+- **Agents and repository commands get a named list of variables**: they started with everything
+  in Brian's environment except variables that looked like credentials, so a database address or
+  a cloud profile in your shell was there for a pull request's test script to read. They now get
+  only the variables a build needs (paths, locale, certificates, proxy, version managers). A test
+  command that needs another variable has to set it itself: `DATABASE_URL=... npm test`.
 ### Added
 - **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
   usage record and every agent and pipeline run and never deleted one, so the database grew with
