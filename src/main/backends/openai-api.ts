@@ -1,4 +1,4 @@
-import OpenAI from 'openai';
+import type OpenAI from 'openai';
 import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
 import {
   MAX_TOOL_CALLS,
@@ -34,8 +34,10 @@ export class OpenAIApiBackend implements ChatBackend {
 
   constructor(private readonly ctx: BackendContext) {}
 
-  private client(account: Account, secret: string | null): OpenAI {
-    return new OpenAI({ apiKey: apiKeyFor(account, secret), baseURL: apiBaseUrl(account), maxRetries: 1 });
+  /** The SDK is loaded by the first call that needs it, not when the app starts (docs/architecture.md, "Startup"). */
+  private async client(account: Account, secret: string | null): Promise<OpenAI> {
+    const { default: Sdk } = await import('openai');
+    return new Sdk({ apiKey: apiKeyFor(account, secret), baseURL: apiBaseUrl(account), maxRetries: 1 });
   }
 
   async availability() {
@@ -45,10 +47,11 @@ export class OpenAIApiBackend implements ChatBackend {
   async loginState(account: Account, secret: string | null): Promise<LoginState> {
     if (!secret && account.providerBuiltin) return { status: 'logged_out', detail: 'No API key' };
     try {
-      await this.client(account, secret).models.list();
+      await (await this.client(account, secret)).models.list();
       return { status: 'logged_in', detail: secret ? 'API key valid' : 'Endpoint reachable (no key)' };
     } catch (e) {
-      if (e instanceof OpenAI.AuthenticationError || e instanceof OpenAI.PermissionDeniedError) {
+      const { AuthenticationError, PermissionDeniedError } = await import('openai');
+      if (e instanceof AuthenticationError || e instanceof PermissionDeniedError) {
         return { status: 'logged_out', detail: e.message };
       }
       return { status: 'unknown', detail: e instanceof Error ? e.message : String(e) };
@@ -56,7 +59,7 @@ export class OpenAIApiBackend implements ChatBackend {
   }
 
   async listModels(account: Account, secret: string | null): Promise<ModelInfo[]> {
-    const client = this.client(account, secret);
+    const client = await this.client(account, secret);
     const known = new Map(this.ctx.knownModels(account.provider).map((m) => [m.id, m]));
     const out: ModelInfo[] = [];
     for await (const m of client.models.list()) {
@@ -84,7 +87,7 @@ export class OpenAIApiBackend implements ChatBackend {
     const model = req.model ?? DEFAULT_OPENAI_MODEL;
     let client: OpenAI;
     try {
-      client = this.client(req.account, req.secret);
+      client = await this.client(req.account, req.secret);
     } catch (e) {
       yield { type: 'error', kind: 'auth', message: (e as Error).message };
       return;
@@ -207,7 +210,7 @@ export class OpenAIApiBackend implements ChatBackend {
         return;
       }
     } catch (e) {
-      yield openaiErrorEvent(e);
+      yield await openaiErrorEvent(e);
     }
   }
 
@@ -295,12 +298,12 @@ export class OpenAIApiBackend implements ChatBackend {
         return;
       }
     } catch (e) {
-      yield openaiErrorEvent(e);
+      yield await openaiErrorEvent(e);
     }
   }
 }
 
-export function openaiErrorEvent(e: unknown): StreamEvent {
+export async function openaiErrorEvent(e: unknown): Promise<StreamEvent> {
   // insufficient_quota is a billing wall, not a transient limit: cool down for an hour.
-  return sdkErrorEvent(e, OpenAI, { resetsAt: (limit) => (limit.code === 'insufficient_quota' ? Date.now() + 3_600_000 : null) });
+  return sdkErrorEvent(e, (await import('openai')).default, { resetsAt: (limit) => (limit.code === 'insufficient_quota' ? Date.now() + 3_600_000 : null) });
 }

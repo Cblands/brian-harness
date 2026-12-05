@@ -5,14 +5,19 @@ import { redactSecrets } from '@shared/redact';
 
 const FALLBACK_DIRS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'];
 
-let resolvedPath: string | null = null;
+let resolvedPath: Promise<string> | null = null;
 
 /**
  * Apps launched from Finder get a minimal PATH, so `claude`/`codex` (Homebrew, nvm) are
- * invisible. Ask the user's login shell once for its PATH and merge it with ours.
+ * invisible. Ask the user's login shell once for its PATH and merge it with ours. The promise is
+ * kept, not the answer: several services ask during startup, before the shell has replied, and a
+ * login shell that runs the user's profile is slow to start.
  */
-export async function resolveShellPath(): Promise<string> {
-  if (resolvedPath) return resolvedPath;
+export function resolveShellPath(): Promise<string> {
+  return (resolvedPath ??= askShell());
+}
+
+async function askShell(): Promise<string> {
   const shell = process.env.SHELL || '/bin/zsh';
   const fromShell = await new Promise<string>((resolve) => {
     execFile(shell, ['-ilc', 'printf "__PATH__%s__PATH__" "$PATH"'], { timeout: 5000 }, (err, stdout) => {
@@ -21,8 +26,7 @@ export async function resolveShellPath(): Promise<string> {
     });
   });
   const parts = [...fromShell.split(delimiter), ...(process.env.PATH ?? '').split(delimiter), ...FALLBACK_DIRS].filter(Boolean);
-  resolvedPath = [...new Set(parts)].join(delimiter);
-  return resolvedPath;
+  return [...new Set(parts)].join(delimiter);
 }
 
 export async function which(command: string, path: string): Promise<string | null> {

@@ -34,6 +34,16 @@ The main window and the menu-bar popover load the same renderer bundle; the popo
 page opened with `#popover` in its URL. Closing the main window hides it, and the app keeps running
 in the menu bar.
 
+**Startup.** The time from launch to a painted window is spent on the main process's thread, so
+two things are kept off it. The main window is made right after `wireCore` (which opens the
+database and sets the theme), before the other services are built: its process starts while they
+are. The page cannot run ahead of them, because the function that builds them does not yield and
+the same thread serves the page's files and answers its IPC calls. And the large SDKs (`openai`,
+`@anthropic-ai/sdk`, the MCP SDK, the AWS SDK, `linkedom`) are loaded by the first call that needs
+one, with `await import(...)` where they are used; a static import of one would be evaluated
+before the window exists. `test/startup.test.ts` fails on such an import (`import type` is free).
+`e2e/perf/startup.mjs` measures the result.
+
 The renderer never touches the database, the network or the file system. Anything it needs goes
 through an IPC channel, and anything that must be recorded (usage, activity events, audit rows) is
 written by the main process at the point where the action completes.

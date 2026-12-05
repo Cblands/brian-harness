@@ -1,4 +1,4 @@
-import Anthropic from '@anthropic-ai/sdk';
+import type Anthropic from '@anthropic-ai/sdk';
 import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
 import { saveProducedFile } from './files';
 import { cachedSystem, withBreakpoints } from './anthropicCache';
@@ -45,8 +45,10 @@ export class AnthropicApiBackend implements ChatBackend {
 
   constructor(private readonly ctx: BackendContext) {}
 
-  private client(account: Account, secret: string | null): Anthropic {
-    return new Anthropic({ apiKey: apiKeyFor(account, secret), baseURL: apiBaseUrl(account), maxRetries: 1 });
+  /** The SDK is loaded by the first call that needs it, not when the app starts (docs/architecture.md, "Startup"). */
+  private async client(account: Account, secret: string | null): Promise<Anthropic> {
+    const { default: Sdk } = await import('@anthropic-ai/sdk');
+    return new Sdk({ apiKey: apiKeyFor(account, secret), baseURL: apiBaseUrl(account), maxRetries: 1 });
   }
 
   async availability() {
@@ -56,10 +58,11 @@ export class AnthropicApiBackend implements ChatBackend {
   async loginState(account: Account, secret: string | null): Promise<LoginState> {
     if (!secret && account.providerBuiltin) return { status: 'logged_out', detail: 'No API key' };
     try {
-      await this.client(account, secret).models.list({ limit: 1 });
+      await (await this.client(account, secret)).models.list({ limit: 1 });
       return { status: 'logged_in', detail: 'API key valid' };
     } catch (e) {
-      if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) {
+      const { AuthenticationError, PermissionDeniedError } = await import('@anthropic-ai/sdk');
+      if (e instanceof AuthenticationError || e instanceof PermissionDeniedError) {
         return { status: 'logged_out', detail: e.message };
       }
       return { status: 'unknown', detail: e instanceof Error ? e.message : String(e) };
@@ -67,7 +70,7 @@ export class AnthropicApiBackend implements ChatBackend {
   }
 
   async listModels(account: Account, secret: string | null): Promise<ModelInfo[]> {
-    const client = this.client(account, secret);
+    const client = await this.client(account, secret);
     const known = new Map(this.ctx.knownModels(account.provider).map((m) => [m.id, m]));
     const out: ModelInfo[] = [];
     for await (const m of client.models.list()) {
@@ -98,7 +101,8 @@ export class AnthropicApiBackend implements ChatBackend {
   async countTokens(req: TurnRequest): Promise<number | null> {
     try {
       const model = req.model ?? DEFAULT_ANTHROPIC_MODEL;
-      const r = await this.client(req.account, req.secret).beta.messages.countTokens({
+      const client = await this.client(req.account, req.secret);
+      const r = await client.beta.messages.countTokens({
         model,
         messages: toAnthropicMessages(req.history, req.prompt, req.context),
         ...(req.system ? { system: req.system } : {}),
@@ -116,7 +120,7 @@ export class AnthropicApiBackend implements ChatBackend {
     const model = req.model ?? DEFAULT_ANTHROPIC_MODEL;
     let client: Anthropic;
     try {
-      client = this.client(req.account, req.secret);
+      client = await this.client(req.account, req.secret);
     } catch (e) {
       yield { type: 'error', kind: 'auth', message: (e as Error).message };
       return;
@@ -225,11 +229,11 @@ export class AnthropicApiBackend implements ChatBackend {
         return;
       }
     } catch (e) {
-      yield anthropicErrorEvent(e);
+      yield await anthropicErrorEvent(e);
     }
   }
 }
 
-export function anthropicErrorEvent(e: unknown): StreamEvent {
-  return sdkErrorEvent(e, Anthropic);
+export async function anthropicErrorEvent(e: unknown): Promise<StreamEvent> {
+  return sdkErrorEvent(e, (await import('@anthropic-ai/sdk')).default);
 }

@@ -5,7 +5,6 @@ import { isIP, type LookupFunction } from 'node:net';
 import { pipeline } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { Readability } from '@mozilla/readability';
-import { parseHTML } from 'linkedom';
 
 export const WEB_FETCH_MAX_CHARS = 50_000;
 const MAX_REDIRECTS = 5;
@@ -122,8 +121,10 @@ function get(url: URL, signal: AbortSignal, checked: LookupFunction): Promise<In
 }
 
 /** Readable text of an HTML page (Readability, falling back to stripped text). */
-export function extractReadable(html: string, url: string): { title: string; text: string } {
+export async function extractReadable(html: string, url: string): Promise<{ title: string; text: string }> {
   try {
+    // The HTML parser is loaded by the first page fetched, not when the app starts.
+    const { parseHTML } = await import('linkedom');
     const { document } = parseHTML(html);
     const article = new Readability(document as unknown as Document, { charThreshold: 200 }).parse();
     if (article?.textContent?.trim()) return { title: article.title ?? '', text: tidy(article.textContent) };
@@ -169,7 +170,7 @@ export async function webFetch(raw: string, opts: { signal?: AbortSignal; resolv
       const body = await readCapped(res);
       let out: string;
       if (/html/i.test(type) || /^\s*<(!doctype|html)/i.test(body)) {
-        const r = extractReadable(body, url.toString());
+        const r = await extractReadable(body, url.toString());
         out = `# ${r.title || url}\n${url}\n\n${r.text}`;
       } else if (/^(text\/|application\/(json|xml|.*\+json|.*\+xml))/i.test(type) || !type) {
         out = `${url}\n\n${body}`;

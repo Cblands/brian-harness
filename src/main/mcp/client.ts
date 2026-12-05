@@ -1,8 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { auth, UnauthorizedError, type OAuthClientProvider, type OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
-import { getDefaultEnvironment, StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import type { OAuthClientProvider, OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { z } from 'zod';
 import { mcpTaskKind, mcpToolName, type McpEnvVar, type McpServerInfo, type McpToolEntry, type McpTransport } from '@shared/mcp';
@@ -17,6 +15,25 @@ import type { KeyedSecrets } from '../providers/secrets';
 import type { ToolRegistry } from '../tools/registry';
 
 const CONNECT_TIMEOUT_MS = 30_000;
+
+/** The MCP SDK's client half is loaded by the first connection or sign-in, not when the app starts (docs/architecture.md, "Startup"). */
+async function importSdk() {
+  const [{ Client }, { auth, UnauthorizedError }, { getDefaultEnvironment, StdioClientTransport }, { StreamableHTTPClientTransport }] = await Promise.all([
+    import('@modelcontextprotocol/sdk/client/index.js'),
+    import('@modelcontextprotocol/sdk/client/auth.js'),
+    import('@modelcontextprotocol/sdk/client/stdio.js'),
+    import('@modelcontextprotocol/sdk/client/streamableHttp.js'),
+  ]);
+  return { Client, auth, UnauthorizedError, getDefaultEnvironment, StdioClientTransport, StreamableHTTPClientTransport };
+}
+/** The loaded SDK, for the code that cannot wait for it. Null until something has connected. */
+let sdk: Awaited<ReturnType<typeof importSdk>> | null = null;
+const loadSdk = async () => (sdk ??= await importSdk());
+
+/** The SDK's "needs a sign-in" error. The SDK calls the code that throws it, so it is loaded by then. */
+function unauthorized(message: string): Error {
+  return sdk ? new sdk.UnauthorizedError(message) : new Error(message);
+}
 const SECRET_ENV = /token|key|secret|password|credential|auth/i;
 
 export interface McpServerInput {
@@ -105,7 +122,7 @@ class BrianOAuthProvider implements OAuthClientProvider {
     const client = this.authState.client;
     // Registration only happens during an interactive Log in (with the real redirect URI);
     // a background connect to a server that wants auth just reports "needs login".
-    if (!client && !this.interactive) throw new UnauthorizedError('Log in required');
+    if (!client && !this.interactive) throw unauthorized('Log in required');
     if (!client) return undefined;
     const secret = this.secrets.get(this.key('client_secret'));
     return { ...(client as OAuthClientInformationMixed), ...(secret ? { client_secret: secret } : {}) };
@@ -132,7 +149,7 @@ class BrianOAuthProvider implements OAuthClientProvider {
 
   redirectToAuthorization(url: URL): void {
     // Background connects never open a browser; they surface "needs login" instead.
-    if (!this.interactive) throw new UnauthorizedError('Log in required');
+    if (!this.interactive) throw unauthorized('Log in required');
     this.interactive.open(url);
   }
 
@@ -338,6 +355,7 @@ export class McpClients {
     const s = this.row(id);
     repos.mcpServers.update(id, { status: 'connecting', lastError: null });
     this.deps.onChanged();
+    const { Client, StdioClientTransport, StreamableHTTPClientTransport, getDefaultEnvironment } = await loadSdk();
     const client = new Client({ name: 'brian', version: '0.1.0' });
     try {
       if (s.transport === 'stdio') {
@@ -431,6 +449,7 @@ export class McpClients {
       },
     });
     try {
+      const { auth } = await loadSdk();
       const first = await auth(provider, { serverUrl: s.url, fetchFn: oauthFetch });
       if (first === 'REDIRECT') {
         const code = await loopback.waitForCode();
@@ -691,7 +710,7 @@ function validate(s: { name: string; transport: McpTransport; command?: string |
 }
 
 function isAuthError(e: unknown): boolean {
-  if (e instanceof UnauthorizedError) return true;
+  if (sdk && e instanceof sdk.UnauthorizedError) return true;
   const m = e instanceof Error ? e.message : String(e);
   return /\b401\b|unauthori[sz]ed|invalid_token|invalid_grant/i.test(m);
 }

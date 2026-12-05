@@ -2,9 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import type { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import type { McpLaunch } from '../backends/types';
 import type { ToolCtx, ToolRegistry } from '../tools/registry';
 
@@ -23,6 +21,17 @@ interface Session {
   calls: number;
   maxCalls: number | null;
 }
+
+/** The MCP SDK's server half is loaded by the first request, not when the app starts (docs/architecture.md, "Startup"). */
+async function loadSdk() {
+  const [{ Server }, { StreamableHTTPServerTransport }, { CallToolRequestSchema, ListToolsRequestSchema }] = await Promise.all([
+    import('@modelcontextprotocol/sdk/server/index.js'),
+    import('@modelcontextprotocol/sdk/server/streamableHttp.js'),
+    import('@modelcontextprotocol/sdk/types.js'),
+  ]);
+  return { Server, StreamableHTTPServerTransport, CallToolRequestSchema, ListToolsRequestSchema };
+}
+type Sdk = Awaited<ReturnType<typeof loadSdk>>;
 
 /** The largest request body the bridge reads. */
 const MAX_BODY = 2_000_000;
@@ -128,8 +137,9 @@ export class McpBridge {
     } catch {
       return send(400, 'bad json');
     }
-    const server = this.mcpServer(session);
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    const sdk = await loadSdk();
+    const server = this.mcpServer(session, sdk);
+    const transport = new sdk.StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => void server.close());
     try {
       await server.connect(transport);
@@ -140,14 +150,14 @@ export class McpBridge {
   }
 
   /** The MCP side of one request: this session's tools and nothing else. */
-  private mcpServer(session: Session): Server {
-    const server = new Server({ name: 'brian', version: '1.0.0' }, { capabilities: { tools: {} } });
-    server.setRequestHandler(ListToolsRequestSchema, () => ({
+  private mcpServer(session: Session, sdk: Sdk): Server {
+    const server = new sdk.Server({ name: 'brian', version: '1.0.0' }, { capabilities: { tools: {} } });
+    server.setRequestHandler(sdk.ListToolsRequestSchema, () => ({
       tools: this.deps.registry
         .specs([...session.tools])
         .map((t) => ({ name: t.name, description: t.description, inputSchema: { type: 'object', ...t.inputSchema } as { type: 'object' } })),
     }));
-    server.setRequestHandler(CallToolRequestSchema, async (req) => {
+    server.setRequestHandler(sdk.CallToolRequestSchema, async (req) => {
       const { name } = req.params;
       const r = !session.tools.has(name)
         ? { output: `Tool ${name} is not enabled for this turn`, isError: true }

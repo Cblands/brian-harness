@@ -66,14 +66,18 @@ else
 // what later stages need. The order of the calls is the order the services have always been built,
 // started and scheduled in: keep it when adding a stage.
 app.whenReady().then(() => {
-  // Packaged builds get the crane from the bundle's .icns; dev runs borrow the source PNG.
-  if (!app.isPackaged) app.dock?.setIcon(join(__dirname, '../../build/icon.png'));
   serveAppPage(paths.rendererDir);
   hardenBrowser({ rendererUrl });
 
   // ---- Core, inbox, chat ----
   const core = wireCore({ procs });
   const windows = mainWindowController({ paths, rendererUrl, push: core.push, hidePopover: () => tray.hidePopover(), isQuitting: () => quitting });
+  // The window is made as soon as the theme is known (wireCore sets it), so that its process starts
+  // while the services below are built. Its page cannot run before they are: this function does
+  // not yield, and the page's files and its IPC calls are both answered by this thread.
+  windows.create();
+  // Packaged builds get the crane from the bundle's .icns; dev runs borrow the source PNG.
+  if (!app.isPackaged) app.dock?.setIcon(join(__dirname, '../../build/icon.png'));
   // Questions only the main process asks: approvals of writes and the calls a page must not make on its own word.
   const confirms = createConfirm({ focusedMain: () => windows.focusedMain() });
   const dialogs = createDialogs();
@@ -195,7 +199,7 @@ app.whenReady().then(() => {
     oncallChanged: oncall.oncallChanged,
   });
 
-  // ---- IPC, window ----
+  // ---- IPC ----
   wireIpc({
     core,
     windows,
@@ -229,7 +233,6 @@ app.whenReady().then(() => {
     setup,
   });
 
-  windows.create();
   inbox.changed(true);
   usageSync.schedule();
   rescheduleGitHub();

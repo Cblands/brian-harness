@@ -302,6 +302,24 @@ should print 0. On views with little data in them:
 | Settings › Autonomy, Repos | 8 | 0 |
 | Chat, which lists conversations | 12 | 11 |
 
+```sh
+node e2e/perf/startup.mjs                # 7 launches; time from process start to a painted window
+```
+
+`startup.mjs` starts the app, waits for its window to paint, quits, and prints the median over the
+launches of the time since the process started. It starts the app directly, because Playwright
+holds an app back until it has attached. On an M1 with 8 GB, with a profile that has no accounts:
+
+| Time since the process started | SDKs loaded at startup, window made last | SDKs loaded on first use, window made first |
+| --- | --- | --- |
+| The main bundle has been evaluated | 263 ms | 153 ms |
+| The window has been made | 480 ms | 275 ms |
+| Its page has started to load | 496 ms | 285 ms |
+| Its page has painted | 656 ms | 513 ms |
+
+The first two rows are not printed by the script; they came from timestamps added to the built
+bundle by hand.
+
 ## Environment variables
 
 Brian reads the variables below. Those marked "test builds" are ignored unless `BRIAN_TEST=1`, so

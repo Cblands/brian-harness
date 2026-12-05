@@ -1,7 +1,7 @@
 import { lstat, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
-import Anthropic, { toFile } from '@anthropic-ai/sdk';
+import type Anthropic from '@anthropic-ai/sdk';
 import {
   SKILL_NAME_RE,
   parseSkillMarkdown,
@@ -138,7 +138,8 @@ export class SkillsService {
       if (target.startsWith('anthropic:')) {
         if (account.kind !== 'api' || account.family !== 'anthropic' || !account.providerBuiltin)
           throw new Error('Custom skills upload to the Anthropic API with a built-in Anthropic API-key account');
-        const client = this.client(account);
+        const client = await this.client(account);
+        const { toFile } = await import('@anthropic-ai/sdk');
         const files = await Promise.all(allFiles(s).map((f) => toFile(Buffer.from(f.content, 'utf8'), `${s.name}/${f.path}`)));
         if (prev?.remoteId) {
           const v = await client.skills.versions.create(prev.remoteId, { files });
@@ -163,7 +164,7 @@ export class SkillsService {
     const sync = s.syncs.find((x) => x.target === target);
     if (sync?.remoteId && target.startsWith('anthropic:')) {
       try {
-        const client = this.client(this.account(target));
+        const client = await this.client(this.account(target));
         // A skill can only be deleted once its versions are gone.
         for await (const v of client.skills.versions.list(sync.remoteId)) await client.skills.versions.delete(v.id, { skill_id: sync.remoteId });
         await client.skills.delete(sync.remoteId);
@@ -239,7 +240,8 @@ export class SkillsService {
     if (!account || account.kind !== 'api' || account.family !== 'anthropic' || !account.providerBuiltin)
       throw new Error('Pick a built-in Anthropic API-key account');
     const out: { id: string; name: string }[] = [];
-    for await (const s of this.client(account).skills.list({ source: 'anthropic' })) out.push({ id: s.id, name: s.display_name || s.id });
+    const client = await this.client(account);
+    for await (const s of client.skills.list({ source: 'anthropic' })) out.push({ id: s.id, name: s.display_name || s.id });
     this.repos.settings.set('skills_anthropic_cache', JSON.stringify(out));
     this.deps.onChanged();
     return this.options();
@@ -328,10 +330,13 @@ export class SkillsService {
     return a;
   }
 
-  private client(account: Account): Pick<Anthropic, 'skills'> {
+  /** The SDK is loaded by the first upload or listing, not when the app starts. */
+  private async client(account: Account): Promise<Pick<Anthropic, 'skills'>> {
     const key = this.deps.apiKey(account.id);
     if (!key) throw new Error(`${account.label} has no API key`);
-    return this.deps.anthropic ? this.deps.anthropic(key) : new Anthropic({ apiKey: key, maxRetries: 1 });
+    if (this.deps.anthropic) return this.deps.anthropic(key);
+    const { default: Sdk } = await import('@anthropic-ai/sdk');
+    return new Sdk({ apiKey: key, maxRetries: 1 });
   }
 
   private anthropicCache(): { id: string; name: string }[] {

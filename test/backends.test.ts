@@ -258,11 +258,11 @@ describe('error classification', () => {
 
   // 402 is "no credits" on Anthropic and on OpenAI-compatible providers such as OpenRouter. It is
   // the account's problem, so the turn moves to the next account instead of ending.
-  it('HTTP 402 from either SDK is an account error', () => {
+  it('HTTP 402 from either SDK is an account error', async () => {
     const body = { error: { message: 'Insufficient credits' } };
-    expect(openaiErrorEvent(OpenAI.APIError.generate(402, body, undefined, new Headers()))).toMatchObject({ type: 'error', kind: 'auth' });
-    expect(anthropicErrorEvent(Anthropic.APIError.generate(402, body, undefined, new Headers()))).toMatchObject({ type: 'error', kind: 'auth' });
-    expect(openaiErrorEvent(OpenAI.APIError.generate(500, body, undefined, new Headers()))).toMatchObject({ type: 'error', kind: 'other' });
+    expect(await openaiErrorEvent(OpenAI.APIError.generate(402, body, undefined, new Headers()))).toMatchObject({ type: 'error', kind: 'auth' });
+    expect(await anthropicErrorEvent(Anthropic.APIError.generate(402, body, undefined, new Headers()))).toMatchObject({ type: 'error', kind: 'auth' });
+    expect(await openaiErrorEvent(OpenAI.APIError.generate(500, body, undefined, new Headers()))).toMatchObject({ type: 'error', kind: 'other' });
   });
 });
 

@@ -12,6 +12,14 @@ export default defineConfig({
   main: {
     define: release,
     resolve: { alias: { '@shared': resolve('src/shared') } },
+    // The SDKs the main process loads on first use (`await import('openai')`) are loaded with
+    // `require`, as its other modules are. The two whose export is a function need the `auto`
+    // interop: the default one copies the export's properties and fails on theirs.
+    build: {
+      rollupOptions: {
+        output: { dynamicImportInCjs: false, interop: (id) => (id === 'openai' || id === '@anthropic-ai/sdk' ? 'auto' : 'default') },
+      },
+    },
   },
   preload: {
     define: release,

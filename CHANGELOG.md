@@ -205,6 +205,13 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   statements and 36 ms to 8 and 1.3 ms. A PR poll writes its rows in one transaction. Three
   lookups that read a whole table now use an index: unfinished messages at startup, alerts
   closed in the last day, and the agent runs the Inbox shows.
+- **The window opens sooner**: Brian loaded every SDK it can use (OpenAI, Anthropic, MCP, AWS, the
+  HTML parser) before it made its window, and made the window after every service was built. An
+  SDK is now loaded by the first call that needs it, and the window is made first. From launch
+  to a painted window went from 656 ms to 513 ms; the window's page starts loading at 285 ms
+  instead of 496 ms. Brian also started a login shell to read your `PATH` for every service that
+  asked before the first shell had answered, five shells in one launch when the shell took half a
+  second; it now starts one.
 - **Each database statement is compiled once**: Brian compiled a statement's SQL again every
   time it ran it, and for a lookup by key that cost several times what running it did. A
   statement is now compiled the first time it is used and kept. On a database on disk, 1,000

@@ -2,16 +2,8 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import {
-  CloudWatchLogsClient,
-  DescribeLogGroupsCommand,
-  FilterLogEventsCommand,
-  GetQueryResultsCommand,
-  StartQueryCommand,
-  StopQueryCommand,
-} from '@aws-sdk/client-cloudwatch-logs';
-import { CloudWatchClient, GetMetricDataCommand } from '@aws-sdk/client-cloudwatch';
-import { fromIni } from '@aws-sdk/credential-providers';
+import type { CloudWatchLogsClient } from '@aws-sdk/client-cloudwatch-logs';
+import type { CloudWatchClient } from '@aws-sdk/client-cloudwatch';
 import type { AwsEnv, OnCallStatus } from '@shared/oncall';
 import type { ToolDef } from '../../tools/registry';
 import { NeedsLoginError, truncateResult, type LogSource, type SourceHealthInfo } from './types';
@@ -76,6 +68,17 @@ interface Clients {
   metrics: CloudWatchClient;
 }
 
+/** The AWS SDK is loaded by the first call to AWS, not when the app starts (docs/architecture.md, "Startup"). */
+async function loadSdk() {
+  const [logs, metrics, credentials] = await Promise.all([
+    import('@aws-sdk/client-cloudwatch-logs'),
+    import('@aws-sdk/client-cloudwatch'),
+    import('@aws-sdk/credential-providers'),
+  ]);
+  return { logs, metrics, credentials };
+}
+type Sdk = Awaited<ReturnType<typeof loadSdk>>;
+
 export interface CloudWatchDeps {
   envs(): AwsEnv[];
   /** An env's credentials need a login (SSO expired), or work again. */
@@ -129,7 +132,9 @@ export class CloudWatchSource implements LogSource {
 
   /** A cheap call per environment (Settings › On-call "Check"). */
   async check(): Promise<OnCallStatus['aws']> {
-    await Promise.all(this.deps.envs().map((e) => this.call(e.label, (c) => c.logs.send(new DescribeLogGroupsCommand({ limit: 1 }))).catch(() => {})));
+    await Promise.all(
+      this.deps.envs().map((e) => this.call(e.label, (c, _e, aws) => c.logs.send(new aws.logs.DescribeLogGroupsCommand({ limit: 1 }))).catch(() => {})),
+    );
     return this.envHealth();
   }
 
@@ -149,25 +154,26 @@ export class CloudWatchSource implements LogSource {
     return e;
   }
 
-  private clientsFor(e: AwsEnv): Clients {
+  private clientsFor(e: AwsEnv, aws: Sdk): Clients {
     const key = `${e.label}|${e.profile}|${e.region}`;
     let c = this.clients.get(key);
     if (!c) {
       // fromIni resolves SSO profiles (sso_session or legacy) itself; ignoreCache re-reads ~/.aws after edits.
-      const credentials = fromIni({ profile: e.profile, ignoreCache: true });
+      const credentials = aws.credentials.fromIni({ profile: e.profile, ignoreCache: true });
       c = {
-        logs: new CloudWatchLogsClient({ region: e.region, credentials, maxAttempts: 2 }),
-        metrics: new CloudWatchClient({ region: e.region, credentials, maxAttempts: 2 }),
+        logs: new aws.logs.CloudWatchLogsClient({ region: e.region, credentials, maxAttempts: 2 }),
+        metrics: new aws.metrics.CloudWatchClient({ region: e.region, credentials, maxAttempts: 2 }),
       };
       this.clients.set(key, c);
     }
     return c;
   }
 
-  private async call<T>(label: string, fn: (c: Clients, e: AwsEnv) => Promise<T>): Promise<T> {
+  private async call<T>(label: string, fn: (c: Clients, e: AwsEnv, aws: Sdk) => Promise<T>): Promise<T> {
     const e = this.env(label);
     try {
-      const out = await fn(this.clientsFor(e), e);
+      const aws = await loadSdk();
+      const out = await fn(this.clientsFor(e, aws), e, aws);
       if (this.state.get(e.label)?.health !== 'ok') {
         this.state.set(e.label, { health: 'ok', detail: null });
         this.deps.onLogin(e, false);
@@ -208,8 +214,8 @@ export class CloudWatchSource implements LogSource {
         description: 'List CloudWatch log groups in an AWS environment, optionally by name prefix (max 50).',
         inputSchema: z.object({ env, prefix: z.string().max(512).optional() }),
         run: (i) =>
-          this.call(i.env, async (c) => {
-            const r = await c.logs.send(new DescribeLogGroupsCommand({ logGroupNamePrefix: i.prefix || undefined, limit: 50 }));
+          this.call(i.env, async (c, _e, aws) => {
+            const r = await c.logs.send(new aws.logs.DescribeLogGroupsCommand({ logGroupNamePrefix: i.prefix || undefined, limit: 50 }));
             const groups = r.logGroups ?? [];
             if (!groups.length) return `No log groups${i.prefix ? ` start with "${i.prefix}"` : ''} in ${i.env}.`;
             return truncateResult(
@@ -230,13 +236,13 @@ export class CloudWatchSource implements LogSource {
           limit: z.number().int().min(1).max(1000).optional().describe('Max events (default 100)'),
         }),
         run: (i) =>
-          this.call(i.env, async (c) => {
+          this.call(i.env, async (c, _e, aws) => {
             const limit = i.limit ?? 100;
             const events: { timestamp?: number; message?: string; logStreamName?: string }[] = [];
             let nextToken: string | undefined;
             for (let page = 0; page < 10 && events.length < limit; page++) {
               const r = await c.logs.send(
-                new FilterLogEventsCommand({
+                new aws.logs.FilterLogEventsCommand({
                   logGroupName: i.logGroup,
                   filterPattern: i.pattern || undefined,
                   startTime: minutesAgo(i.startMin, now()),
@@ -260,9 +266,9 @@ export class CloudWatchSource implements LogSource {
         inputSchema: z.object({ env, logGroups: z.array(z.string().min(1).max(512)).min(1).max(20), query: z.string().min(1).max(10_000), ...window }),
         timeoutMs: 75_000,
         run: (i, ctx) =>
-          this.call(i.env, async (c) => {
+          this.call(i.env, async (c, _e, aws) => {
             const start = await c.logs.send(
-              new StartQueryCommand({
+              new aws.logs.StartQueryCommand({
                 logGroupNames: i.logGroups,
                 queryString: i.query,
                 startTime: Math.floor(minutesAgo(i.startMin, now()) / 1000),
@@ -273,7 +279,7 @@ export class CloudWatchSource implements LogSource {
             const until = Date.now() + 60_000;
             for (;;) {
               if (ctx.signal?.aborted) throw new Error('Aborted');
-              const r = await c.logs.send(new GetQueryResultsCommand({ queryId }));
+              const r = await c.logs.send(new aws.logs.GetQueryResultsCommand({ queryId }));
               if (r.status === 'Complete') {
                 const rows = (r.results ?? []).map((row) =>
                   Object.fromEntries(row.filter((f) => f.field !== '@ptr').map((f) => [f.field ?? '?', f.value ?? ''])),
@@ -286,7 +292,7 @@ export class CloudWatchSource implements LogSource {
               if (r.status === 'Failed' || r.status === 'Cancelled' || r.status === 'Timeout' || r.status === 'Unknown')
                 throw new Error(`Insights query ${r.status?.toLowerCase()}`);
               if (Date.now() > until) {
-                await c.logs.send(new StopQueryCommand({ queryId })).catch(() => {});
+                await c.logs.send(new aws.logs.StopQueryCommand({ queryId })).catch(() => {});
                 throw new Error('Insights query still running after 60 s; narrow the window or the log groups');
               }
               await new Promise((res) => setTimeout(res, this.deps.pollMs ?? 1000));
@@ -307,9 +313,9 @@ export class CloudWatchSource implements LogSource {
           ...window,
         }),
         run: (i) =>
-          this.call(i.env, async (c) => {
+          this.call(i.env, async (c, _e, aws) => {
             const r = await c.metrics.send(
-              new GetMetricDataCommand({
+              new aws.metrics.GetMetricDataCommand({
                 StartTime: new Date(minutesAgo(i.startMin, now())),
                 EndTime: new Date(minutesAgo(i.endMin ?? 0, now())),
                 ScanBy: 'TimestampAscending',
