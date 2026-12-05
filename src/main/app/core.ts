@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, nativeTheme } from 'electron';
+import { app, BrowserWindow, nativeTheme } from 'electron';
 import type { ThemePref } from '@shared/types';
 import { BackendRegistry } from '../backends/registry';
 import type { BackendContext } from '../backends/types';
@@ -32,7 +32,7 @@ export function wireCore(d: { procs: ProcessRegistry }): Core {
   // and native controls, so the CSS media queries need no extra wiring.
   nativeTheme.themeSource = (repos.settings.get('theme') as ThemePref | null) ?? 'system';
 
-  const push = new PushBus();
+  const push = new PushBus(() => BrowserWindow.getAllWindows());
   const tracker = new Tracker(db);
   const ctx: BackendContext = {
     userDataDir,

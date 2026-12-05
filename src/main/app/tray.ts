@@ -3,7 +3,9 @@ import { BrowserWindow, Menu, nativeImage, screen, Tray, type NativeImage, type 
 import { channelsArgument } from '@shared/ipc/allowlist';
 import { POPOVER_CHANNELS } from '../ipc/policy';
 import { APP_PAGE } from '../lib/appPage';
+import type { PushBus } from '../platform/push';
 import { openExternalSafe } from './openExternal';
+import { pauseWhileHidden } from './window';
 
 const POPOVER = { width: 380, height: 520 };
 const APP_NAME = 'Brian';
@@ -44,6 +46,7 @@ function trayIcon(): NativeImage {
 
 export interface TrayDeps {
   preload: string;
+  push: PushBus;
   rendererUrl: string | undefined;
   openMain(): void;
   quit(): void;
@@ -53,6 +56,8 @@ export interface TrayDeps {
 export class HarnessTray {
   private readonly tray: Tray;
   private popover: BrowserWindow | null = null;
+  /** Hides the popover and stops its pushes until it is shown again. */
+  private hide: () => void = () => {};
 
   constructor(private readonly deps: TrayDeps) {
     this.tray = new Tray(trayIcon());
@@ -79,7 +84,7 @@ export class HarnessTray {
   }
 
   hidePopover(): void {
-    this.popover?.hide();
+    if (this.popover && !this.popover.isDestroyed()) this.hide();
   }
 
   /** Makes the popover's window without showing it (the smoke suite looks at it this way). */
@@ -94,7 +99,7 @@ export class HarnessTray {
   private toggle(): void {
     const win = this.ensurePopover();
     if (win.isVisible()) {
-      win.hide();
+      this.hide();
       return;
     }
     const b = this.tray.getBounds();
@@ -105,6 +110,7 @@ export class HarnessTray {
     const y = Math.round(b.y + b.height + 4);
     win.setPosition(x, y, false);
     win.show();
+    this.deps.push.windowShown(win.id);
     win.focus();
   }
 
@@ -138,8 +144,9 @@ export class HarnessTray {
       return { action: 'deny' };
     });
     win.webContents.on('will-navigate', (e) => e.preventDefault());
+    this.hide = pauseWhileHidden(win, this.deps.push);
     win.on('blur', () => {
-      if (!win.webContents.isDevToolsOpened()) win.hide();
+      if (!win.webContents.isDevToolsOpened()) this.hide();
     });
     void win.loadURL(`${this.deps.rendererUrl ?? APP_PAGE}#popover`);
     this.popover = win;

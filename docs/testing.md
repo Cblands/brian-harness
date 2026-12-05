@@ -302,6 +302,14 @@ should print 0. On views with little data in them:
 | Settings › Autonomy, Repos | 8 | 0 |
 | Chat, which lists conversations | 12 | 11 |
 
+Its last two lines are the same 20 changes made while the window is closed, and what opening the
+window again costs:
+
+| | Hidden window is sent every push | Hidden window is sent nothing |
+| --- | --- | --- |
+| Window closed: pushes received, renders | 20, 20 (11 components each) | 0, 0 |
+| Window opened again: pushes received, renders | 0, 0 | 1, 1 |
+
 ```sh
 node e2e/perf/startup.mjs                # 7 launches; time from process start to a painted window
 ```

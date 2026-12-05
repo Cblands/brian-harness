@@ -5,6 +5,8 @@
 // On each of a few views it renames a conversation `changes` times. Every rename makes the main
 // process push `conversations:changed`, and the window loads the conversation list again, which
 // sets one field of the store. A view that does not show conversations should render nothing.
+// At the end it makes the same changes with the window closed: a hidden window should be sent
+// nothing, and one message when it is opened again.
 // The count comes from React itself: the script installs the hook React's developer tools use and
 // counts the components that did work in each commit. Like the smoke suite it runs the built app
 // on a throwaway profile (under out-smoke/perf/). docs/testing.md has the numbers it gave when it
@@ -91,6 +93,22 @@ try {
   }
   await nav('Chat');
   rows.push(await measure('Chat (shows conversations)'));
+
+  // The same changes with the window closed, which hides it. `pushes` is how many "conversations
+  // changed" messages reached the page, each of which makes it load the list again.
+  await page.evaluate(() => {
+    window.__pushes = 0;
+    window.harness.on('conversations:changed', () => window.__pushes++);
+  });
+  const pushes = () => page.evaluate(() => window.__pushes);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
+  const hidden = await measure('Chat, window closed');
+  rows.push({ ...hidden, pushes: await pushes() });
+  const before = await page.evaluate(() => ({ ...window.__renders, pushes: window.__pushes }));
+  await app.evaluate(({ app: electronApp }) => electronApp.emit('activate'));
+  await settle();
+  const after = await page.evaluate(() => ({ ...window.__renders, pushes: window.__pushes }));
+  rows.push({ view: 'Chat, window opened again', commits: after.commits - before.commits, pushes: after.pushes - before.pushes });
   for (const r of rows) console.log(JSON.stringify(r));
 } finally {
   await app.close();

@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { errorHint } from '@shared/errorHints';
 import type { JobKind, ProcessLog, ProcessRow } from '@shared/types';
 import { api, formatRelative } from '../api';
 import { useIpcQuery } from '../hooks/useIpcQuery';
+import { useVisibleInterval } from '../hooks/useVisibleInterval';
 import { StopButton } from '../components/Jobs';
 import { useData } from '../stores/data';
 
@@ -33,11 +34,8 @@ export function duration(ms: number): string {
 /** Ticks once a second while `on`. */
 export function useNow(on: boolean): number {
   const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!on) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [on]);
+  const tick = useCallback(() => setNow(Date.now()), []);
+  useVisibleInterval(tick, 1000, on);
   return now;
 }
 

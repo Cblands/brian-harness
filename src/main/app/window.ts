@@ -16,7 +16,30 @@ export interface MainWindowDeps {
   isQuitting(): boolean;
 }
 
-function createMainWindow(deps: Pick<MainWindowDeps, 'paths' | 'rendererUrl' | 'isQuitting'>): BrowserWindow {
+/**
+ * Stops a window's pushes while Brian has it hidden, and gives it what it missed when it is back
+ * (`PushBus` keeps the last of each). Returns the function that hides the window.
+ *
+ * Only Brian's own hide pauses a window. macOS also reports a window as hidden when another covers
+ * it or the display sleeps, and that is left alone: whether a window is covered must not decide
+ * what a check that reads its page sees. Any way of coming back resumes it, the system's included.
+ */
+export function pauseWhileHidden(win: BrowserWindow, push: PushBus): () => void {
+  const id = win.id;
+  const resume = () => push.windowShown(id);
+  win.on('show', resume);
+  win.on('focus', resume);
+  win.on('restore', resume);
+  win.on('closed', () => push.windowClosed(id));
+  return () => {
+    // A window that was never on screen keeps its pushes (the smoke suite reads the popover that way).
+    const onScreen = win.isVisible();
+    win.hide();
+    if (onScreen) push.windowHidden(id);
+  };
+}
+
+function createMainWindow(deps: Pick<MainWindowDeps, 'paths' | 'rendererUrl' | 'isQuitting' | 'push'>): BrowserWindow {
   const { paths, rendererUrl } = deps;
   const win = new BrowserWindow({
     width: 1200,
@@ -34,11 +57,12 @@ function createMainWindow(deps: Pick<MainWindowDeps, 'paths' | 'rendererUrl' | '
     },
   });
   win.on('ready-to-show', () => win.show());
+  const hide = pauseWhileHidden(win, deps.push);
   // Closing hides: the app keeps running in the menu bar.
   win.on('close', (e) => {
     if (!deps.isQuitting()) {
       e.preventDefault();
-      win.hide();
+      hide();
     }
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -59,6 +83,8 @@ export function mainWindowController(deps: MainWindowDeps) {
     if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createMainWindow(deps);
     deps.hidePopover();
     mainWindow.show();
+    // Said here too: the 'show' event comes from macOS and does not come while the display sleeps.
+    push.windowShown(mainWindow.id);
     mainWindow.focus();
     app.focus({ steal: true });
     if (target) {

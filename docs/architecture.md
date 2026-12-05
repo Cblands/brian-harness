@@ -230,6 +230,18 @@ window. Most push channels carry no payload and mean "this area changed, fetch i
 streaming is the exception: text deltas for a turn are merged and flushed about every 30 ms, and
 control events (a new attempt, a failover, the final message) are flushed at once and in order.
 
+A window Brian has hidden is not sent its pushes: the main window after it is closed (closing
+hides it) and the tray popover after it loses focus. Each push would make the hidden page load
+data and render it for nobody. `PushBus` keeps the last payload of each channel the window missed
+and sends those when the window is shown again, so the page catches up with one load per channel.
+This is why a push must be either "load it again" or the whole new value: a channel whose every
+message matters has to be listed in `NEVER_HELD` in `push.ts`, as `chat:event` and `app:navigate`
+are. Hide a window with the function `pauseWhileHidden` returns (`src/main/app/window.ts`), not
+with `win.hide()`. Only Brian's own hide counts; a window that is covered by another, or behind a
+sleeping display, is still sent everything. In the page, a timer that only keeps what is on
+screen fresh uses `useVisibleInterval` (`src/renderer/src/hooks/`), which stops while the page is
+hidden.
+
 **To add an invoke channel:** add its schema to `requestSchemas` and its response type to
 `InvokeResponses` in the area's file under `src/shared/ipc/`, then add the handler in the matching
 file under `src/main/ipc/handlers/`. The `Handlers` type is mapped over every channel, so a missing

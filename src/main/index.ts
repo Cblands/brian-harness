@@ -85,6 +85,7 @@ app.whenReady().then(() => {
   // (a proposal that expired while Brian was closed), and the count is written to the tray title.
   const tray = new HarnessTray({
     preload: paths.preload,
+    push: core.push,
     rendererUrl,
     openMain: () => windows.openMain(),
     quit: () => app.quit(),

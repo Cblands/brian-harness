@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { BudgetPeriod, UsageAccountSummary } from '@shared/types';
 import { api, cacheHitPct, formatRelative, formatTime, formatTokens, formatUsd } from '../api';
 import { useIpcQuery } from '../hooks/useIpcQuery';
+import { useVisibleInterval } from '../hooks/useVisibleInterval';
 import { LimitBars } from '../components/LimitBars';
 import { useData, useDataSelector } from '../stores/data';
 
@@ -10,10 +11,7 @@ export function UsageView({ focusId }: { focusId?: string }) {
   const [period, setPeriod] = useState<BudgetPeriod>('month');
   const { data: summary, reload: load } = useIpcQuery('usage:summary', { args: { period }, on: ['usage:changed', 'accounts:changed'], onError: showError });
 
-  useEffect(() => {
-    const t = setInterval(load, 60_000); // keep cooldown / reset countdowns fresh
-    return () => clearInterval(t);
-  }, [load]);
+  useVisibleInterval(load, 60_000); // keep cooldown / reset countdowns fresh
 
   const label = (id: string | null) => accounts.find((a) => a.id === id)?.label ?? '—';
   const total = summary?.accounts.reduce((n, a) => n + Object.values(a.costBySource).reduce((x, y) => x + y, 0), 0) ?? 0;
