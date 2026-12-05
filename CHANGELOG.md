@@ -301,6 +301,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   clones and a config that may carry a remote's password. The sandbox now opens the objects, the
   refs, the config and the worktree's own entry, and closes a config that holds a credential
   (git then fails inside the command; see Known gaps).
+- **`web_fetch` does not reach this Mac's own network over public addresses**: the check knew
+  private addresses by their ranges. A network with IPv6 usually gives every device a public
+  address, so the router's page, a printer or a development server on this Mac could be fetched
+  by that address. An address in the same subnet as one of this Mac's network interfaces is now
+  refused as well.
 ### Added
 - **The audit log shows the commands Brian ran, and has a page**: every setup, test and lint
   command of a repository that Brian runs on this Mac is now recorded in the audit log like a

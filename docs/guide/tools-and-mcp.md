@@ -51,7 +51,8 @@ Rules that apply to every tool:
 - Every call is counted on the [Metrics](metrics.md) page.
 
 `web_fetch` accepts only `http` and `https` addresses. It refuses loopback, private and
-link-local addresses, and checks again on every redirect, following at most 5.
+link-local addresses and the addresses of the network this Mac is on, and checks again on every
+redirect, following at most 5.
 
 ## How each account kind runs tools
 

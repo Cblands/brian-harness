@@ -55,6 +55,10 @@ limits you may run into. Each entry was checked against the code. Planned featur
   `sh -c 'exec server --key "$KEY"'`.
 - **A model server on another machine must use `https`.** A provider address that is plain `http`
   to anything but this Mac is refused, including one on your local network.
+- **`web_fetch` knows the networks this Mac is attached to, not the ones behind them.** It
+  refuses private address ranges and the subnets of this Mac's own network interfaces. A machine
+  with a public address on another subnet of an office network, or one reached only through a
+  VPN's routes, is fetched like any public site; only that network's firewall says otherwise.
 
 - **Skills that run scripts do not work on Claude Code accounts.** Skill turns there have no
   shell tool.

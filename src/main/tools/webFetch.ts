@@ -2,6 +2,7 @@ import { lookup } from 'node:dns/promises';
 import http, { type IncomingMessage } from 'node:http';
 import https from 'node:https';
 import { isIP, type LookupFunction } from 'node:net';
+import { networkInterfaces } from 'node:os';
 import { pipeline } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { Readability } from '@mozilla/readability';
@@ -44,6 +45,18 @@ function ipv6Groups(ip: string): number[] {
   return [...l, ...zeros, ...r].map((g) => parseInt(g, 16));
 }
 
+/** The IPv4 address an IPv6 address carries (IPv4-mapped, IPv4-compatible, translated, NAT64, 6to4), or null. */
+function carriedV4(g: number[]): string | null {
+  const zero = (from: number, to: number) => g.slice(from, to).every((x) => x === 0);
+  const v4 = (hi: number, lo: number) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+  // ::/96 (unspecified, loopback, IPv4-compatible), ::ffff:0:0/96 (mapped), ::ffff:0:0:0/96 (translated), 64:ff9b::/96 (NAT64)
+  if (zero(0, 5) && (g[5] === 0 || g[5] === 0xffff)) return v4(g[6]!, g[7]!);
+  if (zero(0, 4) && g[4] === 0xffff && g[5] === 0) return v4(g[6]!, g[7]!);
+  if (g[0] === 0x64 && g[1] === 0xff9b && zero(2, 6)) return v4(g[6]!, g[7]!);
+  if (g[0] === 0x2002) return v4(g[1]!, g[2]!);
+  return null;
+}
+
 /**
  * Loopback, private, link-local, site-local, CGNAT, multicast and other non-public addresses (v4 and v6).
  * IPv6 forms that carry an IPv4 address (mapped, compatible, NAT64, 6to4) are judged by that IPv4 address, because
@@ -55,13 +68,8 @@ export function isPrivateAddress(ip: string): boolean {
   if (kind === 4) return isPrivateV4(addr);
   if (kind !== 6) return true;
   const g = ipv6Groups(addr);
-  const zero = (from: number, to: number) => g.slice(from, to).every((x) => x === 0);
-  const v4 = (hi: number, lo: number) => isPrivateV4(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
-  // ::/96 (unspecified, loopback, IPv4-compatible), ::ffff:0:0/96 (mapped), ::ffff:0:0:0/96 (translated), 64:ff9b::/96 (NAT64)
-  if (zero(0, 5) && (g[5] === 0 || g[5] === 0xffff)) return v4(g[6]!, g[7]!);
-  if (zero(0, 4) && g[4] === 0xffff && g[5] === 0) return v4(g[6]!, g[7]!);
-  if (g[0] === 0x64 && g[1] === 0xff9b && zero(2, 6)) return v4(g[6]!, g[7]!);
-  if (g[0] === 0x2002) return v4(g[1]!, g[2]!);
+  const inner = carriedV4(g);
+  if (inner) return isPrivateV4(inner);
   const top = g[0]!;
   return (
     (top === 0x64 && g[1] === 0xff9b && g[2] === 1) || // local-use NAT64, 64:ff9b:1::/48
@@ -71,6 +79,53 @@ export function isPrivateAddress(ip: string): boolean {
     (top & 0xff00) === 0xff00 // multicast
   );
 }
+
+/** An address as a string of bits: 32 for IPv4, 128 for IPv6. */
+function addressBits(addr: string): string | null {
+  const kind = isIP(addr);
+  if (kind === 4)
+    return addr
+      .split('.')
+      .map((n) => Number(n).toString(2).padStart(8, '0'))
+      .join('');
+  if (kind === 6)
+    return ipv6Groups(addr)
+      .map((g) => g.toString(2).padStart(16, '0'))
+      .join('');
+  return null;
+}
+
+type Interfaces = Record<string, { cidr: string | null }[] | undefined>;
+
+/**
+ * An address on a network this Mac is attached to: the Mac's own addresses and its neighbours.
+ *
+ * The ranges in `isPrivateAddress` are private by their numbers. With IPv6 a home or office network usually hands out
+ * public addresses, so the router's page, a printer or this Mac's own development server has an address that no
+ * range marks as private, and only a firewall keeps the outside from it. A request from this Mac is inside that
+ * firewall. So an address in the same subnet as one of this Mac's interfaces is refused as well.
+ */
+export function isOwnNetworkAddress(ip: string, interfaces: Interfaces = networkInterfaces()): boolean {
+  const addr = ip.replace(/%.*$/, '');
+  const whole = addressBits(addr);
+  if (!whole) return true;
+  // An IPv6 address that carries an IPv4 one reaches that IPv4 address, so both are looked for.
+  const inner = isIP(addr) === 6 ? carriedV4(ipv6Groups(addr)) : null;
+  const targets = inner ? [whole, addressBits(inner)!] : [whole];
+  for (const list of Object.values(interfaces))
+    for (const entry of list ?? []) {
+      const [base, length] = (entry.cidr ?? '').split('/');
+      const own = base ? addressBits(base.replace(/%.*$/, '')) : null;
+      const prefix = Number(length);
+      // A prefix of 0 would name every address; no interface means that.
+      if (!own || !Number.isInteger(prefix) || prefix < 1) continue;
+      if (targets.some((t) => t.length === own.length && t.slice(0, prefix) === own.slice(0, prefix))) return true;
+    }
+  return false;
+}
+
+/** What `web_fetch` refuses in the app: an address that is private by its range, or on a network this Mac is attached to. */
+const notPublic = (ip: string) => isPrivateAddress(ip) || isOwnNetworkAddress(ip);
 
 /**
  * Throws unless the URL is http(s) and its host is not a private name or address. A host name is checked
@@ -147,7 +202,7 @@ function tidy(s: string): string {
  * Tests pass `resolve` and `isPrivate` to reach a local server; the app passes neither.
  */
 export async function webFetch(raw: string, opts: { signal?: AbortSignal; resolve?: Resolve; isPrivate?: (ip: string) => boolean } = {}): Promise<string> {
-  const isPrivate = opts.isPrivate ?? isPrivateAddress;
+  const isPrivate = opts.isPrivate ?? notPublic;
   const lookupFn = checkedLookup(opts.resolve ?? ((host) => lookup(host, { all: true })), isPrivate);
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;

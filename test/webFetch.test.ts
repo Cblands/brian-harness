@@ -2,7 +2,7 @@ import { createServer, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isPrivateAddress, webFetch } from '../src/main/tools/webFetch';
+import { isOwnNetworkAddress, isPrivateAddress, webFetch } from '../src/main/tools/webFetch';
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -94,7 +94,60 @@ describe('isPrivateAddress', () => {
   );
 });
 
+// A Mac on a network that hands out public addresses: its own, and a /64 and a /24 it shares with its neighbours.
+const attached = {
+  lo0: [{ cidr: '::1/128' }],
+  en0: [{ cidr: '203.0.113.5/24' }, { cidr: '2001:db8:1:2:1c3a:55ff:fe00:10/64' }, { cidr: 'fe80::1c3a:55ff:fe00:10/64' }, { cidr: null }],
+  utun3: [{ cidr: '198.51.100.9/32' }],
+  odd0: [{ cidr: '192.0.2.1/0' }, { cidr: 'not an address/64' }],
+};
+
+describe('isOwnNetworkAddress', () => {
+  it.each([
+    ['::1', 'this Mac, by its loopback address'],
+    ['203.0.113.5', 'this Mac'],
+    ['203.0.113.1', 'the router'],
+    ['203.0.113.254', 'a neighbour'],
+    ['198.51.100.9', 'this Mac on a point-to-point link'],
+    ['2001:db8:1:2:1c3a:55ff:fe00:10', 'this Mac'],
+    ['2001:db8:1:2::1', 'the router'],
+    ['2001:DB8:1:2:0:0:0:99', 'a neighbour, written another way'],
+    ['2001:db8:1:2::99%en0', 'a neighbour, with a zone'],
+    ['::ffff:203.0.113.1', 'the router, as an IPv4-mapped address'],
+    ['64:ff9b::cb00:7101', 'the router, through NAT64'],
+    ['not-an-address', 'anything that is not an address'],
+  ])('refuses %s (%s)', (ip) => expect(isOwnNetworkAddress(ip, attached)).toBe(true));
+
+  it.each([['203.0.114.1'], ['198.51.100.10'], ['93.184.216.34'], ['2001:db8:1:3::1'], ['2606:4700:4700::1111'], ['::ffff:93.184.216.34']])(
+    'lets %s through: it is on no network this Mac is attached to',
+    (ip) => expect(isOwnNetworkAddress(ip, attached)).toBe(false),
+  );
+
+  it('reads the interfaces of the machine it runs on: its own addresses are refused', async () => {
+    const { networkInterfaces } = await import('node:os');
+    const own = Object.values(networkInterfaces())
+      .flat()
+      .map((n) => n!.address);
+    expect(own.length).toBeGreaterThan(0);
+    for (const ip of own) expect(isOwnNetworkAddress(ip), ip).toBe(true);
+  });
+});
+
 describe('webFetch', () => {
+  it("refuses a public address on this Mac's own network, by address and by name, without connecting", async () => {
+    // What the app uses when a test passes no `isPrivate`: the ranges, and the networks of the interfaces.
+    const local = await listen('127.0.0.1', text('router page'));
+    const notPublic = (ip: string) => only127(ip) || isOwnNetworkAddress(ip, attached);
+    await expect(webFetch('http://[2001:db8:1:2::1]/', { isPrivate: notPublic })).rejects.toThrow(/Private network/);
+    await expect(webFetch('http://203.0.113.1/', { isPrivate: notPublic })).rejects.toThrow(/Private network/);
+    await expect(webFetch(`http://printer.example.test:${local.port}/`, { resolve: resolveTo('2001:db8:1:2::99'), isPrivate: notPublic })).rejects.toThrow(
+      /Private network/,
+    );
+    expect(local.hits).toEqual([]);
+    // The same check lets a public server through.
+    expect(await webFetch(`http://example.test:${local.port}/`, { resolve: resolveTo('127.0.0.1'), isPrivate: notPublic })).toContain('router page');
+  });
+
   it('refuses non-http URLs, private names and URLs with credentials', async () => {
     await expect(webFetch('file:///etc/passwd')).rejects.toThrow(/Only http/);
     await expect(webFetch('http://localhost:8080/')).rejects.toThrow(/Private/);
