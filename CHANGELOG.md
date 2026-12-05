@@ -251,6 +251,12 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   anywhere you can. Agent runs now turn on Claude Code's block on writes outside the working
   folders (Claude Code 2.1.314 or later). `.envrc` joined the environment files an agent may not
   read.
+- **`~/.local/bin` on `PATH` no longer opens all of `~/.local`**: a repository's commands and a
+  Codex run that edits code may read the toolchains on your `PATH`, and for an entry ending in
+  `bin` that meant the folder above it. For `~/.local/bin` that is `~/.local`, where
+  `~/.local/share` and `~/.local/state` hold other programs' data: shell history (fish, atuin),
+  editor state, tokens. Now only `~/.local/bin`, `~/.local/lib` and the folders of the tools
+  that `~/.local/bin` links to are opened.
 ### Added
 - **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
   usage record and every agent and pipeline run and never deleted one, so the database grew with

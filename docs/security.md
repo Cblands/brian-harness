@@ -252,7 +252,10 @@ that denies everything and then opens only this:
 
 - **Reads:** the system folders, the toolchains on your `PATH` that sit in the home folder (a
   Node installed by nvm, `~/.cargo` without its credentials file), the worktree, and the `.git`
-  folder of the clone it belongs to.
+  folder of the clone it belongs to. `~/.local/bin` on `PATH` does not open all of `~/.local`,
+  where many programs keep their data and some their shell history: it opens `~/.local/bin`,
+  `~/.local/lib` and the folder of each tool that `~/.local/bin` links to, such as
+  `~/.local/share/uv` or `~/.local/pipx`.
 - **Writes:** the worktree, except its `.git` entry, and a home folder and a temporary folder
   made for that worktree under `/private/tmp`. `HOME` and `TMPDIR` point at them, and they are
   deleted with the worktree.
@@ -348,7 +351,8 @@ so Brian passes a permission profile on every Codex run instead:
 - A run that edits code may write its worktree and the temporary folders. So that it can build
   and test, it may also read the toolchain folders on your `PATH` that sit in the home folder,
   such as a Node installed by nvm or `~/.cargo` (but not `~/.cargo/credentials.toml`). A `PATH`
-  entry inside a credentials folder is never opened.
+  entry inside a credentials folder is never opened, and `~/.local/bin` opens only the tools it
+  links to, as for a repository's commands above.
 - Commands have no network.
 - A command the sandbox stops fails. Codex is told never to ask for approval, so nothing runs
   outside the sandbox.

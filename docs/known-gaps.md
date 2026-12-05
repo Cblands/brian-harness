@@ -165,7 +165,9 @@ What the sandbox is and why is in [Security](security.md#code-from-a-repository-
   file tools follow the profile the way its commands do was not checked.
 - **A Codex run that edits code reads only the toolchains named on `PATH`.** A tool that needs
   another folder under the home folder, such as a version manager's settings file or a package
-  cache in `~/.npm`, fails there with "Operation not permitted".
+  cache in `~/.npm`, fails there with "Operation not permitted". The same holds for a
+  repository's commands, and for a tool in `~/.local/bin` that reads another program's folder
+  under `~/.local/share` or anything under `~/.local/state`.
 
 ## On-call
 

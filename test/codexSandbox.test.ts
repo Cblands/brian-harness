@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -71,6 +71,32 @@ describe('Codex permission profile', () => {
     expect(t.read).toEqual(['/Users/name/.nvm/versions/node/v24.1.0', '/Users/name/.cargo', '/Users/name/.pyenv', '/Users/name/bin']);
     expect(t.deny).toEqual(['/Users/name/.cargo/credentials.toml', '/Users/name/.cargo/credentials']);
     expect(toolchainDirs('/usr/bin:/bin', home)).toEqual({ read: [], deny: [] });
+  });
+
+  it('~/.local/bin on PATH opens the tools it links to, not the rest of ~/.local', () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'brian-local-')));
+    try {
+      const local = join(home, '.local');
+      for (const d of ['bin', 'lib/python3.13', 'share/uv/tools/ruff/bin', 'pipx/venvs/black/bin', 'share/fish', 'share/atuin', 'state/nvim'])
+        mkdirSync(join(local, d), { recursive: true });
+      writeFileSync(join(local, 'share/uv/tools/ruff/bin/ruff'), '#!/bin/sh\n');
+      writeFileSync(join(local, 'share/fish/fish_history'), '- cmd: export TOKEN=abc\n');
+      writeFileSync(join(local, 'bin/own-script'), '#!/bin/sh\n');
+      symlinkSync(join(local, 'share/uv/tools/ruff/bin/ruff'), join(local, 'bin/ruff'));
+      writeFileSync(join(local, 'pipx/venvs/black/bin/black'), '#!/bin/sh\n');
+      symlinkSync(join(local, 'pipx/venvs/black/bin/black'), join(local, 'bin/black'));
+      symlinkSync(join(local, 'share/gone'), join(local, 'bin/dangling'));
+      // A link to one file in share or to a folder in state names no tool's folder.
+      writeFileSync(join(local, 'share/recently-used.xbel'), '');
+      symlinkSync(join(local, 'share/recently-used.xbel'), join(local, 'bin/recent'));
+      symlinkSync(join(local, 'state/nvim'), join(local, 'bin/nvim-state'));
+      // Shell history and other programs' data under ~/.local/share and ~/.local/state stay closed,
+      // also when one of those folders is itself on PATH.
+      const t = toolchainDirs(`${join(local, 'bin')}:${join(local, 'share')}:${join(local, 'state')}:/usr/bin`, home);
+      expect(t.read.sort()).toEqual([join(local, 'bin'), join(local, 'lib'), join(local, 'pipx'), join(local, 'share/uv')].sort());
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });
 

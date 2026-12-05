@@ -1,3 +1,4 @@
+import { readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { SECRET_HOME_DIRS } from '../code/agentPermissions';
@@ -48,16 +49,54 @@ export function codexSandboxArgs(s: CodexSandbox): string[] {
 }
 
 /**
+ * `~/.local` is not one tool's folder: `~/.local/share` and `~/.local/state` are where many programs
+ * keep their data, shell history and tokens among it. So `~/.local/bin` on PATH opens itself, the
+ * libraries next to it, and the folder of each tool its entries link to: `~/.local/share/<tool>`
+ * (uv), or a folder of the tool's own such as `~/.local/pipx`.
+ */
+function sharedBin(bin: string, local: string): string[] {
+  const dirs = new Set([bin, join(local, 'lib')]);
+  let names: string[];
+  try {
+    names = readdirSync(bin).slice(0, 500);
+  } catch {
+    return [...dirs];
+  }
+  for (const name of names) {
+    let parts: string[];
+    try {
+      const rel = relative(local, realpathSync(join(bin, name)));
+      if (rel.startsWith('..')) continue;
+      parts = rel.split('/');
+    } catch {
+      continue; // A dangling link is no tool.
+    }
+    const [top, tool] = parts as [string, string?];
+    if (top === 'share') {
+      // A file directly in share belongs to no tool.
+      if (tool && parts.length > 2) dirs.add(join(local, 'share', tool));
+    } else if (tool && !['bin', 'lib', 'state'].includes(top)) dirs.add(join(local, top));
+  }
+  return [...dirs];
+}
+
+/**
  * The folders under the home folder that hold the tools on PATH (a Node from nvm, cargo, pyenv), for runs
  * that build and test. `<x>/bin` and `<x>/shims` open `<x>`, because a tool loads its libraries from
- * there. An entry that is the home folder itself, or is inside or above a credentials folder, stays
- * closed. `deny` closes the credential files a toolchain keeps next to its tools.
+ * there, except where `<x>` is shared by many programs (see `sharedBin`). An entry that is the home
+ * folder itself, or is inside or above a credentials folder, stays closed. `deny` closes the credential
+ * files a toolchain keeps next to its tools.
  */
 export function toolchainDirs(path: string, home = homedir()): { read: string[]; deny: string[] } {
   const read = new Set<string>();
+  const local = join(home, '.local');
   for (const entry of path.split(':')) {
     if (!entry.startsWith('/')) continue;
     const e = resolve(entry);
+    if (dirname(e) === local) {
+      if (basename(e) === 'bin') for (const d of sharedBin(e, local)) read.add(d);
+      continue;
+    }
     const dir = ['bin', 'shims'].includes(basename(e)) && dirname(e) !== home ? dirname(e) : e;
     const rel = relative(home, dir);
     if (!rel || rel.startsWith('..')) continue;
