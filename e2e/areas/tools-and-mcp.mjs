@@ -129,6 +129,13 @@ export async function mcpServers({ page, invoke, shot, nav, tab, acct, fakeOAuth
     .getByTestId('mcp-review')
     .textContent({ timeout: 5000 })
     .catch(() => null);
+  const told = await card
+    .locator('tr[data-tool="echo"]')
+    .getByTestId('mcp-tool-arguments')
+    .locator('pre')
+    .textContent({ timeout: 5000 })
+    .catch(() => null);
+  check('an MCP tool row shows what a model is told about the tool’s arguments', /"text"/.test(told ?? ''), (told ?? 'not shown').slice(0, 80));
   await card.getByLabel('Enable echo').click();
   for (let i = 0; i < 20 && !(await echoTool())?.enabled; i++) await sleep(250);
   await card.getByLabel('echo is a write').click();

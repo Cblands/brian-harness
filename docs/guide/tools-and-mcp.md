@@ -149,4 +149,6 @@ offers reaches a model until you turn it on. In the server's tool list:
 you turned it on. If a later connection lists the tool with a different description or different
 inputs, Brian switches it off, ticks **write** again, marks it *changed* and adds an inbox item.
 Read the new text and turn the tool on again if you still want it. A tool the server adds later
-arrives switched off and marked *new*.
+arrives switched off and marked *new*. Each tool's row has **What a model is told about its
+arguments**: the names and descriptions of its inputs as the server sent them, which a model
+reads like the description. It is open for a tool marked *new* or *changed*.

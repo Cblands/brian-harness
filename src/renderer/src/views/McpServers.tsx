@@ -212,7 +212,14 @@ export function McpServersPanel() {
                         </span>
                       )}
                     </td>
-                    <td className="small">{t.description}</td>
+                    <td className="small">
+                      {t.description}
+                      {/* The argument names and their descriptions are text the model reads too, and a server can change only those. */}
+                      <details open={!!t.review || undefined} data-testid="mcp-tool-arguments">
+                        <summary>What a model is told about its arguments</summary>
+                        <pre>{JSON.stringify(t.inputSchema, null, 2)}</pre>
+                      </details>
+                    </td>
                     <td>
                       <input
                         type="checkbox"

@@ -253,6 +253,10 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   text, so `[github.com/login](https://attacker.example/login)` read as GitHub and opened
   something else in your browser. A link now shows its address when you point at it, and when
   its text names an address that is not the one it goes to, the real host is written beside it.
+- **An MCP tool's arguments can be read before it is turned on**: Brian switches a tool off when
+  its server changes the tool's description or inputs, and asks you to read the new text. The
+  Settings page showed the description only, and a server can put instructions for the model
+  into the description of an argument. Each tool's row now shows its inputs as well.
 - **Your own Claude Code settings cannot widen where an agent writes**: Brian passes an agent
   run one Edit and Write rule per working folder, but your Claude Code settings load for the run
   as well and allow rules add up, so an `Edit` rule without a path there let an agent write
