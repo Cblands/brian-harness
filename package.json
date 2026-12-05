@@ -6,7 +6,7 @@
   "description": "Brian: a local macOS assistant that chats across AI model accounts, reviews pull requests and investigates on-call alerts.",
   "main": "./out/main/index.js",
   "author": "Brian contributors",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
     "node": ">=22.12.0"
   },

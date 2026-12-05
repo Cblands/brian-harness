@@ -323,6 +323,7 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   0.5 s and the daily one 9 ms; the database file stops growing, though it does not shrink.
 
 ### Changed
+- **Brian is released under the MIT licence**: see `LICENSE`. Until now no licence had been chosen.
 - **A fix pull request waits for approval after the agent has prepared it**: at Act with approval,
   **Open PR** used to push and open the pull request as soon as the agent finished, on the
   strength of the click that started it. The prepared commit and description now wait on the

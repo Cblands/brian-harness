@@ -126,4 +126,4 @@ details.
 Brian is at version 0.10.0 and is used daily by its author. It is a personal project: expect rough
 edges, and check the [known gaps](docs/known-gaps.md) before relying on a feature.
 
-No licence has been chosen yet, so all rights are reserved for now.
+Brian is released under the [MIT licence](LICENSE).
