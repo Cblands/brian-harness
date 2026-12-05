@@ -109,6 +109,14 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   prompts like your own. Each note now records who wrote it. A model's note is shown to models
   as "written by a model, not reviewed" until you save it in the Brain tab, and earlier
   investigations are introduced as a model's unreviewed conclusions.
+- **Secrets are replaced wherever text is stored again or sent on**: strings that look like
+  secrets were replaced only before embedding. A key in a log line or an alert was copied as it
+  was into investigation notes, the search index, digests and job logs, and sent to the model in
+  tool results and prompts. The patterns also missed `Authorization: Bearer …` (the word was
+  replaced and the token kept), quoted passwords in JSON, `aws_secret_access_key=`, Atlassian
+  tokens and passwords in addresses. One function now runs at each of those points, with a test
+  per format. Text that is mostly code keeps its `name = value` pairs and loses only tokens with
+  a known shape.
 
 ### Changed
 - **A fix pull request waits for approval after the agent has prepared it**: at Act with approval,

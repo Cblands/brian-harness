@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { redactSecrets } from '@shared/redact';
 import type { BrianToolInfo } from '@shared/tools';
 import type { ToolSpec } from '../backends/types';
 import type { Proposals } from '../autonomy/proposals';
@@ -120,7 +121,10 @@ export class ToolRegistry {
         refId: ctx.agentId ?? ctx.conversationId,
         meta: { tool: name, source: ctx.source, toolSource: t?.source ?? 'unknown', isError: r.isError, ms: Date.now() - started, write: !!t?.taskKind },
       });
-      return { output: r.output.length > MAX_RESULT_CHARS ? `${r.output.slice(0, MAX_RESULT_CHARS)}\n… (truncated)` : r.output, isError: r.isError };
+      // A tool result is stored with the message and sent to the model: tokens with a known shape are replaced in every one
+      // (by shape only, since many results are source code). Log tools redact in full before this (oncall/logs/types.ts).
+      const output = redactSecrets(r.output.length > MAX_RESULT_CHARS ? `${r.output.slice(0, MAX_RESULT_CHARS)}\n… (truncated)` : r.output, { code: true });
+      return { output, isError: r.isError };
     };
     if (!t) return done({ output: `Unknown tool ${name}`, isError: true });
     const b = ctx.budget;

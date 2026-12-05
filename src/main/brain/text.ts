@@ -1,4 +1,5 @@
-/** Text helpers for the brain's retrieval: chunking, secret redaction, keywords. */
+/** Text helpers for the brain's retrieval: chunking, redaction of notes, keywords. */
+import { redactSecrets } from '@shared/redact';
 
 /** About 3.5 characters a token (the same heuristic as context trimming). */
 const CHARS_PER_TOKEN = 3.5;
@@ -30,31 +31,14 @@ export function chunkText(text: string, maxTokens = CHUNK_TOKENS, overlapTokens 
 }
 
 /**
- * Secret-looking strings are replaced before anything is embedded (notes and queries), so they
- * never leave the Mac through the embedding account even when a note quotes one by accident.
+ * Notes that are mostly about source code. Their `name: value` pairs are code (`password: string`),
+ * so only tokens with a known shape are replaced in them; every other note gets the full redaction.
  */
-const SECRET_PATTERNS: RegExp[] = [
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
-  /\b(sk-(?:ant-|proj-|admin-)?[A-Za-z0-9_-]{16,})\b/g,
-  /\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g,
-  /\b(AKIA|ASIA)[A-Z0-9]{16}\b/g,
-  /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g,
-  /\bAIza[0-9A-Za-z_-]{30,}\b/g,
-  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
-  /\b(NRAK-[A-Z0-9]{20,})\b/g,
-  /((?:password|passwd|secret|token|api[_-]?key|authorization)\s*[:=]\s*)("[^"\n]{6,}"|'[^'\n]{6,}'|[^\s,;]{6,})/gi,
-];
+const CODE_NOTE_KINDS = new Set(['review', 'validation', 'apply_report', 'comment_review', 'conflict_resolution', 'fix_plan', 'fix_report', 'exemplar']);
 
-export function redactSecrets(text: string): string {
-  let out = text;
-  for (const re of SECRET_PATTERNS) {
-    out = out.replace(re, (m, ...groups: unknown[]) => {
-      // key: value patterns keep the key.
-      const lead = typeof groups[0] === 'string' && /[:=]\s*$/.test(groups[0]) ? groups[0] : '';
-      return `${lead}[redacted]`;
-    });
-  }
-  return out;
+/** A note's text with secret-looking strings replaced, for storing a model's note and for sending any note on. */
+export function redactNote(kind: string, text: string): string {
+  return redactSecrets(text, { code: CODE_NOTE_KINDS.has(kind) });
 }
 
 const STOPWORDS = new Set(

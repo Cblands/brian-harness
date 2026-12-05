@@ -496,6 +496,12 @@ The brief was written and the feature built on 2026-10-07.
   what the program printed. A task handed to an agent that edits code (a fix plan, confirmed
   findings) cannot be marked "do not follow", so that agent is told where the task came from and
   to carry it out as code changes only. (2026-12-04)
+- **Redaction is one function, and code is redacted by shape only.** The same patterns run at
+  every point where outside text is stored again or sent on, so a new format is added once. A
+  `name = value` rule is right for logs and wrong for source code (`password: string`), so text
+  that is mostly code loses only tokens with a known shape. A note the user typed is stored as
+  typed and redacted when sent: silently changing what someone wrote is worse than keeping it on
+  their own disk. (2026-12-04)
 - **Notes record who wrote them.** A note a model wrote from a pull request or an alert is
   outside text at one remove, and it was fed back into prompts like the user's own. The mark
   follows the text: a model's write is a model's, and a save in the Brain tab makes it the

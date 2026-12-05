@@ -102,7 +102,7 @@ export function buildValidatorPrompt(o: {
     '## Findings to validate',
     // A finding is a claim to check, written by a model or copied from CI output or a reviewer's comment.
     o.findings.length
-      ? untrusted('findings to check', '```json\n' + findingsJson(o.findings) + '\n```')
+      ? untrusted('findings to check', '```json\n' + findingsJson(o.findings) + '\n```', { code: true })
       : '(none: look for problems in the current diff and report them as new)',
   ];
   if (o.skipped.length) {
@@ -135,7 +135,7 @@ export function buildValidatorPrompt(o: {
       '',
       '## Current diff' + (truncated ? ` (truncated to ${o.maxDiffChars.toLocaleString('en-US')} characters; read the rest from the repository)` : ''),
       'Each line starts with its line number in the new file (`L<n>` for removed lines).',
-      untrusted('diff of the pull request', ['```diff', text, '```'].join('\n')),
+      untrusted('diff of the pull request', ['```diff', text, '```'].join('\n'), { code: true }),
       '',
       VALIDATION_BLOCK,
     );

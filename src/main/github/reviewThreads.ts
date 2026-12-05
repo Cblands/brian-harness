@@ -138,6 +138,7 @@ export function buildThreadCheckPrompt(o: {
                 `- ${(c.author ?? 'unknown').toLowerCase() === o.me.toLowerCase() ? 'me' : oneLine(c.author ?? 'unknown', 80)} (${fmt(c.createdAt)}): ${oneLine(c.body, 1500)}`,
             )
             .join('\n'),
+          { code: true },
         ),
       );
     } else lines.push('No replies yet.');

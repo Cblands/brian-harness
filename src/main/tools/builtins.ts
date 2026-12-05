@@ -7,6 +7,7 @@ import { metricsSummary } from '../metrics/metrics';
 import type { ToolDef, ToolRegistry } from './registry';
 import { webFetch } from './webFetch';
 import type { BrainSearch } from '../brain/search';
+import { redactNote } from '../brain/text';
 import { DEFAULT_INLINE_DIFF_CHARS, diffIndex, numberDiff, numberedFileDiffs } from '../github/reviews';
 
 export interface BuiltinDeps {
@@ -96,7 +97,7 @@ export function registerBuiltins(reg: ToolRegistry, d: BuiltinDeps): void {
         const n = repos.brainNotes.get(i.id);
         if (!n) throw new Error(`No brain note ${i.id}`);
         const by = n.writtenBy === 'model' ? ' · written by a model, not reviewed' : '';
-        return `# ${n.title}\nkind: ${n.kind}${n.sourceRef ? ` · source: ${n.sourceRef}` : ''} · updated ${new Date(n.updatedAt).toISOString()}${by}\n\n${n.body}`;
+        return `# ${n.title}\nkind: ${n.kind}${n.sourceRef ? ` · source: ${n.sourceRef}` : ''} · updated ${new Date(n.updatedAt).toISOString()}${by}\n\n${redactNote(n.kind, n.body)}`;
       },
     }),
     tool({

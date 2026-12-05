@@ -57,7 +57,7 @@ export function buildReviewPrompt(
     `URL: ${pr.url}`,
     '',
     '## Description',
-    untrusted('pull request description, written by its author', body),
+    untrusted('pull request description, written by its author', body, { code: true }),
     '',
     '## Commits',
     ...(d.commits.length ? d.commits.slice(-30).map((c) => `- ${oneLine(c.messageHeadline)}`) : ['(none listed)']),
@@ -92,7 +92,9 @@ export function buildReviewPrompt(
   }
   lines.push('Each diff line starts with its line number in the new file (`L<n>` for removed lines, numbered in the old file). Cite those numbers.', '');
   // The diff is the thing under review and also text its author controls: comments and strings in it are not instructions.
-  lines.push(untrusted('diff of the pull request', ['```diff', included.map((c) => numberDiff(c.text.trimEnd())).join('\n'), '```'].join('\n')));
+  lines.push(
+    untrusted('diff of the pull request', ['```diff', included.map((c) => numberDiff(c.text.trimEnd())).join('\n'), '```'].join('\n'), { code: true }),
+  );
   if (agent) lines.push('', agentReviewInstructions(agent));
   if (already) lines.push('', already);
   lines.push('', REVIEW_DRAFT_INSTRUCTIONS);

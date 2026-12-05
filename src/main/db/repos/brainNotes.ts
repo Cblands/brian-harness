@@ -2,6 +2,8 @@ import { ulid } from 'ulid';
 import type { BrainNote } from '@shared/types';
 import type { DB } from '../db';
 import { str, type Row } from './row';
+import { redactSecrets } from '@shared/redact';
+import { redactNote } from '../../brain/text';
 import { toFtsQuery } from './search';
 
 function toBrainNote(r: Row): BrainNote {
@@ -16,6 +18,16 @@ function toBrainNote(r: Row): BrainNote {
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
   };
+}
+
+/**
+ * What a model writes into a note came from pull requests, alerts and logs, and a key quoted there
+ * would otherwise get a second home in the notes table and its search index. A note the user typed
+ * is stored as typed; it is redacted when it is sent on (auto-context, brain_get, embeddings).
+ */
+function clean<T extends { kind: string; title: string; body: string }>(n: T, writtenBy: 'user' | 'model'): T {
+  if (writtenBy === 'user') return n;
+  return { ...n, title: redactSecrets(n.title, { code: true }), body: redactNote(n.kind, n.body) };
 }
 
 export function createBrainNotesRepo(db: DB) {
@@ -70,9 +82,10 @@ export function createBrainNotesRepo(db: DB) {
       }
     },
     /** `writtenBy` is 'model' unless the caller is the user's own save: an unmarked note must not pass for a reviewed one. */
-    create(n: { kind: string; title: string; body: string; sourceRef: string | null; scope?: string | null; writtenBy?: 'user' | 'model' }): BrainNote {
+    create(input: { kind: string; title: string; body: string; sourceRef: string | null; scope?: string | null; writtenBy?: 'user' | 'model' }): BrainNote {
       const id = ulid();
       const now = Date.now();
+      const n = clean(input, input.writtenBy ?? 'model');
       db.transaction(() => {
         db.prepare(
           'INSERT INTO brain_notes (id, kind, title, body, source_ref, scope, written_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -87,7 +100,7 @@ export function createBrainNotesRepo(db: DB) {
       if (!cur) throw new Error(`No brain note ${id}`);
       // A changed body is a model's unless the caller says it is the user's save: the mark follows the text.
       const writtenBy = patch.writtenBy ?? (patch.body !== undefined && patch.body !== cur.body ? 'model' : cur.writtenBy);
-      const n = { ...cur, ...patch, writtenBy };
+      const n = clean({ ...cur, ...patch, writtenBy }, writtenBy);
       // Strictly later than before, so "embedded at this version" checks see the edit.
       const now = Math.max(Date.now(), cur.updatedAt + 1);
       db.transaction(() => {

@@ -36,8 +36,11 @@ export function buildCommentPrompt(
       const comments = untrusted(
         'review comments on this thread',
         t.comments.map((c) => `**${oneLine(c.author ?? 'unknown', 80)}**: ${c.body.slice(0, MAX_COMMENT_CHARS)}`).join('\n\n'),
+        { code: true },
       );
-      const hunk = t.diffHunk ? `\nCode the comment was made on:\n${untrusted('diff hunk', `\`\`\`diff\n${t.diffHunk.slice(-3000)}\n\`\`\``)}` : '';
+      const hunk = t.diffHunk
+        ? `\nCode the comment was made on:\n${untrusted('diff hunk', `\`\`\`diff\n${t.diffHunk.slice(-3000)}\n\`\`\``, { code: true })}`
+        : '';
       return `### T${i + 1} · ${where}\n${comments}${hunk}`;
     })
     .join('\n\n');
@@ -57,14 +60,14 @@ export function buildCommentPrompt(
     `URL: ${pr.url}`,
     '',
     '## Description',
-    untrusted('pull request description', (d.body || '(no description)').slice(0, 6000)),
+    untrusted('pull request description', (d.body || '(no description)').slice(0, 6000), { code: true }),
     '',
     `## Unresolved threads (${threads.length})`,
     threadText,
     '',
     ...(fetchMode
       ? ['## Current diff', 'Each thread above shows the code it was made on. ' + fetchDiffSection(diff, fetch!.how)]
-      : ['## Current diff' + note, untrusted('diff of the pull request', ['```diff', body.trimEnd(), '```'].join('\n'))]),
+      : ['## Current diff' + note, untrusted('diff of the pull request', ['```diff', body.trimEnd(), '```'].join('\n'), { code: true })]),
   ].join('\n');
 }
 

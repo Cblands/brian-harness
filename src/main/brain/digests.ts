@@ -1,4 +1,5 @@
 import type { DigestInfo, DigestKind } from '@shared/brain';
+import { redactSecrets } from '@shared/redact';
 import { oneLine, untrusted } from '@shared/untrusted';
 import type { DB } from '../db/db';
 import type { Repos } from '../db/repos/index';
@@ -290,7 +291,7 @@ export class Digests {
       ].join('\n');
       job?.progress('Asking the cheap model');
       const r = await this.deps.cheap.complete({ system: DIGEST_SYSTEM, prompt, signal: job?.signal });
-      const content = capDigest(r.text);
+      const content = redactSecrets(capDigest(r.text));
       if (!content) throw new Error('The cheap model returned an empty digest');
       const tokens = estimateTokens(content);
       const now = this.now();

@@ -74,6 +74,8 @@ account. Brian never sends notes to a provider just because a key for it exists 
   deleted note loses its vectors. **Embed the rest** embeds any notes still missing.
 - Only note text is embedded, never secrets, API payloads or tool results. Strings that look like
   secrets (API keys, tokens, private keys, `password: …`) are replaced with `[redacted]` first.
+  The same replacement runs when a model writes a note and when a note is given to a model; see
+  [Security](../security.md#secrets-in-text-brian-reads).
 - The text of each search query, and of each message that automatic context searches for, is
   sent to the embedding account in the same way, redacted first.
 - Embedding tokens are recorded as usage on that account.

@@ -321,6 +321,35 @@ lists them.
 Nothing else is sent. Chats, notes, pull request data, alerts, metrics and the audit log stay in
 the local database.
 
+### Secrets in text Brian reads
+
+Keys end up in places they should not be: a request logged with its headers, a connection string
+in a stack trace, a token pasted into a pull request. One function, `src/shared/redact.ts`,
+replaces strings that look like secrets with `[redacted]`, and it runs wherever such text is
+stored a second time or sent on:
+
+| Where | What is replaced |
+| --- | --- |
+| A note a model writes or rewrites, and the search index built from it | Everything the function knows. Notes about code (reviews, fix plans and the like) keep their `name = value` pairs and lose only tokens with a known shape. |
+| Digests and the Processes tab's job logs | Everything the function knows |
+| Results of the log, metric and alert tools | Everything the function knows, before the result is stored with the conversation or sent |
+| Every other tool result (`web_fetch`, MCP tools, the repository tools) | Tokens with a known shape and passwords in addresses. `name = value` pairs are left alone, because much of this is source code. |
+| Every block of outside text put into a prompt | As above: in full for alerts, logs and notes, by shape for diffs and review text |
+| Notes sent as context, read with `brain_get`, or sent to the embedding account | In full for the embedding account, otherwise by the note's kind as in the first row |
+
+It knows these shapes: private key blocks; keys of Anthropic, OpenAI, Stripe, GitHub, GitLab,
+AWS, Slack, Google, New Relic, Atlassian, Rootly and npm; Slack webhook addresses; JSON web
+tokens; `Authorization`, `Cookie` and API-key headers; `Bearer` and `Basic` values; a password in
+an address (`scheme://user:password@host`); and `name = value` or `"name": "value"` where the
+name says the value is a secret (`password`, `aws_secret_access_key`, `client-secret`,
+`access_token`). Each shape has a test in `test/redact.test.ts`.
+
+It is a net and not a guarantee. A secret with no known shape and no telling name gets through.
+What you type in a chat, the model's replies, and the alerts and pull requests Brian caches are
+stored as they are; a note you write yourself is stored as you typed it and redacted when it is
+sent. Claude Code and Codex agents read files in their checkout themselves, without passing
+through Brian.
+
 ## Removing data
 
 The full reset and the clear actions are in **Settings › General › Danger zone**. The main

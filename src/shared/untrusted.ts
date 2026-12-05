@@ -10,6 +10,8 @@
  * proposals queue.
  */
 
+import { redactSecrets } from './redact';
+
 const TAG = 'untrusted-data';
 
 /** Carried by every system prompt Brian builds, for chat turns, CLI agents and background jobs alike. */
@@ -25,9 +27,12 @@ const defuse = (text: string) => text.replace(/<(\/?)\s*untrusted-data/gi, '&lt;
  * Wraps a block of outside text. `source` says what it is ("pull request description", "alert notes")
  * and is written by Brian, never taken from the data. Returns '' for empty text, so a caller can
  * filter it out.
+ *
+ * This is also where outside text leaves for a model, so secret-looking strings are replaced here
+ * (see redact.ts). `code: true` is for text that is mostly source code: a diff, a review comment.
  */
-export function untrusted(source: string, text: string | null | undefined): string {
-  const body = (text ?? '').trim();
+export function untrusted(source: string, text: string | null | undefined, opts: { code?: boolean } = {}): string {
+  const body = redactSecrets((text ?? '').trim(), opts);
   if (!body) return '';
   return `<${TAG} source="${source.replace(/["<>\n]/g, ' ')}">\n${defuse(body)}\n</${TAG}>`;
 }
@@ -35,9 +40,14 @@ export function untrusted(source: string, text: string | null | undefined): stri
 /**
  * A short field that sits inside one of Brian's own lines (a title in a heading, a name in a bullet):
  * line breaks and control characters become spaces and the text is cut, so it cannot start a line of
- * its own and pass for part of the prompt.
+ * its own and pass for part of the prompt. Tokens with a known shape are replaced; a title is left
+ * otherwise as written ("Fix token: refresh on 401" is not a secret).
  */
 export function oneLine(text: string | null | undefined, max = 300): string {
-  const flat = defuse((text ?? '').replace(/[\p{Cc}\u2028\u2029]+/gu, ' ').replace(/\s+/g, ' ')).trim();
+  const flat = defuse(
+    redactSecrets(text ?? '', { code: true })
+      .replace(/[\p{Cc}\u2028\u2029]+/gu, ' ')
+      .replace(/\s+/g, ' '),
+  ).trim();
   return flat.length > max ? `${flat.slice(0, max)}…` : flat;
 }

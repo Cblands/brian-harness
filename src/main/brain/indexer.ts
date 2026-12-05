@@ -3,7 +3,8 @@ import type { Repos } from '../db/repos/index';
 import type { Jobs } from '../jobs/jobs';
 import type { Tracker } from '../metrics/metrics';
 import { EMBED_BATCH, EMBEDDING_MODEL, type Embedder } from './embedder';
-import { chunkText, redactSecrets } from './text';
+import { redactSecrets } from '@shared/redact';
+import { chunkText } from './text';
 import { CONSOLIDATION_SEED } from './agents';
 import type { VecStatus, VectorIndex } from './vectors';
 

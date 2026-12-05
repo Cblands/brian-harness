@@ -1,4 +1,5 @@
 import type { NavTarget, ProcessLog, ProcessRow } from '@shared/types';
+import { redactSecrets } from '@shared/redact';
 import type { DB } from '../db';
 import { num, str, type Row } from './row';
 
@@ -59,7 +60,8 @@ export function createProcessesRepo(db: DB) {
       return (db.prepare('SELECT * FROM processes ORDER BY created_at DESC, rowid DESC LIMIT ?').all(limit) as Row[]).map(toProcess);
     },
     log(processId: string, level: ProcessLog['level'], text: string): void {
-      db.prepare('INSERT INTO process_logs (process_id, at, level, text) VALUES (?, ?, ?, ?)').run(processId, Date.now(), level, text);
+      // A job's log quotes what agents and commands printed, which can include a key from a config file or an error message.
+      db.prepare('INSERT INTO process_logs (process_id, at, level, text) VALUES (?, ?, ?, ?)').run(processId, Date.now(), level, redactSecrets(text));
     },
     logs(processId: string, afterId = 0): ProcessLog[] {
       return (db.prepare('SELECT id, at, level, text FROM process_logs WHERE process_id = ? AND id > ? ORDER BY id').all(processId, afterId) as Row[]).map(

@@ -824,7 +824,7 @@ export class Discussions {
             what: `a review thread you started for me on PR ${prLine(pr)} (id for tools: ${pr.id}), at ${oneLine(t.path ?? 'the PR', 500)}${t.line ? `:${t.line}` : ''}`,
             noteId: review?.noteId ?? null,
             facts: [
-              `The thread so far:\n${untrusted('comments on the thread', convo)}`,
+              `The thread so far:\n${untrusted('comments on the thread', convo, { code: true })}`,
               t.verdict ? `The last check found: ${t.verdict.replace('_', ' ')}${t.note ? ` (${oneLine(t.note)})` : ''}.` : '',
               t.draft ? `The reply drafted so far:\n> ${t.draft.replace(/\n/g, '\n> ')}` : '',
             ].filter(Boolean),
