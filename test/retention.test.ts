@@ -145,6 +145,23 @@ describe('history retention', () => {
     expect(s.count('usage_events')).toBe(1);
   });
 
+  it('a scheduled clean-up waits a day when the clock is far past the last one', () => {
+    const s = setup();
+    s.event('chat_turn', RECENT);
+    expect(s.retention.tick(NOW)).toEqual({ events: 0, usage: 0, agentRuns: 0, pipelineRuns: 0 });
+    // The clock says it is two years later: by it, everything has aged out.
+    const later = NOW + 730 * DAY;
+    expect(s.retention.tick(later)).toBeNull();
+    expect(s.count('app_events')).toBe(1);
+    expect(s.retention.info().lastRunAt).toBe(NOW);
+    // Set right again, the next one runs as usual and deletes nothing that is recent.
+    expect(s.retention.tick(NOW + DAY)?.events).toBe(0);
+    expect(s.count('app_events')).toBe(1);
+    // A clock that still says so a day later is believed.
+    s.retention.tick(later);
+    expect(s.retention.tick(later + DAY)?.events).toBe(1);
+  });
+
   it('falls back to a year when the stored period makes no sense', () => {
     const s = setup();
     for (const bad of ['', 'soon', '-5', '3', '1.5']) {

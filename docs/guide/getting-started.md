@@ -120,7 +120,9 @@ import of data from older versions.
 behind the Metrics view, the usage and cost records behind the Usage view, and the records of
 finished agent and pipeline runs. Anything older is deleted, shortly after Brian starts and once a
 day while it runs. The choices are 90 days, 1 year (the default), 2 years and Forever. The current
-calendar month is kept whatever the period, because a monthly budget adds it up.
+calendar month is kept whatever the period, because a monthly budget adds it up. When the Mac's
+clock is more than a week past the last clean-up (it was off for a while, or its date is wrong),
+that clean-up is skipped and the next one, a day later, does the work.
 
 Chats, brain notes, pull requests, alerts and their investigations, proposals and the audit log
 are never deleted this way. A run that is still going, or that still has a row in the Inbox, is

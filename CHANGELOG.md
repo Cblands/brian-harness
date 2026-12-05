@@ -352,6 +352,9 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
 - **A clean-up keeps the current month's usage**: with the shortest history period (30 days) the
   daily clean-up deleted the usage of the 1st on the 31st, and a monthly budget then showed less
   than had been spent. The current calendar month is now kept whatever the period.
+- **A wrong date on the Mac does not empty the history**: the daily clean-up deletes by age, so a
+  clock set years ahead aged every record out at once. A clean-up that finds the clock more than
+  a week past the previous one now waits a day and looks again.
 
 ## [0.10.0] - 2026-11-10
 ### Added

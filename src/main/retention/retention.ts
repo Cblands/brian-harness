@@ -5,6 +5,8 @@ import { periodStart } from '../usage/usage';
 const DAY_MS = 86_400_000;
 /** The first clean-up waits until startup is over. */
 const FIRST_RUN_MS = 120_000;
+/** A clock this far past the last scheduled clean-up is not believed until a day later. */
+const CLOCK_JUMP_MS = 7 * DAY_MS;
 
 /**
  * Deletes history that has aged out, so the database stops growing with every turn and every run.
@@ -59,11 +61,29 @@ export class Retention {
     return counts;
   }
 
+  /**
+   * A scheduled clean-up. What it deletes cannot be brought back, and how old a row is depends on
+   * the Mac's clock: one set years ahead, by a mistake or a failed time sync, would age everything
+   * out at once. So when the clock is more than a week past the last scheduled clean-up, this one
+   * only notes the time, and the next, a day later, deletes if the clock still says so. A Mac that
+   * was off for two weeks waits that day too.
+   */
+  tick(now = Date.now()): RetentionCounts | null {
+    const stored = Number(this.repos.settings.get('history_cleaned_at'));
+    const last = Number.isFinite(stored) && stored > 0 ? stored : null;
+    this.repos.settings.set('history_cleaned_at', String(now));
+    if (last !== null && now - last > CLOCK_JUMP_MS) {
+      console.warn('History clean-up skipped once: the clock is more than a week past the last one.');
+      return null;
+    }
+    return this.run(now);
+  }
+
   /** Cleans up shortly after startup and once a day after that (Brian stays running in the menu bar). */
   start(): void {
     const tick = () => {
       try {
-        this.run();
+        this.tick();
       } catch (e) {
         console.warn(`History clean-up failed: ${e instanceof Error ? e.message : String(e)}`);
       }
