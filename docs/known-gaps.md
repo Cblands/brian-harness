@@ -15,6 +15,12 @@ limits you may run into. Each entry was checked against the code. Planned featur
   anything running as you can still replace the whole app with another build, and the hardened
   runtime has to leave library validation off because an ad-hoc signature names no team. Both
   need a Developer ID signature to close.
+- **The build tools carry open advisories.** `npm audit --omit=dev` covers everything that ships
+  in the app; it reports nothing, and continuous integration fails when it reports a high one.
+  `npm audit` over the development dependencies does report advisories, in the packaging chain:
+  `electron-builder` and the versions of `tar`, `glob` and `minimatch` it and `node-gyp` bring.
+  No compatible update is published for them. They run when the app is built, over the
+  project's own files and the archives the build downloads, and are not part of the built app.
 - **Keys do not carry over between a development run and a packaged build.** Stored secrets are
   encrypted for the app identity that saved them. A key saved by one shows as "needs
   credentials" in the other and must be entered again.
