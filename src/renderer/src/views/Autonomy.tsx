@@ -1,5 +1,6 @@
 import { CANCELLED } from '@shared/confirm';
 import { AUTONOMY_LABELS, AUTONOMY_LEVELS, type AutonomyLevel, type TaskTypeInfo } from '@shared/autonomy';
+import { AuditLog } from '../components/AuditLog';
 import { HowTo } from '../components/HowTo';
 import type { ActionProposal } from '@shared/types';
 import { api, formatRelative } from '../api';
@@ -62,7 +63,7 @@ export function AutonomyPanel() {
             <code>code.run</code> is the one switch for running a repository&apos;s setup, test and lint commands (Settings › Repos). They run in a sandbox with
             no home folder and, after setup, no network. At Observe nothing runs, and a pipeline or on-call fix that needs them stops and says so.
           </li>
-          <li>Every write is recorded in the audit log.</li>
+          <li>Every write, and every repository command that ran, is recorded in the audit log at the bottom of this page.</li>
         </ul>
       </HowTo>
       <OnItsOwn taskTypes={taskTypes} />
@@ -128,6 +129,7 @@ export function AutonomyPanel() {
           Set everything to Observe
         </button>
       </div>
+      <AuditLog />
     </div>
   );
 }

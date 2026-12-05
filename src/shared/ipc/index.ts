@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import { accountsRequests, type AccountsPushes, type AccountsResponses } from './accounts';
 import { agentsRequests, type AgentsPushes, type AgentsResponses } from './agents';
 import { appRequests, type AppPushes, type AppResponses } from './app';
+import { auditRequests, type AuditResponses } from './audit';
 import { autonomyRequests, type AutonomyPushes, type AutonomyResponses } from './autonomy';
 import { brainRequests, type BrainPushes, type BrainResponses } from './brain';
 import { chatRequests, type ChatPushes, type ChatResponses } from './chat';
@@ -39,6 +40,7 @@ export const requestSchemas = {
   ...accountsRequests,
   ...agentsRequests,
   ...appRequests,
+  ...auditRequests,
   ...autonomyRequests,
   ...brainRequests,
   ...chatRequests,
@@ -77,6 +79,7 @@ export interface InvokeResponses
     AccountsResponses,
     AgentsResponses,
     AppResponses,
+    AuditResponses,
     AutonomyResponses,
     BrainResponses,
     ChatResponses,
@@ -125,6 +128,7 @@ type _ContractChecks = Distinct<
       Area<typeof accountsRequests, AccountsResponses>,
       Area<typeof agentsRequests, AgentsResponses>,
       Area<typeof appRequests, AppResponses>,
+      Area<typeof auditRequests, AuditResponses>,
       Area<typeof autonomyRequests, AutonomyResponses>,
       Area<typeof brainRequests, BrainResponses>,
       Area<typeof chatRequests, ChatResponses>,

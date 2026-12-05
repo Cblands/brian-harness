@@ -256,6 +256,19 @@ export async function offCallAndAutoAck({ page, invoke, shot, nav, tab, harnessT
       !(await invoke('inbox:list')).some((i) => /acknowledge/i.test(i.title)),
     `${Math.round((autoRow.autoAckedAt - autoRow.createdAt) / 1000)} s after it fired`,
   );
+  // ---- The audit log is readable in the app: Settings › Autonomy lists what was written, and who asked ----
+  await tab('Autonomy');
+  const log = page.getByTestId('audit-log');
+  await log.locator('summary').click();
+  await sleep(300);
+  const stored = await invoke('audit:recent');
+  const listed = await log.locator('tbody tr').count();
+  const ackRows = await log.locator('tbody tr[data-kind="opsgenie.ack"]').allTextContents();
+  check(
+    'Settings › Autonomy lists the audit log: every write with who asked and how it ended, the acknowledgements among them',
+    stored.length > 0 && listed === stored.length && ackRows.length > 0 && ackRows.every((r) => /done|failed/.test(r)),
+    `${listed} of ${stored.length} rows; ${ackRows[0]?.slice(0, 120) ?? 'no ack row'}`,
+  );
   await nav('On-call');
   await sleep(500);
   await shot('oncall-autoack');

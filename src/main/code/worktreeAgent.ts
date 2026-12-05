@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { mkdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { redactSecrets } from '@shared/redact';
 import type { Account, StreamEvent, UsageReport } from '@shared/types';
 import { UNTRUSTED_RULE } from '@shared/untrusted';
 import type { ClaudeCliBackend } from '../backends/claude-cli';
@@ -356,6 +357,9 @@ export class WorktreeAgent {
    * home folder, no credentials, and no network beyond this Mac unless `network` is set, which only
    * setup does. Refused while `code.run` is at Observe.
    * Output is capped (the tail is kept: that's where test runners put failures).
+   *
+   * Every command that was started leaves a row in the audit log, like a write to GitHub does:
+   * the command, the checkout it ran in, whether it had network, and how it ended.
    */
   async runCommand(
     cwd: string,
@@ -366,6 +370,19 @@ export class WorktreeAgent {
     const path = await this.deps.shellPath();
     const max = opts.maxChars ?? 30_000;
     const boxed = sandboxedCommand({ cwd, command, base: cliBaseEnv(path), network: opts.network, gitDir: await this.cloneGitDir(cwd) });
+    const started = Date.now();
+    const record = (code: number, timedOut: boolean, stopped: boolean) => {
+      const seconds = ((Date.now() - started) / 1000).toFixed(1);
+      this.deps.repos.audit.record({
+        actor: 'agent',
+        taskKind: CODE_RUN,
+        integration: 'code',
+        // The command is the user's own text and may set a variable inline (`DATABASE_URL=... npm test`): tokens with a known shape are replaced.
+        action: { command: redactSecrets(command, { code: true }).slice(0, 2000), checkout: basename(cwd), network: !!opts.network },
+        result: code === 0 ? 'ok' : 'error',
+        detail: timedOut ? `timed out after ${seconds} s` : stopped ? `stopped after ${seconds} s` : `exit ${code} after ${seconds} s`,
+      });
+    };
     return new Promise((resolve) => {
       const child = execFile(
         boxed.file,
@@ -376,7 +393,9 @@ export class WorktreeAgent {
           const output = all.length > max ? `… (${all.length - max} earlier characters)\n${all.slice(-max)}` : all;
           const e = err as (NodeJS.ErrnoException & { code?: unknown; killed?: boolean }) | null;
           const code = !e ? 0 : typeof e.code === 'number' ? e.code : 1;
-          resolve({ code, output, timedOut: !!e?.killed && !opts.signal?.aborted });
+          const timedOut = !!e?.killed && !opts.signal?.aborted;
+          record(code, timedOut, !!opts.signal?.aborted);
+          resolve({ code, output, timedOut });
         },
       );
       child.stdin?.end();

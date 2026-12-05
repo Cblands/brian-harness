@@ -64,8 +64,9 @@ limits you may run into. Each entry was checked against the code. Planned featur
 
 ## Inbox and autonomy
 
-- **The audit log has no page.** Every write is recorded in the `audit_log` table, but reading
-  it means opening the database with a SQLite tool.
+- **The audit log page shows the newest 200 rows, without search.** **Settings › Autonomy**
+  lists them; anything older, or a search, means opening the `audit_log` table in the database
+  with a SQLite tool. A row holds an action's stored fields in one line, cut at 300 characters.
 - **Mutes last a week.** A pull request, a repository or an author can be muted for a week and
   unmuted in **Settings › GitHub**. There is no other duration.
 - **Placeholder task kinds.** `slack.post`, `gmail.label`, `gmail.send`, `jira.comment` and
@@ -154,8 +155,6 @@ What the sandbox is and why is in [Security](security.md#code-from-a-repository-
   passes, and does not start a fix for a repository that has commands.
 - **A command stopped at its time limit can leave processes behind.** Brian stops the command
   it started; a process that command started may keep running until it exits.
-- **Commands Brian runs are not in the audit log yet.** They appear in the stage's log and
-  report.
 - **Apple marks `sandbox-exec` as deprecated.** It still ships with macOS. If a later release
   removes it, Brian stops running repository commands instead of running them unconfined.
 - **The block on reads outside an agent's folders needs Claude Code 2.1.257 or later.** An older

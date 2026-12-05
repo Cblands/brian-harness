@@ -177,7 +177,9 @@ What the code enforces:
     proposal showed in full. Nothing is added after you approve.
 - The panic button in **Settings › Autonomy** sets every task kind back to Observe.
 - Every write that runs is recorded in the `audit_log` table of the database, with who asked,
-  the task kind, the action, the proposal it came from and whether it succeeded.
+  the task kind, the action, the proposal it came from and whether it succeeded. Every
+  repository command that ran is recorded there too, with the command, its worktree, whether it
+  had network and how it ended. **Settings › Autonomy** shows the newest rows.
 
 ## What Brian's own window may do
 

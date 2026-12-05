@@ -142,8 +142,20 @@ describe('WorktreeAgent', () => {
     await expect(wa.runCommand(wt.worktree, 'echo ran > ran.txt', { timeoutMs: 10_000 })).rejects.toThrow(CODE_RUN_OFF);
     expect(existsSync(join(wt.worktree, 'ran.txt'))).toBe(false);
     repos.autonomy.set('code.run', 'propose');
+    // A command that was refused is no command that ran: nothing is recorded for it.
+    const ran = () => repos.audit.recent().filter((a) => a.taskKind === 'code.run');
+    expect(ran()).toEqual([]);
     expect(await wa.runCommand(wt.worktree, 'grep -q fixed a.txt && echo ok', { timeoutMs: 10_000 })).toMatchObject({ code: 0, output: 'ok' });
-    expect((await wa.runCommand(wt.worktree, 'echo bad >&2; exit 3', { timeoutMs: 10_000 })).code).toBe(3);
+    expect((await wa.runCommand(wt.worktree, `TOKEN=ghp_${'a1B2'.repeat(9)} sh -c 'echo bad >&2; exit 3'`, { timeoutMs: 10_000, network: true })).code).toBe(3);
+    // Each command that ran is in the audit log: what it was, where, with or without network, and how it ended.
+    const folder = wt.worktree.split('/').at(-1);
+    expect(ran().reverse()).toMatchObject([
+      { actor: 'agent', integration: 'code', action: { command: 'grep -q fixed a.txt && echo ok', checkout: folder, network: false }, result: 'ok' },
+      { actor: 'agent', integration: 'code', action: { checkout: folder, network: true }, result: 'error' },
+    ]);
+    expect(ran().map((a) => a.detail)).toEqual([expect.stringMatching(/^exit 3 after [\d.]+ s$/), expect.stringMatching(/^exit 0 after [\d.]+ s$/)]);
+    // A token written into the command is not copied into the log.
+    expect(JSON.stringify(ran())).not.toContain('ghp_a1B2');
     // The command ran in the sandbox: its home is a folder made for this checkout, and git still works there.
     const box = sandboxDirs(wt.worktree);
     expect((await wa.runCommand(wt.worktree, 'echo "$HOME $TMPDIR"; git rev-parse HEAD', { timeoutMs: 10_000 })).output).toBe(

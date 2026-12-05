@@ -1,6 +1,7 @@
 import { accountsHandlers } from './accounts';
 import { agentsHandlers } from './agents';
 import { appHandlers } from './app';
+import { auditHandlers } from './audit';
 import { autonomyHandlers } from './autonomy';
 import { brainHandlers } from './brain';
 import { chatHandlers } from './chat';
@@ -44,6 +45,7 @@ export function createHandlers(d: HandlerDeps): Handlers {
     ...accountsHandlers(d, h),
     ...agentsHandlers(d),
     ...appHandlers(d),
+    ...auditHandlers(d),
     ...autonomyHandlers(d),
     ...brainHandlers(d),
     ...chatHandlers(d),

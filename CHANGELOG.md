@@ -302,6 +302,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   refs, the config and the worktree's own entry, and closes a config that holds a credential
   (git then fails inside the command; see Known gaps).
 ### Added
+- **The audit log shows the commands Brian ran, and has a page**: every setup, test and lint
+  command of a repository that Brian runs on this Mac is now recorded in the audit log like a
+  write to GitHub: the command, the worktree, whether it had network, and how it ended.
+  **Settings › Autonomy** lists the newest 200 rows of the log, which until now could only be
+  read from the database file.
 - **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
   usage record and every agent and pipeline run and never deleted one, so the database grew with
   every turn. These are now deleted when they are older than **Settings › General › History**:

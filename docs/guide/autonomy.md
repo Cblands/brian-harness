@@ -130,6 +130,13 @@ Every write to an outside system is recorded with who asked (you or an agent), t
 action, the proposal it came from, and whether it succeeded. Clears on the Danger zone card write
 an audit row too.
 
-The audit log is a table (`audit_log`) in the database. The app has no page that lists it, so
-reading it means opening `harness.db` with a SQLite tool. **Clear metrics and audit log** in
-**Settings › General › Danger zone** empties it.
+So does every command of a repository that Brian runs on this Mac (`code.run`): the setup, test
+and lint commands of a pipeline or an on-call fix, and the tests an agent asks for. The row holds
+the command, the worktree it ran in, whether it had network, and how it ended (the exit code and
+the time, or that it timed out or was stopped). A command that was refused because `code.run` is
+at Observe did not run and has no row.
+
+**Settings › Autonomy** lists the newest 200 rows under **Audit log**, at the bottom of the page.
+The log itself is a table (`audit_log`) in the database, `harness.db`, and older rows are read
+there with a SQLite tool. **Clear metrics and audit log** in **Settings › General › Danger zone**
+empties it.
