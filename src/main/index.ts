@@ -30,6 +30,7 @@ import { wireShutdown } from './app/lifecycle';
 import { wireAgentTools, wireMcpBridge, wireMcpClients } from './app/mcp';
 import { wireOnCall } from './app/oncall';
 import { wirePipelineTools, wirePipelines, wireWorktreeAgent } from './app/pipelines';
+import { wireRetention } from './app/retention';
 import { wireReviewThreads } from './app/reviewThreads';
 import { wireSetup } from './app/setup';
 import { wireSkills } from './app/skills';
@@ -183,6 +184,7 @@ app.whenReady().then(() => {
     discussionsRef,
   });
   const catalog = wireModelCatalog({ core, notifier });
+  const retention = wireRetention({ core });
   const setup = wireSetup({
     core,
     github: prs.github,
@@ -212,6 +214,7 @@ app.whenReady().then(() => {
     inbox,
     accounts,
     usageSync,
+    retention,
     orchestrator,
     jobs,
     tools,
@@ -251,6 +254,7 @@ app.whenReady().then(() => {
     core,
     setQuitting: () => (quitting = true),
     usageSync,
+    retention,
     expiryTimer,
     discussionSweep,
     brainBackfillTimer,

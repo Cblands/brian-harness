@@ -114,6 +114,22 @@ against a separate folder, start Brian with `BRIAN_USER_DATA=/some/dir`. Develop
 packaged builds use the same folder. Nothing is read from any other location, and there is no
 import of data from older versions.
 
+## How long history is kept
+
+**Settings › General › History** sets how long Brian keeps three things: the activity events
+behind the Metrics view, the usage and cost records behind the Usage view, and the records of
+finished agent and pipeline runs. Anything older is deleted, shortly after Brian starts and once a
+day while it runs. The choices are 90 days, 1 year (the default), 2 years and Forever.
+
+Chats, brain notes, pull requests, alerts and their investigations, proposals and the audit log
+are never deleted this way. A run that is still going, or that still has a row in the Inbox, is
+kept however old it is.
+
+Choosing a shorter period deletes the older history at once and cannot be undone, so Brian asks
+before it does. Two things to know: the cost shown on a chat is read from its usage records, so
+a chat older than the period shows no cost; and the database file does not get smaller after a
+clean-up, it stops growing.
+
 ## Sharing your setup
 
 **Settings › General › Share setup** exports and imports a JSON file (format `brian-config`).

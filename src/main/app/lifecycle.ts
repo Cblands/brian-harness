@@ -7,6 +7,7 @@ import type { McpBridge } from '../mcp/bridge';
 import type { McpClients } from '../mcp/client';
 import type { PipelineEngine } from '../pipeline/engine';
 import type { MonitorScheduler } from '../platform/monitors';
+import type { Retention } from '../retention/retention';
 import type { UsageSync } from '../usage/usageSync';
 import type { Core } from './context';
 
@@ -19,6 +20,7 @@ export function wireShutdown(d: {
   /** Windows stop hiding on close from here on. */
   setQuitting(): void;
   usageSync: UsageSync;
+  retention: Retention;
   expiryTimer: Interval;
   discussionSweep: Interval;
   brainBackfillTimer: Timeout;
@@ -55,6 +57,7 @@ export function wireShutdown(d: {
   app.on('before-quit', (e) => {
     d.setQuitting();
     usageSync.stop();
+    d.retention.stop();
     clearInterval(expiryTimer);
     clearInterval(discussionSweep);
     clearTimeout(brainBackfillTimer);

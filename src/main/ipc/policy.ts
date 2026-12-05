@@ -1,4 +1,5 @@
 import { AUTONOMY_LABELS, autonomyRank } from '@shared/autonomy';
+import { HISTORY_DAYS_DEFAULT, historyLabel } from '@shared/retention';
 import type { InvokeChannel } from '@shared/ipc';
 import type { Repos } from '../db/repos/index';
 import { parseMcpImport, type McpServerInput } from '../mcp/client';
@@ -136,6 +137,17 @@ export function ipcConfirmations(
         message: `Use ${next} as your Atlassian site?`,
         detail: `Brian will send your Atlassian email and API token to ${next} to read and change alerts.${cur ? `\n\nIt is ${cur} now.` : ''}`,
         action: 'Use this site',
+      };
+    },
+    'retention:set': (r) => {
+      const stored = repos.settings.get('history_days');
+      const cur = stored === null || stored === '' ? HISTORY_DAYS_DEFAULT : Number(stored);
+      // Keeping more deletes nothing. 0 is "forever", the longest there is.
+      if (r.days === 0 || (cur !== 0 && r.days >= cur)) return null;
+      return {
+        message: `Delete history older than ${historyLabel(r.days)}?`,
+        detail: `Activity events (the Metrics view), usage and cost records (the Usage view, and the cost shown on older chats) and the records of finished agent and pipeline runs older than ${historyLabel(r.days)} are deleted now, and from now on as they reach that age. Chats, notes, pull requests, alerts and the audit log are kept.\n\nThis cannot be undone. It is ${historyLabel(cur)} now.`,
+        action: 'Delete older history',
       };
     },
     'pipelineRuns:approve': (r) => {

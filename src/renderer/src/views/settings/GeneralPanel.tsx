@@ -6,6 +6,7 @@ import { DangerZone } from '../../components/DangerZone';
 import { importSummaryText } from '../../components/SetupCard';
 import { ThemeSwitch } from '../../components/ThemeSwitch';
 import { modelKey, parseModelKey, selectableModels, useData } from '../../stores/data';
+import { HistoryCard } from './HistoryCard';
 import { ToolsCard } from './ToolsCard';
 
 export function GeneralPanel() {
@@ -166,6 +167,7 @@ export function GeneralPanel() {
           <button onClick={() => void api.invoke('app:openDataFolder').catch(showError)}>Open data folder</button>
         </div>
       </div>
+      <HistoryCard />
       <div className="card stack">
         <strong>Share setup</strong>
         <span className="muted small">

@@ -178,6 +178,17 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   raise it in **Settings › Autonomy** Brian runs no repository command. A pipeline's fix stage
   pauses, and an on-call fix fails, for a repository that has commands. A setup command that
   needs a credential (a private registry) no longer works.
+### Added
+- **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
+  usage record and every agent and pipeline run and never deleted one, so the database grew with
+  every turn. These are now deleted when they are older than **Settings › General › History**:
+  a year unless you change it, with 90 days, 2 years and Forever on offer. Chats, notes, pull
+  requests, alerts and the audit log are not touched, and neither is a run the Inbox still lists.
+  A shorter period deletes data at once, so Brian asks first. The cost shown on a chat comes from
+  its usage records, so chats older than the period show no cost. With two years of heavy use in
+  the database (365,000 events, 219,000 usage records, 44,000 runs) the first clean-up took
+  0.5 s and the daily one 9 ms; the database file stops growing, though it does not shrink.
+
 ### Changed
 - **A fix pull request waits for approval after the agent has prepared it**: at Act with approval,
   **Open PR** used to push and open the pull request as soon as the agent finished, on the

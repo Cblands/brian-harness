@@ -21,6 +21,7 @@ import type { Confirm } from '../platform/confirm';
 import type { ModelCatalog } from '../providers/catalog';
 import type { SkillsService } from '../skills/service';
 import type { ToolRegistry } from '../tools/registry';
+import type { Retention } from '../retention/retention';
 import type { UsageSync } from '../usage/usageSync';
 import type { AgentsWiring } from './agents';
 import type { Core } from './context';
@@ -47,6 +48,7 @@ export interface IpcDeps {
   inbox: Inbox;
   accounts: AccountsService;
   usageSync: UsageSync;
+  retention: Retention;
   orchestrator: Orchestrator;
   jobs: Jobs;
   tools: ToolRegistry;
@@ -77,6 +79,7 @@ export function wireIpc(d: IpcDeps): void {
     inbox,
     accounts,
     usageSync,
+    retention,
     orchestrator,
     jobs,
     tools,
@@ -116,6 +119,7 @@ export function wireIpc(d: IpcDeps): void {
       db,
       tracker,
       usageSync,
+      retention,
       adminKeys,
       github,
       gh,

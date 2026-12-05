@@ -38,6 +38,7 @@ import type { AccountsService } from '../../providers/accounts';
 import type { ModelCatalog } from '../../providers/catalog';
 import type { KeychainSecrets } from '../../providers/secrets';
 import type { Confirm } from '../../platform/confirm';
+import type { Retention } from '../../retention/retention';
 import type { Onboarding } from '../../setup/onboarding';
 import type { SkillsService } from '../../skills/service';
 import type { ToolRegistry } from '../../tools/registry';
@@ -62,6 +63,7 @@ export interface HandlerDeps {
   db: DB;
   tracker: Tracker;
   usageSync: UsageSync;
+  retention: Retention;
   github: GitHubPrMonitor;
   gh: GhClient;
   reviewer: PrReviewer;

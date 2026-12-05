@@ -6,6 +6,7 @@ import { createMcpRepo } from './mcp';
 import { createSkillsRepo } from './skills';
 import { createPipelinesRepo } from './pipelines';
 import { createProfileRepo } from './profile';
+import { createRetentionRepo } from './retention';
 import { createOnCallRepo } from './oncall';
 import { createRunbooksRepo } from './runbooks';
 import { createReviewThreadsRepo } from './reviewThreads';
@@ -55,6 +56,7 @@ export function createRepos(db: DB) {
     ...createSkillsRepo(db),
     ...createPipelinesRepo(db),
     ...createProfileRepo(db),
+    ...createRetentionRepo(db),
     ...createOnCallRepo(db),
     ...createRunbooksRepo(db),
     ...createReviewThreadsRepo(db),

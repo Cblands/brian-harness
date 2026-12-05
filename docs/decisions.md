@@ -638,6 +638,23 @@ The first note type dates from 2026-09-28; the brief for the rest was written an
 - **The built-in brain agents write no "what was learned" notes about their own runs.**
 - **The profile editor lives under Brain.** It started in Settings; old links redirect.
 
+## Data retention
+
+- **2026-12-04: History is deleted by age, with one setting.** Activity events, usage records and
+  finished agent and pipeline runs older than `history_days` are deleted (a year by default, at
+  least 30 days, 0 for never). Nothing was deleted before, and these three get a row for every
+  turn and every run. One period for all three keeps the setting explainable: "history older than
+  a year goes". A year is longer than any fixed range a view offers.
+- **2026-12-04: What the user made or decided is not history.** Chats, notes, pull requests,
+  alerts, investigations, proposals and the audit log are not deleted by age. The audit log is
+  the record of what Brian did to outside systems and is removed only by the clear that names it.
+- **2026-12-04: A shorter period asks first.** It deletes data that cannot be recovered, so
+  `retention:set` is on the list of calls that wait for a yes in a main-process dialog. A longer
+  period, or Forever, deletes nothing and asks nothing.
+- **2026-12-04: Usage records are deleted, not summarised.** The cost shown on a chat is summed
+  from them, so a chat older than the period shows no cost. Keeping monthly totals was
+  considered and left out: nothing reads usage older than a month except that sum.
+
 ## Onboarding and reset
 
 The brief was written on 2026-10-15 and the feature built by 2026-10-16.

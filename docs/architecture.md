@@ -182,6 +182,17 @@ the extension cannot load; `brain_embeddings` records which note chunks have vec
 | Discussions | `discussions` |
 | Brain | `brain_profile`, `brain_notes`, `brain_notes_fts`, `brain_embeddings`, `brain_digests`, `brain_profile_suggestions` |
 
+**Retention.** Three kinds of rows are written for everything Brian does: activity events
+(`app_events`), usage records (`usage_events`) and the records of agent and pipeline runs.
+`Retention` (`src/main/retention/retention.ts`) deletes them once they are older than the
+`history_days` setting (365 unless changed; 0 keeps everything), two minutes after startup and
+daily after that; the SQL is in `src/main/db/repos/retention.ts`. It leaves alone a run that is
+still going, a run the Inbox still lists, and the onboarding events. Nothing else is deleted by
+age: chats, notes, pull requests, alerts, proposals and the audit log stay until the user clears
+them, and child-process records are trimmed by count (`processes.prune`). The file does not
+shrink (there is no `VACUUM`); freed pages are used again, so it stops growing. A table that gets
+a row per turn, poll or run needs a line in the retention repository or a reason here.
+
 `settings` is a key-value table; feature settings (GitHub, on-call, brain, quiet hours) are plain
 keys in it. `models` is keyed by provider and id, because model ids collide across providers. Its
 `source` column records where a row came from and `price_source` where its price came from, kept

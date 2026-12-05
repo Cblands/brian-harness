@@ -21,6 +21,7 @@ import { oncallRequests, type OncallPushes, type OncallResponses } from './oncal
 import { pipelinesRequests, type PipelinesPushes, type PipelinesResponses } from './pipelines';
 import { processesRequests, type ProcessesPushes, type ProcessesResponses } from './processes';
 import { profileRequests, type ProfileResponses } from './profile';
+import { retentionRequests, type RetentionResponses } from './retention';
 import { prsRequests, type PrsPushes, type PrsResponses } from './prs';
 import { reposRequests, type ReposResponses } from './repos';
 import { runbooksRequests, type RunbooksResponses } from './runbooks';
@@ -59,6 +60,7 @@ export const requestSchemas = {
   ...profileRequests,
   ...prsRequests,
   ...reposRequests,
+  ...retentionRequests,
   ...runbooksRequests,
   ...settingsRequests,
   ...setupRequests,
@@ -96,6 +98,7 @@ export interface InvokeResponses
     ProfileResponses,
     PrsResponses,
     ReposResponses,
+    RetentionResponses,
     RunbooksResponses,
     SettingsResponses,
     SetupResponses,
@@ -143,6 +146,7 @@ type _ContractChecks = Distinct<
       Area<typeof profileRequests, ProfileResponses>,
       Area<typeof prsRequests, PrsResponses>,
       Area<typeof reposRequests, ReposResponses>,
+      Area<typeof retentionRequests, RetentionResponses>,
       Area<typeof runbooksRequests, RunbooksResponses>,
       Area<typeof settingsRequests, SettingsResponses>,
       Area<typeof setupRequests, SetupResponses>,

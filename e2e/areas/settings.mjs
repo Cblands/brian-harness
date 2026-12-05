@@ -2,12 +2,34 @@ import { check } from '../lib/check.mjs';
 import { sleep } from '../lib/wait.mjs';
 
 /** The Settings pages: screenshots of each tab, in-page help, Autonomy, the Pipelines editor, Repos and themes. */
-export async function settingsPages({ page, invoke, shot, nav, tab }) {
+export async function settingsPages({ page, invoke, shot, nav, tab, harnessTest }) {
   // ---- Settings screenshots + theme ----
   await nav('Settings');
   for (const t of ['Accounts', 'Providers', 'Models', 'General']) {
     await tab(t);
     await shot(`settings-${t.toLowerCase()}`);
+  }
+  {
+    // Settings › General › History: a year by default; keeping more asks nothing, keeping less asks first.
+    const history = page.getByTestId('history').getByLabel('Keep history for');
+    const initial = await history.inputValue();
+    const asked = async () => (await harnessTest('confirmations')).filter((c) => c.message.startsWith('Delete history older than')).length;
+    const before = await asked();
+    await history.selectOption('0');
+    await sleep(300);
+    const forever = (await invoke('retention:get')).days;
+    const askedForLonger = (await asked()) - before;
+    await history.selectOption('90');
+    await sleep(300);
+    const shorter = await invoke('retention:get');
+    const askedForShorter = (await asked()) - before;
+    await history.selectOption('365');
+    await sleep(300);
+    check(
+      'Settings › General › History: a year by default, Forever asks nothing, a shorter period asks first and cleans up',
+      initial === '365' && forever === 0 && askedForLonger === 0 && shorter.days === 90 && askedForShorter === 1 && shorter.lastRunAt !== null,
+      `initial=${initial} forever=${forever} asked=${askedForLonger},${askedForShorter} then=${shorter.days}`,
+    );
   }
   // ---- Settings › Autonomy ----
   await tab('Autonomy');

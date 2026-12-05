@@ -22,6 +22,7 @@ import { oncallHandlers } from './oncall';
 import { pipelinesHandlers } from './pipelines';
 import { processesHandlers } from './processes';
 import { profileHandlers } from './profile';
+import { retentionHandlers } from './retention';
 import { prsHandlers } from './prs';
 import { reposHandlers } from './repos';
 import { runbooksHandlers } from './runbooks';
@@ -64,6 +65,7 @@ export function createHandlers(d: HandlerDeps): Handlers {
     ...profileHandlers(d),
     ...prsHandlers(d, h),
     ...reposHandlers(d),
+    ...retentionHandlers(d),
     ...runbooksHandlers(d),
     ...settingsHandlers(d),
     ...setupHandlers(d, h),

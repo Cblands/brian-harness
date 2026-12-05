@@ -205,6 +205,13 @@ What the sandbox is and why is in [Security](security.md#code-from-a-repository-
 
 ## Metrics
 
+- **A chat older than the history period shows no cost.** The cost on a message and on a chat is
+  summed from usage records, and those are deleted when they pass **Settings › General ›
+  History** (a year by default). The chat itself stays.
+- **The database file does not shrink after a clean-up.** The freed space is used again, so the
+  file stops growing; nothing compacts it.
+- **A large first clean-up pauses the app briefly.** It runs on the main thread: about half a
+  second for a year of heavy use. The daily one takes milliseconds.
 - **Some counters never move.** Nothing records `pr_opened` or `ticket_picked_up`, so the **PRs
   opened** tile stays at zero. The Slack and email events and the **Drafts created** tile wait
   for those features.
