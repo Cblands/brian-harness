@@ -252,6 +252,49 @@ describe('on call or not', () => {
     expect(monitor.onCall.detail).toMatch(/can't read schedules .*configuration access.*manual switch/);
   });
 
+  it('an alert whose notes or activity could not be read is read again on the next poll', async () => {
+    const { repos } = setup();
+    const told = { changed: 0, polled: 0 };
+    const client = new OpsGenieClient({ apiKey: 'og-read', region: 'us', baseUrl: fake.base });
+    let failLogs = false;
+    const provider = Object.assign(Object.create(client) as OpsGenieClient, {
+      getLogs: async (id: string) => {
+        if (failLogs) throw new Error('activity is not available');
+        return client.getLogs(id);
+      },
+    });
+    const m2 = new OnCallMonitor({
+      repos,
+      secrets: { get: (k: string) => (k === OPSGENIE_READ_KEY ? 'og-read' : null) },
+      provider: () => provider,
+      banner: () => {},
+      onEvent: () => {},
+      onChanged: () => told.changed++,
+      onPolled: () => told.polled++,
+    });
+    const a = fake.addAlert({ message: 'DB CPU high', owner: ME, priority: 'P2' });
+    await m2.poll();
+    expect(repos.alertNotes.list(a.id)).toEqual([]);
+
+    // A note arrives, and the read of the activity after it fails: nothing of the alert's detail is half-stored.
+    fake.get(a.id).notes.push({ note: 'restarting the replica', owner: ME, createdAt: Date.now() });
+    fake.touch(a.id);
+    failLogs = true;
+    await m2.poll();
+    expect(m2.state.lastPollError).toMatch(/activity is not available/);
+    expect(repos.alertNotes.list(a.id)).toEqual([]);
+
+    // The list says nothing changed since, and the alert is read again all the same. The windows hear of the note.
+    failLogs = false;
+    const before = told.changed;
+    await m2.poll();
+    expect(m2.state.lastPollError).toBeNull();
+    expect(repos.alertNotes.list(a.id).map((n) => n.note)).toEqual(['restarting the replica']);
+    expect(told.changed).toBe(before + 1);
+    await m2.poll();
+    expect(told.changed).toBe(before + 1);
+  });
+
   it('off call: alerts are fetched rarely (Poll now always fetches); flips are reported', async () => {
     const { repos } = setup();
     const flips: boolean[] = [];

@@ -262,6 +262,8 @@ export class OnCallMonitor implements Monitor {
   private lastShown: string | null = null;
   /** Counts what a poll wrote outside the alert rows: details, notes, logs, incidents, events. */
   private wrote = 0;
+  /** Alerts whose detail could not be read on the last try. The list no longer says they changed, so they are asked again. */
+  private readonly detailFailed = new Set<string>();
 
   /**
    * Tells the windows a poll ended. Most polls find the alerts as they were, and the windows
@@ -349,7 +351,7 @@ export class OnCallMonitor implements Monitor {
       // Same thing as an open incident (same fingerprint, recent)? Join it; else start one.
       if (scope === 'mine' && !prev?.incidentId && a.status === 'open')
         repos.incidents.assign(a, alertFingerprint(a), s.investigate.incidentWindowMinutes * 60_000, now);
-      const changed = !prev || a.updatedAt > prev.updatedAt || prev.status !== a.status || !repos.alerts.detailAt(a.id);
+      const changed = !prev || a.updatedAt > prev.updatedAt || prev.status !== a.status || !repos.alerts.detailAt(a.id) || this.detailFailed.has(a.id);
       // Events first, so a failed or throttled detail fetch can't lose one.
       this.diff(startedShift && prev && !a.acknowledged ? { ...prev, scope: null } : prev, repos.alerts.get(a.id)!, now, baselineAt, s, events);
       if (changed) {
@@ -404,12 +406,18 @@ export class OnCallMonitor implements Monitor {
 
   private async fetchDetail(provider: OnCallProvider, id: string): Promise<void> {
     const { repos } = this.deps;
+    // Read all three, then store all three: a read that fails part-way leaves the alert as it was, to be read again.
+    this.detailFailed.add(id);
     const d = await provider.getAlert(id);
-    if (!d) return;
-    repos.alerts.setDetail(id, { description: d.description, details: d.details, entity: d.entity, acknowledgedBy: d.acknowledgedBy }, this.now());
-    repos.alertNotes.replace(id, await provider.getNotes(id));
-    repos.alertLogs.replace(id, await provider.getLogs(id));
-    this.wrote++;
+    if (d) {
+      const notes = await provider.getNotes(id);
+      const logs = await provider.getLogs(id);
+      repos.alerts.setDetail(id, { description: d.description, details: d.details, entity: d.entity, acknowledgedBy: d.acknowledgedBy }, this.now());
+      repos.alertNotes.replace(id, notes);
+      repos.alertLogs.replace(id, logs);
+      this.wrote++;
+    }
+    this.detailFailed.delete(id);
   }
 
   /** Re-reads one alert now (after a write from Brian): state, notes, logs, and its events. */

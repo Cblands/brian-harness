@@ -358,6 +358,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
 - **Shortening the history period always asks**: the dialog compared the new period with the
   stored one as written, while the clean-up reads a stored value that makes no sense as a year.
   With such a value, choosing 90 days deleted nine months of history without the question.
+- **An alert's notes are read again after a failed read**: when the provider answered for an
+  alert's notes and failed for its activity, Brian kept the new notes with the old activity and
+  did not ask again until the alert next changed, and the On-call view was not told. An alert's
+  detail is now stored only when all of it was read, and a failed read is repeated on the next
+  poll.
 
 ## [0.10.0] - 2026-11-10
 ### Added
