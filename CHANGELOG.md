@@ -183,6 +183,12 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   a cloud profile in your shell was there for a pull request's test script to read. They now get
   only the variables a build needs (paths, locale, certificates, proxy, version managers). A test
   command that needs another variable has to set it itself: `DATABASE_URL=... npm test`.
+- **A file pattern from a review agent cannot freeze Brian**: after an agent review Brian checks
+  which changed files the agent read, and matched each path the agent had asked for as a regular
+  expression. A pattern such as `**a**a**a**a**a**a!`, which a pull request can talk the agent
+  into asking for, took 75 ms to try against one long file name at four repeats, 1.9 s at five and
+  did not finish at seven, with the whole app stopped meanwhile. Patterns are now matched in one
+  pass over the file name (60 repeats: under a millisecond).
 ### Added
 - **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
   usage record and every agent and pipeline run and never deleted one, so the database grew with
