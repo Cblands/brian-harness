@@ -26,6 +26,12 @@ export interface ToolBudget {
   used: number;
   /** After this (epoch ms) calls are refused so the model writes up what it has. */
   deadline: number | null;
+  /**
+   * Dollars the run may spend on its model (absent or 0: no limit), and what it has spent. The
+   * orchestrator keeps `costUsd` current after every step of a turn on an API account.
+   */
+  maxCostUsd?: number | null;
+  costUsd?: number;
 }
 
 /**
@@ -139,6 +145,11 @@ export class ToolRegistry {
       });
     if (b?.deadline && Date.now() > b.deadline)
       return done({ output: 'Time budget used up. Write the report now with what you have, and list what you could not check.', isError: true });
+    if (b?.maxCostUsd && (b.costUsd ?? 0) >= b.maxCostUsd)
+      return done({
+        output: `Cost budget used up ($${b.maxCostUsd.toFixed(2)}). Write the report now with what you have, and list what you could not check.`,
+        isError: true,
+      });
     if (b) b.used++;
     const parsed = t.inputSchema.safeParse(rawInput ?? {});
     if (!parsed.success) return done({ output: `Invalid input for ${name}: ${parsed.error.message}`, isError: true });

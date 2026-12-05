@@ -576,8 +576,12 @@ The brief was written and the feature built on 2026-10-07.
   (2026-12-04)
 - **Investigation limits default to 50 tool calls, 20 minutes and $10.** They were raised from the
   brief's 12 calls, 4 minutes and $0.50 because an investigation should not be cut short.
-- **The dollar budget is checked when the run ends; the call and time limits during it.** The cost
-  of each step is not known mid-turn, so an over-budget run is flagged in its report.
+- **The dollar budget is enforced between a turn's steps on an API account, and checked at the end
+  on a subscription.** An API backend knows what each model call used, reports the running total
+  before it runs that step's tools, and the tool registry refuses calls once the run's cost
+  reaches the budget, as it does for the call and time limits. A command-line tool reports usage
+  once, at the end, so there an over-budget run can only be flagged in its report. The step that
+  crosses the line is paid for: the limit stops what comes after it. (2026-12-05)
 - **Earlier investigations of the same alert come from the database.** The newest three finished
   investigations with the same alias or message are added to the prompt with their note ids; brain
   search is still offered for anything wider.

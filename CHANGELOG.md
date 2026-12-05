@@ -252,6 +252,10 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   else; git started by an agent or a repository's command reads no global or system
   configuration. Git never follows a branch's submodules, and Git LFS downloads nothing on
   checkout.
+- **An investigation stops at its dollar budget**: the budget was compared with the cost after the
+  run had ended, so a run that was talked into reading log after log was only flagged. On an API
+  account Brian now adds up the cost after each step of the turn and refuses further tool calls
+  once the budget is reached, as it does at the tool-call and time limits.
 - **A turn's tools close with the turn**: Brian's tool server checked a request's token when the
   request arrived. A request that arrived just before its turn ended, and whose body came after,
   still ran its tool, with the ended turn's permissions. The server now checks again before it

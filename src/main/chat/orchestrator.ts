@@ -348,6 +348,15 @@ export class Orchestrator {
         specs.length && account.kind === 'api' && toolHost
           ? { tools: specs, runTool: (c: { name: string; input: unknown }) => toolHost.registry.call(c.name, c.input, toolCtx) }
           : { mcp: session?.launch ?? null };
+      // A run with a cost limit: its spend so far is what earlier attempts cost plus this one's running total.
+      const budget = toolCtx.budget;
+      const spentBefore = budget?.costUsd ?? 0;
+      const spend = budget?.maxCostUsd
+        ? (u: UsageReport) => {
+            const model = resolveModel(modelId, (id) => repos.models.get(account.provider, id));
+            budget.costUsd = spentBefore + computeCost(u, model, account).costUsd;
+          }
+        : undefined;
       let result = await this.attempt(
         backend,
         {
@@ -365,6 +374,7 @@ export class Orchestrator {
         },
         signal,
         emit,
+        spend,
       ).finally(() => session?.close());
 
       // A stale CLI session (deleted or expired) shouldn't fail the turn: replay instead.
@@ -396,6 +406,7 @@ export class Orchestrator {
           },
           signal,
           emit,
+          spend,
         ).finally(() => again?.close());
       }
 
@@ -521,7 +532,7 @@ export class Orchestrator {
   }
 
   /** Streams one backend attempt, forwarding UI events and collecting the result. */
-  private async attempt(backend: ChatBackend, req: TurnRequest, signal: AbortSignal, emit: (e: TurnEvent) => void) {
+  private async attempt(backend: ChatBackend, req: TurnRequest, signal: AbortSignal, emit: (e: TurnEvent) => void, onUsage?: (u: UsageReport) => void) {
     let text = '';
     let thinking = '';
     let usage: UsageReport | null = null;
@@ -556,7 +567,9 @@ export class Orchestrator {
           emit(ev);
           break;
         case 'usage':
+          // Running totals: an API backend reports after every step, and the last report is the turn's.
           usage = ev.usage;
+          onUsage?.(ev.usage);
           break;
         case 'session':
           sessionId = ev.sessionId;

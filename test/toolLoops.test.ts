@@ -123,6 +123,30 @@ describe('Anthropic API tool loop', () => {
     expect(JSON.stringify(requests[0]!.messages)).toContain('[Called tool brain_search with {\\"query\\":\\"kafka\\"}]');
   });
 
+  // The backend reports what the turn has used before each step's tools run, so a run's cost limit acts between steps.
+  it('a run with a cost limit is refused its tools once the turn has cost that much, and usage is still recorded once', async () => {
+    const { repos, orchestrator, acct } = setup();
+    const c = repos.conversations.create({});
+    requests.length = 0;
+    // The first model call uses 50 tokens in and 10 out, at $1 per million: more than this run may spend.
+    const budget = { maxCalls: 10, used: 0, deadline: null, maxCostUsd: 0.00001, costUsd: 0 };
+    const m = await orchestrator.send({
+      conversationId: c.id,
+      text: 'search kafka',
+      accountId: acct.id,
+      providerId: 'proxy',
+      modelId: 'mock-claude',
+      tools: ['brain_search'],
+      toolCtx: { source: 'agent', agentId: null, runId: 'run-1', trusted: false, budget },
+    }).done;
+    expect(m.status).toBe('complete');
+    const result = m.content.blocks.find((b) => b.type === 'tool_result') as { output: string; isError: boolean };
+    expect(result).toMatchObject({ isError: true, output: expect.stringMatching(/^Cost budget used up \(\$0\.00\)/) });
+    expect(budget.used).toBe(0);
+    expect(budget.costUsd).toBeCloseTo(0.000117);
+    expect(repos.usage.accountTotals(acct.id, 0)).toMatchObject({ input: 100, output: 17 });
+  });
+
   it('remembers tools per conversation and records unknown ones as a notice on the turn', async () => {
     const { repos, orchestrator, acct } = setup();
     const c = repos.conversations.create({});

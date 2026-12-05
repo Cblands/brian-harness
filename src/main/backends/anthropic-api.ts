@@ -202,6 +202,8 @@ export class AnthropicApiBackend implements ChatBackend {
           const uses = final.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');
           messages.push({ role: 'assistant', content: final.content as Anthropic.Beta.BetaContentBlockParam[] });
           const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
+          // What the turn has used so far, before its tools run: a run with a cost limit is stopped between steps, not after the last.
+          yield { type: 'usage', usage: { ...total } };
           calls = yield* runToolCalls(req, uses, calls, (use, r) => {
             results.push({ type: 'tool_result', tool_use_id: use.id, content: r.output, is_error: r.isError });
           });

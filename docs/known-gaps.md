@@ -195,6 +195,10 @@ What the sandbox is and why is in [Security](security.md#code-from-a-repository-
   another form of the user name, and whether the schedules endpoint lists schedules you are on
   through a team. If it does not, name your schedules in **Settings › On-call**.
 - **Shift ends** are known only for the periods where the schedule's timeline names you.
+- **An investigation's dollar budget stops a run only on an API account.** On a Claude Code or
+  Codex subscription the cost is known when the run ends, so the tool-call and time limits are
+  what stop it. A model without a price in **Settings › Models** counts as costing nothing. The
+  model call that crosses the budget is still paid for, and so is the report written after it.
 - **OpsGenie's REST API ends on 2027-04-05.** Use Jira Service Management or Rootly after that.
 - **Automatic acknowledgement needs Brian running and the Mac awake.** Nothing is acknowledged
   while the app is closed or the Mac sleeps, and your alert provider escalates as usual. Brian

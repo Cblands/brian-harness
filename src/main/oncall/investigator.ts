@@ -220,7 +220,7 @@ export function buildInvestigationPrompt(p: PromptInput): string {
         : '- No AWS environments are configured.',
       s.newRelic.accountIds.length ? `- New Relic accounts: ${s.newRelic.accountIds.join(', ')}` : '- No New Relic accounts are configured.',
       `- Now: ${iso(p.now)} (${p.now} epoch ms; AWS CLI log times are epoch ms, Logs Insights start-query times are epoch seconds)`,
-      `- Budget: at most ${s.investigate.maxToolCalls} tool calls and ${s.investigate.maxMinutes} minutes. Plan your queries; when a tool says the budget is used up, write the report.`,
+      `- Budget: at most ${s.investigate.maxToolCalls} tool calls, ${s.investigate.maxMinutes} minutes${s.investigate.budgetUsd > 0 ? ` and $${s.investigate.budgetUsd.toFixed(2)}` : ''}. Plan your queries; when a tool says the budget is used up, write the report.`,
     ].join('\n'),
   );
   return parts.join('\n\n');
@@ -485,7 +485,13 @@ export class Investigator {
       const { text, tools, previous, others, incident } = await this.prepare(alert, runbook, s);
       const conversationId = this.conversationFor(alert, opts);
       const maxMs = Math.max(1, s.investigate.maxMinutes) * 60_000;
-      const budget: ToolBudget = { maxCalls: s.investigate.maxToolCalls, used: 0, deadline: Date.now() + maxMs };
+      const budget: ToolBudget = {
+        maxCalls: s.investigate.maxToolCalls,
+        used: 0,
+        deadline: Date.now() + maxMs,
+        maxCostUsd: s.investigate.budgetUsd,
+        costUsd: 0,
+      };
       job.log(
         `Runbook: ${runbook?.name ?? 'none'} · tools: ${tools.join(', ') || 'none'} · budget ${budget.maxCalls} calls / ${s.investigate.maxMinutes} min / $${s.investigate.budgetUsd.toFixed(2)}`,
       );

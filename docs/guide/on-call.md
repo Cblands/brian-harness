@@ -97,8 +97,11 @@ All log tools are read-only. See [Log tools](#log-tools).
 | Automatic investigations in any 5 minutes | 3 |
 
 Calls beyond the tool limit, or after the time limit, are refused so that the model writes up
-what it has; the turn is cut off a minute later. The dollar budget is checked when the run ends,
-and a run that went over is flagged in its report.
+what it has; the turn is cut off a minute later. The dollar budget works the same way on an API
+account: Brian adds up what the turn has cost after each of the model's steps, and once that
+reaches the budget the tools are refused. A subscription account (Claude Code, Codex) reports what
+a turn used only when it ends, so there the budget is checked at the end. A run that went over,
+either way, is flagged in its report. A budget of 0 sets no limit.
 
 ## The On-call page
 

@@ -308,7 +308,10 @@ export function OnCallPanel() {
               style={{ width: 56 }}
             />
           </label>
-          <label className="row" title="Checked when the run ends (a run over budget is flagged in its report)">
+          <label
+            className="row"
+            title="On an API account, tools are refused once the run has cost this much. On a subscription the cost is known only when the run ends, and a run over budget is flagged in its report. 0: no limit."
+          >
             Budget $
             <input
               type="number"

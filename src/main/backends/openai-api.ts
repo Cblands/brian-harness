@@ -190,6 +190,8 @@ export class OpenAIApiBackend implements ChatBackend {
         if (tools && !incomplete && fcalls.length) {
           input.push(...(final.output as unknown as OpenAI.Responses.ResponseInputItem[]));
           const requested = fcalls.map((fc) => ({ id: fc.call_id, name: fc.name, ...parseToolArguments(fc.arguments) }));
+          // What the turn has used so far, before its tools run (see the Anthropic backend).
+          yield { type: 'usage', usage: { ...total, cacheWrite: 0 } };
           calls = yield* runToolCalls(req, requested, calls, (c, r) => {
             input.push({ type: 'function_call_output', call_id: c.id, output: r.isError ? `Error: ${r.output}` : r.output });
           });
@@ -286,6 +288,7 @@ export class OpenAIApiBackend implements ChatBackend {
             tool_calls: list.map((c) => ({ id: c.id, type: 'function' as const, function: { name: c.name, arguments: c.args || '{}' } })),
           });
           const requested = list.map((c) => ({ id: c.id, name: c.name, ...parseToolArguments(c.args) }));
+          yield { type: 'usage', usage: { ...total, cacheWrite: 0 } };
           calls = yield* runToolCalls(req, requested, calls, (c, r) => {
             messages.push({ role: 'tool', tool_call_id: c.id, content: r.isError ? `Error: ${r.output}` : r.output });
           });
