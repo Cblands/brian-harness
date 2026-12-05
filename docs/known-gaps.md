@@ -138,6 +138,11 @@ limits you may run into. Each entry was checked against the code. Planned featur
 - **With embeddings on, query text leaves your Mac.** The text of every brain search and of every
   message that automatic context searches for is sent to the embedding account, with strings that
   look like secrets redacted.
+- **Marking outside text is not a guarantee.** Prompts wrap text from pull requests, alerts,
+  logs and notes and tell the model it is data, and a model can still be talked into things by
+  what it reads. What limits the damage is what a run can do: its tools, the sandbox and the
+  autonomy level of each write. At Act and report, an investigation's verdict alone can
+  acknowledge or close an alert, and a follow-up check alone can resolve a review thread.
 - **Tested only against mocks.** Prompt caching, context trimming, embeddings, digests, episodic
   notes, voice examples, consolidation and briefs were verified against mock provider endpoints,
   not against a live provider.

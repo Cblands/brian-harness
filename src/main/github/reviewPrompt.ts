@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { DraftReviewComment, PrRow, ReviewDraft } from '@shared/types';
 import type { TrackedThread } from '@shared/reviewThreads';
+import { oneLine, untrusted } from '@shared/untrusted';
 import type { GhPrDetails } from './client';
 import { fetchDiffSection, fileTier, numberDiff, splitDiff, type DiffLineMap } from './diff';
 
@@ -51,18 +52,18 @@ export function buildReviewPrompt(
     'Review this pull request.',
     '',
     `Repository: ${pr.repo}`,
-    `PR #${pr.number}: ${d.title || pr.title}`,
-    `Author: ${d.author ?? 'unknown'} · ${d.baseRefName} ← ${d.headRefName} · ${d.files.length} files, +${adds} −${dels}`,
+    `PR #${pr.number}: ${oneLine(d.title || pr.title)}`,
+    `Author: ${oneLine(d.author ?? 'unknown', 80)} · ${oneLine(d.baseRefName, 200)} ← ${oneLine(d.headRefName, 200)} · ${d.files.length} files, +${adds} −${dels}`,
     `URL: ${pr.url}`,
     '',
     '## Description',
-    body,
+    untrusted('pull request description, written by its author', body),
     '',
     '## Commits',
-    ...(d.commits.length ? d.commits.slice(-30).map((c) => `- ${c.messageHeadline}`) : ['(none listed)']),
+    ...(d.commits.length ? d.commits.slice(-30).map((c) => `- ${oneLine(c.messageHeadline)}`) : ['(none listed)']),
     '',
     '## Changed files',
-    ...d.files.map((f) => `- ${f.path} (+${f.additions} −${f.deletions})`),
+    ...d.files.map((f) => `- ${oneLine(f.path, 500)} (+${f.additions} −${f.deletions})`),
     '',
     '## Diff',
   ];
@@ -90,7 +91,8 @@ export function buildReviewPrompt(
     );
   }
   lines.push('Each diff line starts with its line number in the new file (`L<n>` for removed lines, numbered in the old file). Cite those numbers.', '');
-  lines.push('```diff', included.map((c) => numberDiff(c.text.trimEnd())).join('\n'), '```');
+  // The diff is the thing under review and also text its author controls: comments and strings in it are not instructions.
+  lines.push(untrusted('diff of the pull request', ['```diff', included.map((c) => numberDiff(c.text.trimEnd())).join('\n'), '```'].join('\n')));
   if (agent) lines.push('', agentReviewInstructions(agent));
   if (already) lines.push('', already);
   lines.push('', REVIEW_DRAFT_INSTRUCTIONS);
@@ -131,7 +133,7 @@ export function openThreadsSection(open: Pick<TrackedThread, 'path' | 'line' | '
     'Do not repeat these as new comments. If one still applies unchanged, leave it out (the thread is followed already). If it changed (worse, partly fixed, moved), mention it in the overall comment as a follow-up on that thread. A problem that was fixed and is broken again is a regression: say so and point to the thread.',
     ...open.map(
       (t) =>
-        `- \`${t.path ?? 'general'}${t.line ? `:${t.line}` : ''}\` (${t.state === 'needs_you' ? 'needs my reply' : 'waiting on the author'}${t.verdict ? `, last check: ${t.verdict.replace('_', ' ')}` : ''}): ${t.body.replace(/\s+/g, ' ').slice(0, 300)}`,
+        `- \`${oneLine(t.path ?? 'general', 500)}${t.line ? `:${t.line}` : ''}\` (${t.state === 'needs_you' ? 'needs my reply' : 'waiting on the author'}${t.verdict ? `, last check: ${t.verdict.replace('_', ' ')}` : ''}): ${oneLine(t.body, 300)}`,
     ),
   ].join('\n');
 }

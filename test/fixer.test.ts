@@ -217,7 +217,7 @@ describe('fix plans', () => {
       repos: [{ slug: 'acme/orders', dir: 'acme__orders', branch: 'main', testCommand: 'sh test.sh' }],
     });
     expect(p).toContain('(3 alerts in this incident)');
-    expect(p).toContain('<investigation>\nreport\n</investigation>');
+    expect(p).toContain('<untrusted-data source="investigation report, written by a model">\nreport\n</untrusted-data>');
     expect(p).toContain('- acme/orders: ./acme__orders (branch main; tests: `sh test.sh`)');
   });
 });

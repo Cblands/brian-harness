@@ -10,7 +10,8 @@ import { testOrchestrator } from './helpers/orchestrator';
 /** Answers with a brief that quotes the first proposal and pipeline lines of the prompt. */
 const writer = () =>
   new FakeBackend('anthropic-api', async function* (req) {
-    const pick = (h: string) => req.prompt.split(`## ${h}\n`)[1]?.split('\n')[0] ?? '';
+    // Each section's rows are wrapped as outside text: the first row is the line after the opening tag.
+    const pick = (h: string) => req.prompt.split(`## ${h}\n`)[1]?.split('\n')[1] ?? '';
     yield { type: 'text_delta', text: `## Needs you\n${pick('Proposals waiting for my approval')}\n\n## In flight\n${pick('Pipelines in flight')}` };
     yield { type: 'usage', usage: { input: 100, output: 50, cacheRead: 0, cacheWrite: 0 } };
     yield { type: 'done', stopReason: 'end_turn' };

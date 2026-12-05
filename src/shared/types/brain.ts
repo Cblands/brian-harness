@@ -45,6 +45,8 @@ export interface BrainNote {
   sourceRef: string | null;
   /** repo:<slug>, alert:<runbook id> or agent:<id> (episodic notes and exemplars). */
   scope?: string | null;
+  /** `model`: written by a model and not read by the user since. `user`: written or saved by the user in the Brain tab. */
+  writtenBy: 'user' | 'model';
   createdAt: number;
   updatedAt: number;
 }

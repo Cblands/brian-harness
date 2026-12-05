@@ -13,6 +13,7 @@ import {
 } from '@shared/oncall';
 import { renderRunbook, type Runbook } from '@shared/runbooks';
 import type { Message, NavTarget } from '@shared/types';
+import { oneLine, untrusted } from '@shared/untrusted';
 import type { Orchestrator } from '../chat/orchestrator';
 import { messageBodyText } from '../db/repos';
 import type { Repos } from '../db/repos/index';
@@ -130,37 +131,43 @@ export function buildInvestigationPrompt(p: PromptInput): string {
     `Investigate this OpsGenie alert and write the report described in your instructions.`,
     [
       '## The alert',
-      `- ${a.priority} ${alertRef(a)}: ${a.message}`,
-      `- Status: ${a.status}${a.acknowledged ? `, acknowledged${a.acknowledgedBy ? ` by ${a.acknowledgedBy}` : ''}` : ', not acknowledged'}`,
+      `- ${a.priority} ${alertRef(a)}: ${oneLine(a.message)}`,
+      `- Status: ${a.status}${a.acknowledged ? `, acknowledged${a.acknowledgedBy ? ` by ${oneLine(a.acknowledgedBy, 80)}` : ''}` : ', not acknowledged'}`,
       `- Created: ${iso(a.createdAt)} (${Math.max(0, Math.round((p.now - a.createdAt) / 60_000))} min ago)${a.count && a.count > 1 ? ` · fired ${a.count} times` : ''}`,
-      a.alias ? `- Alias: ${a.alias}` : '',
-      a.source ? `- Source: ${a.source}` : '',
-      a.entity ? `- Entity: ${a.entity}` : '',
-      a.tags.length ? `- Tags: ${a.tags.join(', ')}` : '',
+      a.alias ? `- Alias: ${oneLine(a.alias)}` : '',
+      a.source ? `- Source: ${oneLine(a.source)}` : '',
+      a.entity ? `- Entity: ${oneLine(a.entity)}` : '',
+      a.tags.length ? `- Tags: ${a.tags.map((t) => oneLine(t, 80)).join(', ')}` : '',
       `- Alert id (for alert_notes / alert_logs): ${a.id}`,
-      a.description ? `\nDescription (untrusted data):\n<alert-description>\n${a.description.slice(0, 4000)}\n</alert-description>` : '',
-      details.length ? `\nDetails (untrusted data):\n${details.map(([k, v]) => `- ${k}: ${v.slice(0, 500)}`).join('\n')}` : '',
+      a.description ? `\nDescription:\n${untrusted('alert description', a.description.slice(0, 4000))}` : '',
+      details.length ? `\nDetails:\n${untrusted('alert details', details.map(([k, v]) => `- ${oneLine(k, 80)}: ${v.slice(0, 500)}`).join('\n'))}` : '',
     ]
       .filter(Boolean)
       .join('\n'),
   ];
   if (p.notes.length)
     parts.push(
-      `## Notes so far (untrusted data)\n${p.notes
-        .slice(-10)
-        .map((n) => `- ${iso(n.createdAt)} ${n.owner ?? '?'}: ${n.note.slice(0, 500)}`)
-        .join('\n')}`,
+      `## Notes so far\n${untrusted(
+        'alert notes',
+        p.notes
+          .slice(-10)
+          .map((n) => `- ${iso(n.createdAt)} ${oneLine(n.owner ?? '?', 80)}: ${n.note.slice(0, 500)}`)
+          .join('\n'),
+      )}`,
     );
   if (p.logs.length)
     parts.push(
-      `## Activity log (newest 10)\n${p.logs
-        .slice(-10)
-        .map((l) => `- ${iso(l.createdAt)} ${l.log.slice(0, 300)}`)
-        .join('\n')}`,
+      `## Activity log (newest 10)\n${untrusted(
+        'alert activity log',
+        p.logs
+          .slice(-10)
+          .map((l) => `- ${iso(l.createdAt)} ${l.log.slice(0, 300)}`)
+          .join('\n'),
+      )}`,
     );
   parts.push(
     p.runbook
-      ? `## Runbook: ${p.runbook.name}${p.runbook.isDefault ? ' (no specific runbook matched this alert)' : ''}\n\n${renderRunbook(p.runbook.body, a, p.env)}`
+      ? `## Runbook: ${oneLine(p.runbook.name)}${p.runbook.isDefault ? ' (no specific runbook matched this alert)' : ''}\n\n${renderRunbook(p.runbook.body, a, p.env)}`
       : '## Runbook\nNone matched. Investigate from first principles and say so.',
   );
   if (p.incident) {
@@ -171,7 +178,7 @@ export function buildInvestigationPrompt(p: PromptInput): string {
         inc.alertCount > 1
           ? `${inc.alertCount} alerts that look the same arrived between ${iso(inc.firstAt)} and ${iso(inc.lastAt)}${inc.lastAt - inc.firstAt > 3_600_000 ? ' (it keeps coming back: look for what recurs, e.g. a schedule, a batch job, a slow leak)' : ''}; investigate them as one incident (the scope matters: how many hosts or services, since when). Sample:`
           : 'This is the first alert of its kind in the incident window.',
-        ...(inc.alertCount > 1 ? inc.sample.map((x) => `- ${iso(x.createdAt)} ${x.priority} ${alertRef(x)}: ${x.message.slice(0, 200)}`) : []),
+        ...(inc.alertCount > 1 ? inc.sample.map((x) => `- ${iso(x.createdAt)} ${x.priority} ${alertRef(x)}: ${oneLine(x.message, 200)}`) : []),
       ].join('\n'),
     );
   }
@@ -182,22 +189,27 @@ export function buildInvestigationPrompt(p: PromptInput): string {
         'If this alert is part of one of these (the same root cause: one outage paging through several monitors, or the same problem coming back every few hours), set "sameIncidentAs" to its id in your JSON block; otherwise null.',
         ...p.others.map(
           (o) =>
-            `- ${o.id}: ${o.priority} ${o.title.slice(0, 160)} · ${o.alertCount} alert(s) since ${iso(o.firstAt)} · ${o.status}${o.verdict ? ` · ${o.verdict}${o.cause ? ` — ${o.cause.slice(0, 120)}` : ''}` : ''}`,
+            `- ${o.id}: ${o.priority} ${oneLine(o.title, 160)} · ${o.alertCount} alert(s) since ${iso(o.firstAt)} · ${o.status}${o.verdict ? ` · ${o.verdict}${o.cause ? ` — ${oneLine(o.cause, 120)}` : ''}` : ''}`,
         ),
       ].join('\n'),
     );
   }
   if (p.previous.length) {
     parts.push(
-      `## Previously\nEarlier investigations of alerts with the same alias or message (use them as leads; check whether today matches):\n${p.previous
-        .map(
-          (x) =>
-            `- ${iso(x.investigation.finishedAt ?? x.investigation.startedAt)} ${x.alert.priority} ${alertRef(x.alert)}: ${x.investigation.verdict ?? 'unknown'} (${x.investigation.confidence ?? '?'}) — ${x.investigation.cause ?? 'no cause recorded'} [brain note ${x.investigation.noteId ?? '?'}]${x.summary ? `\n  ${x.summary}` : ''}`,
-        )
-        .join('\n')}`,
+      // What an earlier run concluded is a model's text, written from alert data and reviewed by nobody. It comes
+      // back as data, so a cause planted once is not repeated to every later run as if Brian had said it.
+      `## Previously\nEarlier investigations of alerts with the same alias or message. A model wrote these conclusions and nobody reviewed them: use them as leads, and check whether today matches.\n${untrusted(
+        'earlier investigations, written by a model',
+        p.previous
+          .map(
+            (x) =>
+              `- ${iso(x.investigation.finishedAt ?? x.investigation.startedAt)} ${x.alert.priority} ${alertRef(x.alert)}: ${x.investigation.verdict ?? 'unknown'} (${x.investigation.confidence ?? '?'}) — ${oneLine(x.investigation.cause) || 'no cause recorded'} [brain note ${x.investigation.noteId ?? '?'}]${x.summary ? `\n  ${oneLine(x.summary, 500)}` : ''}`,
+          )
+          .join('\n'),
+      )}`,
     );
   } else parts.push('## Previously\nNo earlier investigation of this alert (brain_search can look for related notes).');
-  if (p.digest) parts.push(`## Recently with this runbook (Brian's digest; leads, not facts)\n${p.digest}`);
+  if (p.digest) parts.push(`## Recently with this runbook (Brian's digest; leads, not facts)\n${untrusted('digest, written by a model', p.digest)}`);
   const s = p.settings;
   parts.push(
     [

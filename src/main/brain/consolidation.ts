@@ -1,4 +1,5 @@
 import { ulid } from 'ulid';
+import { oneLine, untrusted } from '@shared/untrusted';
 import type { ProfileSuggestion } from '@shared/brain';
 import { MAX_PROFILE_TOKENS, estimateTokens, joinProfile, profileForPrompt, splitProfile } from '@shared/profile';
 import type { DB } from '../db/db';
@@ -93,11 +94,14 @@ export class Consolidator {
       const notes = repos.brainNotes.listByScope('episodic', scope, NOTES_PER_SCOPE);
       const ids = new Set(notes.map((n) => n.id));
       const prompt = [
-        `Scope: ${scope}`,
+        `Scope: ${oneLine(scope)}`,
         `Profile sections: ${(sections.length ? sections : ['Who I am', 'Teams', 'Services I own', 'Environments', 'Voice']).join(', ')}`,
         '',
         '## Notes (newest first)',
-        ...notes.map((n) => `- [${n.id}] (${new Date(n.updatedAt).toISOString().slice(0, 10)}) ${n.body.replace(/\s*\n\s*/g, ' / ')}`),
+        untrusted(
+          'notes a model wrote',
+          notes.map((n) => `- [${n.id}] (${new Date(n.updatedAt).toISOString().slice(0, 10)}) ${n.body.replace(/\s*\n\s*/g, ' / ')}`).join('\n'),
+        ),
       ].join('\n');
       try {
         const r = await this.deps.cheap.complete({ system: CONSOLIDATION_SYSTEM, prompt, signal: opts.signal });

@@ -1,4 +1,5 @@
 import { ALERT_PRIORITIES, isAlertPriority, type Alert, type AlertPriority } from './oncall';
+import { oneLine } from './untrusted';
 
 /**
  * Runbooks: what the investigation agent follows for an alert. Each has
@@ -119,6 +120,10 @@ export function describeMatch(m: RunbookMatch): string {
  * Fills {{alert.message}}, {{alert.alias}}, {{alert.priority}}, {{alert.source}},
  * {{alert.tinyId}}, {{alert.description}}, {{alert.details.<key>}} and {{env}}. Unknown
  * variables are left as they are, so a typo shows up in the report rather than vanishing.
+ *
+ * The runbook is the user's, and the investigator follows it; the alert's text is not. A value from
+ * the alert is therefore put in as one line (no line breaks, cut at 500 characters), so it fills the
+ * place the runbook gave it and cannot add steps of its own.
  */
 export function renderRunbook(
   body: string,
@@ -129,7 +134,7 @@ export function renderRunbook(
     if (name === 'env') return env ?? '(no AWS environment set)';
     if (name.startsWith('alert.details.')) {
       const key = name.slice('alert.details.'.length);
-      return a.details[key] ?? `(no detail "${key}")`;
+      return a.details[key] === undefined ? `(no detail "${key}")` : oneLine(a.details[key], 500);
     }
     const v = {
       'alert.message': a.message,
@@ -139,7 +144,7 @@ export function renderRunbook(
       'alert.tinyId': a.tinyId,
       'alert.description': a.description,
     }[name];
-    return v === undefined ? whole : (v ?? '');
+    return v === undefined ? whole : oneLine(v, 500);
   });
 }
 

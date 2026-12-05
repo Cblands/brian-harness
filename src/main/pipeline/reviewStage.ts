@@ -1,4 +1,5 @@
 import type { Finding, PipelineRun } from '@shared/pipelines';
+import { oneLine } from '@shared/untrusted';
 import type { PrRow } from '@shared/types';
 import { JobCancelled } from '../jobs/jobs';
 import type { GhClient } from '../github/client';
@@ -206,7 +207,7 @@ function reviewerPrompt(
       : testCommand
         ? `You may run the repository's tests with \`${testCommand}\` when a result settles a finding.`
         : '',
-    run.state.skipped.length ? `A previous fix attempt skipped: ${run.state.skipped.map((s) => `${s.id} (${s.reason})`).join('; ')}.` : '',
+    run.state.skipped.length ? `A previous fix attempt skipped: ${run.state.skipped.map((s) => `${s.id} (${oneLine(s.reason, 500)})`).join('; ')}.` : '',
   ]
     .filter(Boolean)
     .join('\n');

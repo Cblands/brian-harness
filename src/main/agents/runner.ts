@@ -1,4 +1,5 @@
 import type { Agent, AgentRun, AgentRunTrigger, BrianEvent } from '@shared/agents';
+import { oneLine, untrusted } from '@shared/untrusted';
 import type { PrReviewInfo } from '@shared/types';
 import type { Investigation } from '@shared/oncall';
 import type { Orchestrator } from '../chat/orchestrator';
@@ -86,23 +87,25 @@ export function parseAgentTail(text: string): AgentTail {
 /** The event as Markdown for the prompt. */
 export function renderEvent(e: BrianEvent): string {
   const p = e.payload;
-  const lines = [`### Event: \`${e.name}\``, `- ${e.title}`];
-  if (p.prId) lines.push(`- PR: ${p.url ? `[${p.prId}](${p.url})` : p.prId}${p.prTitle ? ` — ${p.prTitle}` : ''}`);
-  if (p.author) lines.push(`- Author: ${p.author}${p.isMine ? ' (me)' : ''}`);
-  if (p.labels?.length) lines.push(`- Labels: ${p.labels.join(', ')}`);
-  if (p.actors?.length) lines.push(`- By: ${p.actors.join(', ')}${p.bot ? ' (bot)' : ''}`);
+  // An event's fields come from GitHub and the on-call provider: each stays on its own line, and free text is wrapped.
+  const list = (items: string[]) => items.map((x) => oneLine(x, 80)).join(', ');
+  const lines = [`### Event: \`${e.name}\``, `- ${oneLine(e.title)}`];
+  if (p.prId) lines.push(`- PR: ${p.url ? `[${p.prId}](${p.url})` : p.prId}${p.prTitle ? ` — ${oneLine(p.prTitle)}` : ''}`);
+  if (p.author) lines.push(`- Author: ${oneLine(p.author, 80)}${p.isMine ? ' (me)' : ''}`);
+  if (p.labels?.length) lines.push(`- Labels: ${list(p.labels)}`);
+  if (p.actors?.length) lines.push(`- By: ${list(p.actors)}${p.bot ? ' (bot)' : ''}`);
   if (p.direct !== undefined) lines.push(`- Requested: ${p.direct ? 'from me directly' : 'from one of my teams'}`);
   if (p.alertId) {
     lines.push(
       `- Alert: ${p.tinyId ? `#${p.tinyId} ` : ''}${p.alertId}${p.priority ? ` (${p.priority}${p.previousPriority ? `, was ${p.previousPriority}` : ''})` : ''}`,
     );
-    if (p.alias) lines.push(`- Alias: ${p.alias}`);
-    if (p.source) lines.push(`- Source: ${p.source}`);
-    if (p.tags?.length) lines.push(`- Tags: ${p.tags.join(', ')}`);
-    if (p.acknowledgedBy) lines.push(`- Acknowledged by: ${p.acknowledgedBy}`);
+    if (p.alias) lines.push(`- Alias: ${oneLine(p.alias)}`);
+    if (p.source) lines.push(`- Source: ${oneLine(p.source)}`);
+    if (p.tags?.length) lines.push(`- Tags: ${list(p.tags)}`);
+    if (p.acknowledgedBy) lines.push(`- Acknowledged by: ${oneLine(p.acknowledgedBy, 80)}`);
   }
-  if (p.detail && p.detail !== p.prTitle) lines.push(`- Detail: ${p.detail}`);
   lines.push(`- At: ${new Date(e.at).toISOString()}`);
+  if (p.detail && p.detail !== p.prTitle) lines.push('- Detail:', untrusted('event detail', p.detail));
   return lines.join('\n');
 }
 

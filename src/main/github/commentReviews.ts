@@ -1,4 +1,5 @@
 import type { Exemplars } from '../brain/exemplars';
+import { oneLine, untrusted } from '@shared/untrusted';
 import { z } from 'zod';
 import { fetchDiffSection } from './diff';
 import type { CommentAction, CommentActionKind, PrCommentReview, PrRow, ReviewThread } from '@shared/types';
@@ -30,9 +31,13 @@ export function buildCommentPrompt(
 ): string {
   const threadText = threads
     .map((t, i) => {
-      const where = `${t.path ?? '(general)'}${t.line ? `:${t.line}` : ''}${t.isOutdated ? ' (outdated: the code has changed since this comment)' : ''}`;
-      const comments = t.comments.map((c) => `**${c.author ?? 'unknown'}**: ${c.body.slice(0, MAX_COMMENT_CHARS)}`).join('\n\n');
-      const hunk = t.diffHunk ? `\nCode the comment was made on:\n\`\`\`diff\n${t.diffHunk.slice(-3000)}\n\`\`\`` : '';
+      const where = `${oneLine(t.path ?? '(general)', 500)}${t.line ? `:${t.line}` : ''}${t.isOutdated ? ' (outdated: the code has changed since this comment)' : ''}`;
+      // What reviewers wrote is what this run is about, and it is still other people's text.
+      const comments = untrusted(
+        'review comments on this thread',
+        t.comments.map((c) => `**${oneLine(c.author ?? 'unknown', 80)}**: ${c.body.slice(0, MAX_COMMENT_CHARS)}`).join('\n\n'),
+      );
+      const hunk = t.diffHunk ? `\nCode the comment was made on:\n${untrusted('diff hunk', `\`\`\`diff\n${t.diffHunk.slice(-3000)}\n\`\`\``)}` : '';
       return `### T${i + 1} · ${where}\n${comments}${hunk}`;
     })
     .join('\n\n');
@@ -47,19 +52,19 @@ export function buildCommentPrompt(
     `Recommend an action for each unresolved review thread on my pull request.`,
     '',
     `Repository: ${pr.repo}`,
-    `PR #${pr.number}: ${d.title || pr.title}`,
-    `Branch: ${d.headRefName} → ${d.baseRefName}`,
+    `PR #${pr.number}: ${oneLine(d.title || pr.title)}`,
+    `Branch: ${oneLine(d.headRefName, 200)} → ${oneLine(d.baseRefName, 200)}`,
     `URL: ${pr.url}`,
     '',
     '## Description',
-    (d.body || '(no description)').slice(0, 6000),
+    untrusted('pull request description', (d.body || '(no description)').slice(0, 6000)),
     '',
     `## Unresolved threads (${threads.length})`,
     threadText,
     '',
     ...(fetchMode
       ? ['## Current diff', 'Each thread above shows the code it was made on. ' + fetchDiffSection(diff, fetch!.how)]
-      : ['## Current diff' + note, '```diff', body.trimEnd(), '```']),
+      : ['## Current diff' + note, untrusted('diff of the pull request', ['```diff', body.trimEnd(), '```'].join('\n'))]),
   ].join('\n');
 }
 

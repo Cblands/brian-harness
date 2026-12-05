@@ -150,6 +150,8 @@ describe('digests', () => {
       now: T0,
       digest: '- log rotation gets stuck on batch hosts',
     });
-    expect(text).toContain("## Recently with this runbook (Brian's digest; leads, not facts)\n- log rotation gets stuck on batch hosts");
+    expect(text).toContain(
+      '## Recently with this runbook (Brian\'s digest; leads, not facts)\n<untrusted-data source="digest, written by a model">\n- log rotation gets stuck on batch hosts\n</untrusted-data>',
+    );
   });
 });

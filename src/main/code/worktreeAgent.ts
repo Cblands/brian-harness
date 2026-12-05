@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Account, StreamEvent, UsageReport } from '@shared/types';
+import { UNTRUSTED_RULE } from '@shared/untrusted';
 import type { ClaudeCliBackend } from '../backends/claude-cli';
 import type { CodexCliBackend } from '../backends/codex-cli';
 import type { McpLaunch } from '../backends/types';
@@ -220,6 +221,8 @@ export class WorktreeAgent {
       dataDir: this.deps.userDataDir,
       extraAllow: opts.settingsAllow,
     });
+    // Every agent run reads files, diffs and tool output it did not write: the rule for those goes with every system prompt.
+    const system = `${opts.system}\n\n${UNTRUSTED_RULE}`;
     const events: AsyncIterable<StreamEvent> =
       kind === 'claude'
         ? this.deps.claude.agent(
@@ -228,7 +231,7 @@ export class WorktreeAgent {
               cwd: opts.cwd,
               prompt: opts.prompt,
               model: opts.model,
-              appendSystem: opts.system,
+              appendSystem: system,
               allowedTools: scope.allowedTools,
               tools: opts.tools,
               settingsAllow: scope.allow,
@@ -245,7 +248,7 @@ export class WorktreeAgent {
               cwd: opts.cwd,
               prompt: opts.prompt,
               model: opts.model,
-              system: opts.system,
+              system,
               writable: opts.writable,
               effort: opts.effort ?? null,
               readDirs: await this.codexReadDirs(opts),

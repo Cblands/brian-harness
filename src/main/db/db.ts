@@ -43,6 +43,7 @@ import m040 from './migrations/040_repo_source.sql?raw';
 import m041 from './migrations/041_repo_related.sql?raw';
 import m042 from './migrations/042_investigation_logins.sql?raw';
 import m043 from './migrations/043_drop_unused_columns.sql?raw';
+import m044 from './migrations/044_note_author.sql?raw';
 import prCommentResolver from '../personas/pr-comment-resolver.md?raw';
 import codeReviewEngineer from '../personas/code-review-engineer.md?raw';
 import reviewValidator from '../personas/review-validator.md?raw';
@@ -103,6 +104,7 @@ export const MIGRATIONS: string[] = [
   m041,
   m042,
   m043,
+  m044,
 ];
 
 /** Built-in personas: inserted once by key; user edits are kept; they can't be deleted. */

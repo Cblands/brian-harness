@@ -12,6 +12,7 @@ function toBrainNote(r: Row): BrainNote {
     body: String(r.body),
     sourceRef: str(r.source_ref),
     scope: str(r.scope),
+    writtenBy: r.written_by === 'user' ? 'user' : 'model',
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
   };
@@ -68,37 +69,34 @@ export function createBrainNotesRepo(db: DB) {
         return [];
       }
     },
-    create(n: { kind: string; title: string; body: string; sourceRef: string | null; scope?: string | null }): BrainNote {
+    /** `writtenBy` is 'model' unless the caller is the user's own save: an unmarked note must not pass for a reviewed one. */
+    create(n: { kind: string; title: string; body: string; sourceRef: string | null; scope?: string | null; writtenBy?: 'user' | 'model' }): BrainNote {
       const id = ulid();
       const now = Date.now();
       db.transaction(() => {
-        db.prepare('INSERT INTO brain_notes (id, kind, title, body, source_ref, scope, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
-          id,
-          n.kind,
-          n.title,
-          n.body,
-          n.sourceRef,
-          n.scope ?? null,
-          now,
-          now,
-        );
+        db.prepare(
+          'INSERT INTO brain_notes (id, kind, title, body, source_ref, scope, written_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ).run(id, n.kind, n.title, n.body, n.sourceRef, n.scope ?? null, n.writtenBy ?? 'model', now, now);
         db.prepare('INSERT INTO brain_notes_fts (title, body, note_id, kind) VALUES (?, ?, ?, ?)').run(n.title, n.body, id, n.kind);
       })();
       noteChanged(id, 'created');
       return this.get(id)!;
     },
-    update(id: string, patch: Partial<Pick<BrainNote, 'kind' | 'title' | 'body' | 'sourceRef'>>): BrainNote {
+    update(id: string, patch: Partial<Pick<BrainNote, 'kind' | 'title' | 'body' | 'sourceRef' | 'writtenBy'>>): BrainNote {
       const cur = this.get(id);
       if (!cur) throw new Error(`No brain note ${id}`);
-      const n = { ...cur, ...patch };
+      // A changed body is a model's unless the caller says it is the user's save: the mark follows the text.
+      const writtenBy = patch.writtenBy ?? (patch.body !== undefined && patch.body !== cur.body ? 'model' : cur.writtenBy);
+      const n = { ...cur, ...patch, writtenBy };
       // Strictly later than before, so "embedded at this version" checks see the edit.
       const now = Math.max(Date.now(), cur.updatedAt + 1);
       db.transaction(() => {
-        db.prepare('UPDATE brain_notes SET kind = ?, title = ?, body = ?, source_ref = ?, updated_at = ? WHERE id = ?').run(
+        db.prepare('UPDATE brain_notes SET kind = ?, title = ?, body = ?, source_ref = ?, written_by = ?, updated_at = ? WHERE id = ?').run(
           n.kind,
           n.title,
           n.body,
           n.sourceRef,
+          n.writtenBy,
           now,
           id,
         );

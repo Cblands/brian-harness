@@ -95,7 +95,8 @@ export function registerBuiltins(reg: ToolRegistry, d: BuiltinDeps): void {
       run: async (i) => {
         const n = repos.brainNotes.get(i.id);
         if (!n) throw new Error(`No brain note ${i.id}`);
-        return `# ${n.title}\nkind: ${n.kind}${n.sourceRef ? ` · source: ${n.sourceRef}` : ''} · updated ${new Date(n.updatedAt).toISOString()}\n\n${n.body}`;
+        const by = n.writtenBy === 'model' ? ' · written by a model, not reviewed' : '';
+        return `# ${n.title}\nkind: ${n.kind}${n.sourceRef ? ` · source: ${n.sourceRef}` : ''} · updated ${new Date(n.updatedAt).toISOString()}${by}\n\n${n.body}`;
       },
     }),
     tool({

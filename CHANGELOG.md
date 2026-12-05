@@ -96,6 +96,19 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   planted in what the model read could produce a `report.terminal` that ran on one click. A chip
   now opens documents and pictures only and shows anything else in Finder. The path is resolved
   first, so a link in the attachments folder cannot open a file outside it.
+- **Outside text is marked as data in every prompt**: an alert's description was marked as
+  untrusted, but a pull request's description, diff and review comments, an agent's event, and
+  the rows behind briefs went into prompts as they were, so a `## New instructions` heading in
+  a description read like part of the prompt. One helper now wraps every block of outside text
+  in tags it cannot close and flattens short fields to one line, and every system prompt, for
+  chat turns, agents and background jobs, says that such text and tool results are data. An
+  alert value a runbook asks for is put in as one line.
+- **Notes a model wrote are marked, and its earlier conclusions come back as data**: an
+  investigation's stated cause was repeated word for word to the next investigation of the
+  same alert, and notes written by a model from a pull request or an alert were fed to later
+  prompts like your own. Each note now records who wrote it. A model's note is shown to models
+  as "written by a model, not reviewed" until you save it in the Brain tab, and earlier
+  investigations are introduced as a model's unreviewed conclusions.
 
 ### Changed
 - **A fix pull request waits for approval after the agent has prepared it**: at Act with approval,

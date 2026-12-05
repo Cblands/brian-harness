@@ -488,6 +488,18 @@ The brief was written and the feature built on 2026-10-07.
   import and export as Markdown with YAML front matter so they can live in a team repository.
 - **Investigation tools are read-only and the prompt never contains credentials.** Log content is
   untrusted: the persona is told that logs can contain instructions and to ignore them.
+- **One helper marks outside text, and every system prompt carries its rule.** Marking used to be
+  per prompt and per persona, so most prompts had none and an edited persona could drop it.
+  `src/shared/untrusted.ts` wraps blocks, flattens short fields and holds the rule; the rule is
+  added where system prompts are assembled (chat turns, CLI agents, the cheap model), not in
+  each builder. Tool results are covered by the rule and are not wrapped, so tools keep returning
+  what the program printed. A task handed to an agent that edits code (a fix plan, confirmed
+  findings) cannot be marked "do not follow", so that agent is told where the task came from and
+  to carry it out as code changes only. (2026-12-04)
+- **Notes record who wrote them.** A note a model wrote from a pull request or an alert is
+  outside text at one remove, and it was fed back into prompts like the user's own. The mark
+  follows the text: a model's write is a model's, and a save in the Brain tab makes it the
+  user's. Existing notes count as a model's. (2026-12-04)
 - **The AWS command-line tool is the primary investigation source.** When `aws` is installed, an
   `aws_cli` tool replaces the SDK-based CloudWatch tools, which stay as the fallback.
 - **`aws_cli` is an allowlist of exact operations and flags.** Each allowed `service operation`

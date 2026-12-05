@@ -1,4 +1,5 @@
 import type { Repos } from '../db/repos/index';
+import { oneLine, untrusted } from '@shared/untrusted';
 import type { Tracker } from '../metrics/metrics';
 import type { CheapModel } from './cheap';
 
@@ -79,13 +80,13 @@ export class Episodes {
     if (!this.deps.cheap.available()) return;
     const known = repos.brainNotes.listByScope('episodic', e.scope, 8);
     const prompt = [
-      `Scope: ${e.scope}`,
+      `Scope: ${oneLine(e.scope)}`,
       '',
       '## Already noted for this scope',
-      known.length ? known.map((n) => `- ${n.body.replace(/\s+/g, ' ').trim()}`).join('\n') : '(nothing yet)',
+      known.length ? untrusted('notes a model wrote earlier', known.map((n) => `- ${oneLine(n.body, 2000)}`).join('\n')) : '(nothing yet)',
       '',
-      `## What just happened: ${e.title}`,
-      e.material.length > MATERIAL_MAX_CHARS ? `${e.material.slice(0, MATERIAL_MAX_CHARS)}\n…` : e.material,
+      `## What just happened: ${oneLine(e.title)}`,
+      untrusted('what happened', e.material.length > MATERIAL_MAX_CHARS ? `${e.material.slice(0, MATERIAL_MAX_CHARS)}\n…` : e.material),
     ].join('\n');
     const r = await this.deps.cheap.complete({ system: EPISODE_SYSTEM, prompt });
     const lines = r.text

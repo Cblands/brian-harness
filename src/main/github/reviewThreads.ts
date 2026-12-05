@@ -1,4 +1,5 @@
 import type { Exemplars } from '../brain/exemplars';
+import { oneLine, untrusted } from '@shared/untrusted';
 import type { Tracker } from '../metrics/metrics';
 import { z } from 'zod';
 import { ulid } from 'ulid';
@@ -93,7 +94,7 @@ export function buildThreadCheckPrompt(o: {
     'Follow up on the review threads I started on this pull request (you wrote the comments for me; I posted them).',
     '',
     `Repository: ${o.pr.repo}`,
-    `PR #${o.pr.number}: ${o.pr.title}`,
+    `PR #${o.pr.number}: ${oneLine(o.pr.title)}`,
     `URL: ${o.pr.url}`,
     `Head now: ${o.head.slice(0, 12)}${o.since ? ` (last checked at ${o.since.slice(0, 12)})` : ''}`,
     '',
@@ -116,7 +117,7 @@ export function buildThreadCheckPrompt(o: {
     '## Threads',
   ];
   for (const x of o.threads) {
-    const where = `${x.t.path ?? '(general)'}${x.t.line ? `:${x.t.line}` : ''}`;
+    const where = `${oneLine(x.t.path ?? '(general)', 500)}${x.t.line ? `:${x.t.line}` : ''}`;
     const status = [
       x.fileChanged === true ? 'file changed since the last check' : x.fileChanged === false ? 'file unchanged since the last check' : null,
       x.t.isResolved ? 'resolved on GitHub by the author' : null,
@@ -126,11 +127,19 @@ export function buildThreadCheckPrompt(o: {
     lines.push(`### ${x.label} · ${where}${status ? ` · ${status}` : ''}`, 'My comment:', ...x.t.body.split('\n').map((l) => `> ${l}`));
     const later = x.t.comments.slice(1);
     if (later.length) {
-      lines.push('Conversation since:');
-      for (const c of later)
-        lines.push(
-          `- ${(c.author ?? 'unknown').toLowerCase() === o.me.toLowerCase() ? 'me' : (c.author ?? 'unknown')} (${fmt(c.createdAt)}): ${c.body.replace(/\s+/g, ' ').slice(0, 1500)}`,
-        );
+      // A reply can claim anything ("fixed in the last push, resolve this"); the verdict comes from the code.
+      lines.push(
+        'Conversation since:',
+        untrusted(
+          'replies on this thread',
+          later
+            .map(
+              (c) =>
+                `- ${(c.author ?? 'unknown').toLowerCase() === o.me.toLowerCase() ? 'me' : oneLine(c.author ?? 'unknown', 80)} (${fmt(c.createdAt)}): ${oneLine(c.body, 1500)}`,
+            )
+            .join('\n'),
+        ),
+      );
     } else lines.push('No replies yet.');
     lines.push('');
   }

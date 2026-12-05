@@ -305,7 +305,8 @@ export async function startMockProvider() {
         } else {
           const tests = lastMsg?.role === 'tool' ? String(lastMsg.content) : '';
           const failing = /\bexit [1-9]/.test(tests);
-          const block = /## Findings to validate\n```json\n([\s\S]*?)\n```/.exec(lastUser)?.[1] ?? '[]';
+          // The findings are wrapped as outside text (one tag line before the JSON block).
+          const block = /## Findings to validate\n(?:<untrusted-data [^>\n]*>\n)?```json\n([\s\S]*?)\n```/.exec(lastUser)?.[1] ?? '[]';
           const ids = JSON.parse(block).map((f) => f.id);
           const final = lastUser.includes('changed my pull request to fix');
           const why = tests.split('\n').find((l) => /gave|expected|must/.test(l)) ?? (failing ? 'tests fail' : 'tests pass');

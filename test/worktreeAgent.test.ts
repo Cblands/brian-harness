@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { UNTRUSTED_RULE } from '@shared/untrusted';
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -104,11 +105,16 @@ describe('WorktreeAgent', () => {
     const r = await wa.run(accounts.claude, opts, job);
     expect(r).toMatchObject({ ok: true, final: 'Done: fixed a.txt', toolCalls: 1, costUsd: 0.04 });
     // A bare Read becomes one scoped to the worktree; credentials are denied.
-    expect(claude.calls[0]).toMatchObject({ appendSystem: 'sys', allowedTools: [], settingsAllow: [`Read(/${wt.worktree}/**)`, 'Bash(sh test.sh)'] });
+    // Every agent run carries the rule for text it did not write, after the caller's own instructions.
+    expect(claude.calls[0]).toMatchObject({
+      appendSystem: `sys\n\n${UNTRUSTED_RULE}`,
+      allowedTools: [],
+      settingsAllow: [`Read(/${wt.worktree}/**)`, 'Bash(sh test.sh)'],
+    });
     expect(claude.calls[0]!.settingsDeny).toEqual(expect.arrayContaining(['Read(~/.ssh/**)', 'Read(~/.claude/**)', 'Write(~/.netrc)']));
     // Codex gets the same request in its own shape; API accounts can't run an agent.
     await wa.run(accounts.codex, opts, job);
-    expect(codex.calls[0]).toMatchObject({ system: 'sys', writable: true });
+    expect(codex.calls[0]).toMatchObject({ system: `sys\n\n${UNTRUSTED_RULE}`, writable: true });
     expect(await wa.run(accounts.api, opts, job)).toMatchObject({ ok: false, retryable: true });
 
     expect(await wa.changedFiles(wt.worktree)).toEqual(['a.txt']);

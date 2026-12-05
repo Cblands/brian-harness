@@ -1,4 +1,5 @@
 import type { Account } from '@shared/types';
+import { UNTRUSTED_RULE } from '@shared/untrusted';
 import type { Repos } from '../db/repos/index';
 import type { BackendRegistry } from '../backends/registry';
 import type { Orchestrator, SecretStore } from '../chat/orchestrator';
@@ -77,7 +78,7 @@ export class CheapModel {
     let usage = null as Parameters<Orchestrator['recordAgentUsage']>[3] | null;
     let failure: string | null = null;
     for await (const ev of backend.stream(
-      { account, secret, model: modelId, system: input.system, history: [], prompt: input.prompt, resumeSessionId: null },
+      { account, secret, model: modelId, system: `${input.system}\n\n${UNTRUSTED_RULE}`, history: [], prompt: input.prompt, resumeSessionId: null },
       input.signal ?? new AbortController().signal,
     )) {
       if (ev.type === 'text_delta') text += ev.text;

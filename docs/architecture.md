@@ -110,7 +110,7 @@ keys on.
 **Migrations.** `src/main/db/db.ts` imports the numbered SQL files in `src/main/db/migrations/` as
 text and lists them in the `MIGRATIONS` array. `migrate()` reads `PRAGMA user_version`, runs every
 migration after that position inside its own transaction, checks `PRAGMA foreign_key_check`, and
-sets `user_version` to the migration's position. There are 43 migrations. The rules:
+sets `user_version` to the migration's position. There are 44 migrations. The rules:
 
 - A migration file is never edited after it has shipped, because a database that has already
   applied it would not see the change. Files 001 to 042 are kept exactly as first written and are

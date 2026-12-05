@@ -16,20 +16,27 @@ export function notesHandlers(d: HandlerDeps) {
     'brain:noteSave': (r) => {
       if (!r.id) {
         if (!(BRAIN_EDIT_KINDS as readonly string[]).includes(r.kind)) throw new Error(`New notes can be: ${BRAIN_EDIT_KINDS.join(', ')}`);
-        return repos.brainNotes.create({ kind: r.kind, title: r.title, body: r.body, sourceRef: r.sourceRef ?? null });
+        return repos.brainNotes.create({ kind: r.kind, title: r.title, body: r.body, sourceRef: r.sourceRef ?? null, writtenBy: 'user' });
       }
       const cur = repos.brainNotes.get(r.id);
       if (!cur) throw new Error('That note no longer exists');
       // Notes Brian wrote keep their kind (their pages and links depend on it).
       const kind = (BRAIN_EDIT_KINDS as readonly string[]).includes(cur.kind) && (BRAIN_EDIT_KINDS as readonly string[]).includes(r.kind) ? r.kind : cur.kind;
-      return repos.brainNotes.update(r.id, { kind, title: r.title, body: r.body, ...(r.sourceRef !== undefined ? { sourceRef: r.sourceRef } : {}) });
+      // Saving a note in the Brain tab is the user reading it: from here on it is theirs.
+      return repos.brainNotes.update(r.id, {
+        kind,
+        title: r.title,
+        body: r.body,
+        writtenBy: 'user',
+        ...(r.sourceRef !== undefined ? { sourceRef: r.sourceRef } : {}),
+      });
     },
     'brain:noteDelete': (r) => repos.brainNotes.delete(r.id),
     'brain:suggestions': () => brainSuggestions(repos, d.db),
     'brain:addSuggestion': (r) => {
       const s = brainSuggestions(repos, d.db).find((x) => x.key === r.key);
       if (!s) throw new Error('That suggestion is gone (already a note, or dismissed)');
-      return repos.brainNotes.create({ kind: s.kind, title: s.title, body: s.body, sourceRef: s.sourceRef });
+      return repos.brainNotes.create({ kind: s.kind, title: s.title, body: s.body, sourceRef: s.sourceRef, writtenBy: 'user' });
     },
     'brain:dismissSuggestion': (r) => dismissSuggestion(repos, r.key),
     'brain:contextLog': (r) =>

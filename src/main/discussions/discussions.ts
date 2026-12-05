@@ -1,4 +1,5 @@
 import { basename, join } from 'node:path';
+import { oneLine, untrusted } from '@shared/untrusted';
 import { existsSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { ulid } from 'ulid';
@@ -76,7 +77,7 @@ function opening(o: {
 
 /** A PR in one line, from what Brian already has (no GitHub call). */
 const prLine = (pr: PrRow) =>
-  `${pr.repo}#${pr.number} "${pr.title}"${pr.authorLogin ? ` by ${pr.authorLogin}` : ''}${pr.baseRef && pr.headRef ? ` (${pr.baseRef} ← ${pr.headRef})` : ''}, ${pr.url}`;
+  `${pr.repo}#${pr.number} "${oneLine(pr.title)}"${pr.authorLogin ? ` by ${oneLine(pr.authorLogin, 80)}` : ''}${pr.baseRef && pr.headRef ? ` (${oneLine(pr.baseRef, 200)} ← ${oneLine(pr.headRef, 200)})` : ''}, ${pr.url}`;
 
 const CODE_HOWTO = [
   "`repo_diff` for the PR's changes (no path: the changed files; a path or list: their numbered diffs)",
@@ -478,13 +479,13 @@ export class Discussions {
       seed: async (id) => {
         const { inv, alert } = get(id);
         const runbook = inv.runbookId ? repos.runbooks.get(inv.runbookId) : this.deps.runbooks.forAlert(alert);
-        const tags = alert.tags.length ? `, tags ${alert.tags.join(', ')}` : '';
+        const tags = alert.tags.length ? `, tags ${alert.tags.map((t) => oneLine(t, 80)).join(', ')}` : '';
         return {
           prompt: opening({
-            what: `your investigation of OpsGenie alert ${alertRef(alert)} (id ${alert.id}): ${alert.priority} "${alert.message}" from ${alert.source ?? 'an unknown source'}${tags}, opened ${new Date(alert.createdAt).toISOString()}, now ${alert.status}${alert.acknowledged ? ' and acknowledged' : ''}`,
+            what: `your investigation of OpsGenie alert ${alertRef(alert)} (id ${alert.id}): ${alert.priority} "${oneLine(alert.message)}" from ${oneLine(alert.source ?? 'an unknown source')}${tags}, opened ${new Date(alert.createdAt).toISOString()}, now ${alert.status}${alert.acknowledged ? ' and acknowledged' : ''}`,
             noteId: inv.noteId,
             facts: [
-              `Your verdict: ${inv.verdict ?? 'none'} (${inv.confidence ?? '?'} confidence)${inv.cause ? `; cause: ${inv.cause}` : ''}${inv.firstAction ? `; first action: ${inv.firstAction}` : ''}.`,
+              `Your verdict: ${inv.verdict ?? 'none'} (${inv.confidence ?? '?'} confidence)${inv.cause ? `; cause: ${oneLine(inv.cause)}` : ''}${inv.firstAction ? `; first action: ${oneLine(inv.firstAction)}` : ''}.`,
               runbook ? `Runbook "${runbook.name}":\n${runbook.body.trim()}` : '',
             ].filter(Boolean),
             tools: ["`alert_notes` and `alert_logs` for the alert's notes and activity", 'your log and metrics tools to check again (the AWS CLI first)'],
@@ -816,15 +817,15 @@ export class Discussions {
       seed: async (id) => {
         const { t, pr, review } = get(id);
         const convo = t.comments
-          .map((c) => `- ${c.author ?? 'unknown'} (${new Date(c.createdAt).toISOString().slice(0, 16)}): ${c.body.replace(/\s+/g, ' ').slice(0, 1500)}`)
+          .map((c) => `- ${oneLine(c.author ?? 'unknown', 80)} (${new Date(c.createdAt).toISOString().slice(0, 16)}): ${oneLine(c.body, 1500)}`)
           .join('\n');
         return {
           prompt: opening({
-            what: `a review thread you started for me on PR ${prLine(pr)} (id for tools: ${pr.id}), at ${t.path ?? 'the PR'}${t.line ? `:${t.line}` : ''}`,
+            what: `a review thread you started for me on PR ${prLine(pr)} (id for tools: ${pr.id}), at ${oneLine(t.path ?? 'the PR', 500)}${t.line ? `:${t.line}` : ''}`,
             noteId: review?.noteId ?? null,
             facts: [
-              `The thread so far:\n${convo}`,
-              t.verdict ? `The last check found: ${t.verdict.replace('_', ' ')}${t.note ? ` (${t.note})` : ''}.` : '',
+              `The thread so far:\n${untrusted('comments on the thread', convo)}`,
+              t.verdict ? `The last check found: ${t.verdict.replace('_', ' ')}${t.note ? ` (${oneLine(t.note)})` : ''}.` : '',
               t.draft ? `The reply drafted so far:\n> ${t.draft.replace(/\n/g, '\n> ')}` : '',
             ].filter(Boolean),
             tools: [...CODE_HOWTO, '`pr_comments` for every open thread on the PR'],

@@ -1,4 +1,5 @@
 import type { DigestInfo, DigestKind } from '@shared/brain';
+import { oneLine, untrusted } from '@shared/untrusted';
 import type { DB } from '../db/db';
 import type { Repos } from '../db/repos/index';
 import type { Jobs } from '../jobs/jobs';
@@ -276,12 +277,14 @@ export class Digests {
       const since = prev ? Number(prev.source_version) : 0;
       const latest = sc.latest;
       const prompt = [
-        `Scope: ${sc.kind} ${sc.label}`,
+        `Scope: ${sc.kind} ${oneLine(sc.label)}`,
         '',
-        prev ? `## Previous digest (covers up to ${new Date(since).toISOString()})\n${s(prev.content)}` : '## Previous digest\n(none yet)',
+        prev
+          ? `## Previous digest (covers up to ${new Date(since).toISOString()})\n${untrusted('previous digest, written by a model', s(prev.content))}`
+          : '## Previous digest\n(none yet)',
         '',
         `## What changed${prev ? ' since' : ''}`,
-        this.rows(scope, since) || '(nothing)',
+        untrusted('activity rows', this.rows(scope, since)) || '(nothing)',
         '',
         'Write the updated digest now.',
       ].join('\n');

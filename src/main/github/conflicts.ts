@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { oneLine } from '@shared/untrusted';
 import { join } from 'node:path';
 import type { Account, ConflictResolution, PrRow, UsageReport } from '@shared/types';
 import type { ClaudeCliBackend } from '../backends/claude-cli';
@@ -30,10 +31,10 @@ const AGENT_SYSTEM = [
 
 export function conflictPrompt(pr: Pick<PrRow, 'repo' | 'number' | 'title'>, baseRef: string, headRef: string, files: string[]): string {
   return [
-    `Resolve the merge conflicts from merging \`${baseRef}\` into \`${headRef}\` for ${pr.repo}#${pr.number} (“${pr.title}”).`,
+    `Resolve the merge conflicts from merging \`${oneLine(baseRef, 200)}\` into \`${oneLine(headRef, 200)}\` for ${pr.repo}#${pr.number} (“${oneLine(pr.title)}”).`,
     '',
     'Conflicted files:',
-    ...files.map((f) => `- ${f}`),
+    ...files.map((f) => `- ${oneLine(f, 500)}`),
     '',
     'When done, reply in Markdown:',
     '## Summary',
