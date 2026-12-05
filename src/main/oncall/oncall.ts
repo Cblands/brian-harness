@@ -2,6 +2,7 @@ import {
   alertRef,
   type Alert,
   type AlertDetail,
+  type AlertFix,
   type AlertListItem,
   type Incident,
   type Investigation,
@@ -24,7 +25,8 @@ export interface LogSourceHealth {
 
 /** Which runbook an alert would use. */
 export interface AlertDecorations {
-  runbookFor(alertId: string): { id: string; name: string } | null;
+  /** A function that picks for one alert. It reads the runbooks once, however many alerts it is asked about. */
+  runbookPicker(): (alert: Alert) => { id: string; name: string } | null;
 }
 
 const SECRET_KEYS = {
@@ -172,9 +174,9 @@ export class OnCall {
   /** My open alerts that need me, plus waiting alert proposals (the On-call nav badge). */
   attention(): number {
     const { repos } = this.deps;
-    const needs = repos.alerts
-      .listOpen()
-      .filter((a) => a.scope === 'mine' && (alertTier(a) === 'attention' || repos.investigations.latest(a.id)?.verdict === 'needs_human')).length;
+    const mine = repos.alerts.listOpen().filter((a) => a.scope === 'mine');
+    const latest = repos.investigations.latestByAlert(mine.filter((a) => alertTier(a) !== 'attention').map((a) => a.id));
+    const needs = mine.filter((a) => alertTier(a) === 'attention' || latest.get(a.id)?.verdict === 'needs_human').length;
     return needs + [...this.proposalsByAlert().values()].reduce((n, l) => n + l.length, 0);
   }
 
@@ -190,13 +192,36 @@ export class OnCall {
     };
   }
 
-  private item(id: string, proposals = this.proposalsByAlert()): AlertListItem | null {
+  /**
+   * Alerts as the On-call view lists them: each with its incident, runbook, proposals, fix and
+   * investigation. Each kind is read with one query for all the alerts, so the number of queries
+   * does not grow with the number of alerts.
+   */
+  private items(alerts: Alert[]): AlertListItem[] {
     const { repos } = this.deps;
-    const a = repos.alerts.get(id);
-    if (!a) return null;
+    const proposals = this.proposalsByAlert();
+    const ids = alerts.map((a) => a.id);
+    const incidents = repos.incidents.resolveMany(alerts.flatMap((a) => (a.incidentId ? [a.incidentId] : [])));
+    const incidentOf = (a: Alert) => (a.incidentId ? (incidents.get(a.incidentId) ?? null) : null);
+    const latest = repos.investigations.latestByAlert(ids);
     // An alert in an incident shares the incident's investigation.
-    const incident = repos.incidents.resolve(a.incidentId);
-    const inv = repos.investigations.latest(a.id) ?? (incident?.investigationId ? repos.investigations.get(incident.investigationId) : null);
+    const shared = repos.investigations.getMany(alerts.flatMap((a) => (latest.has(a.id) ? [] : (incidentOf(a)?.investigationId ?? []))));
+    const incidentFixes = repos.alertFixes.latestByIncident([...new Set(alerts.flatMap((a) => incidentOf(a)?.id ?? []))]);
+    const alertFixes = repos.alertFixes.latestByAlert(alerts.filter((a) => !incidentOf(a)).map((a) => a.id));
+    const runbookFor = this.decorations?.runbookPicker();
+    return alerts.map((a) => {
+      const incident = incidentOf(a);
+      const inv = latest.get(a.id) ?? (incident?.investigationId ? shared.get(incident.investigationId) : null) ?? null;
+      const f = incident ? incidentFixes.get(incident.id) : alertFixes.get(a.id);
+      return this.item(a, { incident, inv, fix: f ?? null, proposals: proposals.get(a.id) ?? [], runbook: runbookFor?.(a) ?? null });
+    });
+  }
+
+  private item(
+    a: Alert,
+    x: { incident: Incident | null; inv: Investigation | null; fix: AlertFix | null; proposals: AlertListItem['proposals']; runbook: AlertListItem['runbook'] },
+  ): AlertListItem {
+    const { incident, inv, fix: f } = x;
     return {
       incident: incident
         ? {
@@ -210,12 +235,9 @@ export class OnCall {
           }
         : null,
       ...a,
-      runbook: this.decorations?.runbookFor(a.id) ?? null,
-      proposals: proposals.get(a.id) ?? [],
-      fix: (() => {
-        const f = (incident ? repos.alertFixes.forIncident(incident.id) : repos.alertFixes.forAlert(a.id))[0];
-        return f ? { id: f.id, status: f.status, prsOpened: f.prs.filter((p) => p.status === 'opened').length } : null;
-      })(),
+      runbook: x.runbook,
+      proposals: x.proposals,
+      fix: f ? { id: f.id, status: f.status, prsOpened: f.prs.filter((p) => p.status === 'opened').length } : null,
       investigation: inv
         ? {
             id: inv.id,
@@ -233,14 +255,14 @@ export class OnCall {
   }
 
   list(): AlertListItem[] {
-    const proposals = this.proposalsByAlert();
-    return this.deps.repos.alerts.listRecent().map((a) => this.item(a.id, proposals)!);
+    return this.items(this.deps.repos.alerts.listRecent());
   }
 
   detail(id: string): AlertDetail {
     const { repos } = this.deps;
-    const alert = this.item(id);
-    if (!alert) throw new Error('Unknown alert');
+    const stored = repos.alerts.get(id);
+    if (!stored) throw new Error('Unknown alert');
+    const alert = this.items([stored])[0]!;
     const incident = repos.incidents.resolve(alert.incidentId);
     return {
       alert,

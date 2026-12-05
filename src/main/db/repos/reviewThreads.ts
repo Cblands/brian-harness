@@ -112,6 +112,17 @@ export function createReviewThreadsRepo(db: DB) {
       const r = db.prepare('SELECT * FROM review_threads WHERE id = ?').get(id) as Row | undefined;
       return r ? toThread(r) : null;
     },
+    /** For every open PR with followed threads: how many, how many need me, and whether all are settled. One query for the PRs list. */
+    followUpByOpenPr(): Map<string, { needsYou: number; tracked: number; ready: boolean }> {
+      const rows = db
+        .prepare(
+          `SELECT t.pr_id, COUNT(*) AS tracked, SUM(t.state = 'needs_you') AS needs_you, SUM(t.state NOT IN ('resolved', 'skipped')) AS unsettled
+           FROM review_threads t JOIN prs p ON p.id = t.pr_id
+           WHERE p.closed_at IS NULL GROUP BY t.pr_id`,
+        )
+        .all() as Row[];
+      return new Map(rows.map((r) => [String(r.pr_id), { needsYou: Number(r.needs_you), tracked: Number(r.tracked), ready: Number(r.unsettled) === 0 }]));
+    },
     forPr(prId: string): TrackedThread[] {
       return (db.prepare('SELECT * FROM review_threads WHERE pr_id = ? ORDER BY created_at, rowid').all(prId) as Row[]).map(toThread);
     },

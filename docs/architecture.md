@@ -108,7 +108,7 @@ keys on.
 **Migrations.** `src/main/db/db.ts` imports the numbered SQL files in `src/main/db/migrations/` as
 text and lists them in the `MIGRATIONS` array. `migrate()` reads `PRAGMA user_version`, runs every
 migration after that position inside its own transaction, checks `PRAGMA foreign_key_check`, and
-sets `user_version` to the migration's position. There are 44 migrations. The rules:
+sets `user_version` to the migration's position. There are 45 migrations. The rules:
 
 - A migration file is never edited after it has shipped, because a database that has already
   applied it would not see the change. Files 001 to 042 are kept exactly as first written and are
@@ -130,6 +130,12 @@ default pipeline, the Default runbook and the profile template. Rows the user ed
 composes them into a single `Repos` object that services receive. Services take a `Pick<Repos, ...>`
 of what they use, which is what lets tests pass a real in-memory database or a small stub. Rows are
 mapped to the camelCase types in `src/shared/types/` at the repository boundary.
+
+A list a view loads must not run a query per row. Read each kind of data the rows carry with one
+query for all of them (`summaryByOpenPr`, `latestByAlert` and the like, which return a map by id),
+as `listPrItems` (`src/main/github/prList.ts`) and `OnCall.list` do; `test/listQueries.test.ts`
+holds both to a fixed number of statements. A loop of writes with no `await` in it goes in
+`repos.transaction(...)`, so that it commits once.
 
 **Ids and times.** Primary keys are ULIDs (sortable by creation time), generated in the repository.
 Where an outside system already names the thing, that name is the key: a pull request's id is

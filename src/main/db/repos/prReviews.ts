@@ -95,6 +95,29 @@ export function createPrReviewsRepo(db: DB) {
     forPr(prId: string): PrReviewInfo[] {
       return (db.prepare('SELECT * FROM pr_reviews WHERE pr_id = ? ORDER BY created_at DESC, rowid DESC').all(prId) as Row[]).map(toReview);
     },
+    /**
+     * For every open PR that has a review: the latest one, how many there are, and the head the
+     * latest finished one looked at. One query for the PRs list, instead of every review of every PR.
+     */
+    summaryByOpenPr(): Map<string, { latest: PrReviewInfo; count: number; done: { headSha: string | null } | null }> {
+      const rows = db
+        .prepare(
+          `SELECT r.*,
+             (SELECT COUNT(*) FROM pr_reviews c WHERE c.pr_id = p.id) AS review_count,
+             (SELECT COUNT(*) FROM pr_reviews d WHERE d.pr_id = p.id AND d.status = 'done') AS done_count,
+             (SELECT d.head_sha FROM pr_reviews d WHERE d.pr_id = p.id AND d.status = 'done' ORDER BY d.created_at DESC, d.rowid DESC LIMIT 1) AS done_head
+           FROM prs p
+           JOIN pr_reviews r ON r.rowid = (SELECT x.rowid FROM pr_reviews x WHERE x.pr_id = p.id ORDER BY x.created_at DESC, x.rowid DESC LIMIT 1)
+           WHERE p.closed_at IS NULL`,
+        )
+        .all() as Row[];
+      return new Map(
+        rows.map((r) => [
+          String(r.pr_id),
+          { latest: toReview(r), count: Number(r.review_count), done: Number(r.done_count) ? { headSha: str(r.done_head) } : null },
+        ]),
+      );
+    },
     /** Reviews left 'running' by a quit or crash. */
     recoverInterrupted(): number {
       return db

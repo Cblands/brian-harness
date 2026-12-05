@@ -1,68 +1,13 @@
-import { stageTitle, type PipelineRowInfo, type PipelineRun } from '@shared/pipelines';
-import type { PrListItem } from '@shared/types';
 import type { prsRequests } from '@shared/ipc/prs';
+import { listPrItems } from '../../github/prList';
 import type { AreaHandlers, HandlerDeps } from './deps';
 import type { Helpers } from './helpers';
 
 export function prsHandlers(d: HandlerDeps, h: Helpers) {
   const { repos } = d;
   const { openProposal } = h;
-  const pipelineRow = (run: PipelineRun | undefined): PipelineRowInfo | null => {
-    if (!run) return null;
-    const stage = run.pipeline.stages[run.currentStage];
-    const running = run.status === 'running' ? (repos.stageRuns.forRun(run.id).find((s) => s.status === 'running') ?? null) : null;
-    return {
-      runId: run.id,
-      status: run.status,
-      pipelineName: run.pipeline.name,
-      stageIndex: run.currentStage,
-      stageCount: run.pipeline.stages.length,
-      stageTitle: stage ? stageTitle(stage) : null,
-      cycle: run.cycle,
-      waitReason: run.waitReason,
-      waitingOn: run.state.waitingOn,
-      costUsd: run.costUsd,
-      summary: run.summary,
-      runningStageRunId: running?.id ?? null,
-      finishedAt: run.finishedAt,
-    };
-  };
-
   return {
-    'prs:list': () => {
-      const unseen = repos.notifications.openCountsBySource('pr_', Date.now());
-      const threadCounts = repos.prs.threadCounts();
-      const runs = repos.pipelineRuns.latestByPr();
-      return repos.prs.listOpen().map((pr): PrListItem => {
-        const tracked = repos.reviewThreads.forPr(pr.id);
-        const reviews = repos.prReviews.forPr(pr.id);
-        const latestDone = reviews.find((r) => r.status === 'done') ?? null;
-        return {
-          ...pr,
-          latestReview: reviews[0] ?? null,
-          priorReviews: Math.max(0, reviews.length - 1),
-          reviewOutdated: !!latestDone && !!pr.headSha && latestDone.headSha !== pr.headSha,
-          unseen: unseen.get(pr.id) ?? 0,
-          unresolvedThreads: threadCounts.get(pr.id)?.unresolved ?? null,
-          followUp: tracked.length
-            ? {
-                needsYou: tracked.filter((t) => t.state === 'needs_you').length,
-                tracked: tracked.length,
-                ready: tracked.every((t) => t.state === 'resolved' || t.state === 'skipped'),
-              }
-            : null,
-          latestCommentReview: (() => {
-            const c = pr.isMine ? repos.commentReviews.latestForPr(pr.id) : null;
-            return c ? { id: c.id, status: c.status, createdAt: c.createdAt, errorText: c.errorText } : null;
-          })(),
-          latestConflictResolution: (() => {
-            const c = pr.isMine ? repos.conflicts.latestForPr(pr.id) : null;
-            return c ? { id: c.id, status: c.status, createdAt: c.createdAt, errorText: c.errorText, progress: c.progress } : null;
-          })(),
-          pipeline: pr.isMine ? pipelineRow(runs.get(pr.id)) : null,
-        };
-      });
-    },
+    'prs:list': () => listPrItems(repos),
     'prs:refresh': async () => {
       await d.github.poll({ manual: true });
       return d.github.status();

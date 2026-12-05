@@ -80,6 +80,8 @@ export function createRepos(db: DB) {
     mutes,
     settings,
     search,
+    /** Runs `fn` in one transaction: its writes are committed together, or not at all if it throws. `fn` must not await. */
+    transaction: <T>(fn: () => T): T => db.transaction(fn)(),
   };
 }
 

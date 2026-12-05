@@ -273,6 +273,23 @@ export function createOnCallRepo(db: DB) {
     latest(alertId: string): Investigation | null {
       return this.forAlert(alertId)[0] ?? null;
     },
+    // The lookups by a list of ids below start from the list (json_each) and say CROSS JOIN, which in
+    // SQLite fixes the order of the join: left to itself the planner may read the whole table instead.
+    /** The latest investigation of each of these alerts, in one query. */
+    latestByAlert(alertIds: string[]): Map<string, Investigation> {
+      const rows = db
+        .prepare(
+          `SELECT i.* FROM json_each(?) ids
+           CROSS JOIN investigations i ON i.id = (SELECT x.id FROM investigations x WHERE x.alert_id = ids.value ORDER BY x.started_at DESC, x.id DESC LIMIT 1)`,
+        )
+        .all(JSON.stringify(alertIds)) as Row[];
+      return new Map(rows.map((r) => [String(r.alert_id), toInvestigation(r)]));
+    },
+    /** These investigations by id, in one query. */
+    getMany(ids: string[]): Map<string, Investigation> {
+      const rows = db.prepare('SELECT i.* FROM json_each(?) ids CROSS JOIN investigations i ON i.id = ids.value').all(JSON.stringify(ids)) as Row[];
+      return new Map(rows.map((r) => [String(r.id), toInvestigation(r)]));
+    },
     running(alertId: string): Investigation | null {
       const r = db.prepare("SELECT * FROM investigations WHERE alert_id = ? AND status = 'running' ORDER BY started_at DESC LIMIT 1").get(alertId) as
         Row | undefined;
@@ -331,6 +348,23 @@ export function createOnCallRepo(db: DB) {
       let cur = id ? this.get(id) : null;
       for (let i = 0; cur?.status === 'merged' && cur.mergedInto && i < 10; i++) cur = this.get(cur.mergedInto);
       return cur;
+    },
+    /** `resolve` for many incidents: the standing incident of each id, with one query per step of a merge chain instead of one per id. */
+    resolveMany(ids: string[]): Map<string, Incident> {
+      const known = new Map<string, Incident>();
+      let want = [...new Set(ids)];
+      for (let i = 0; want.length && i <= 10; i++) {
+        const rows = db.prepare('SELECT i.* FROM json_each(?) ids CROSS JOIN incidents i ON i.id = ids.value').all(JSON.stringify(want)) as Row[];
+        for (const r of rows) known.set(String(r.id), toIncident(r));
+        want = [...new Set(rows.map(toIncident).flatMap((x) => (x.status === 'merged' && x.mergedInto && !known.has(x.mergedInto) ? [x.mergedInto] : [])))];
+      }
+      const out = new Map<string, Incident>();
+      for (const id of ids) {
+        let cur = known.get(id);
+        for (let i = 0; cur?.status === 'merged' && cur.mergedInto && i < 10; i++) cur = known.get(cur.mergedInto);
+        if (cur) out.set(id, cur);
+      }
+      return out;
     },
     /**
      * Puts an alert in the incident with its fingerprint last seen within the window (reopening it
@@ -467,6 +501,26 @@ export function createOnCallRepo(db: DB) {
     },
     forAlert(alertId: string): AlertFix[] {
       return (db.prepare('SELECT * FROM alert_fixes WHERE alert_id = ? ORDER BY created_at DESC').all(alertId) as Row[]).map(toFix);
+    },
+    /** The latest fix of each of these incidents, in one query. */
+    latestByIncident(incidentIds: string[]): Map<string, AlertFix> {
+      const rows = db
+        .prepare(
+          `SELECT f.* FROM json_each(?) ids
+           CROSS JOIN alert_fixes f ON f.rowid = (SELECT x.rowid FROM alert_fixes x WHERE x.incident_id = ids.value ORDER BY x.created_at DESC LIMIT 1)`,
+        )
+        .all(JSON.stringify(incidentIds)) as Row[];
+      return new Map(rows.map((r) => [String(r.incident_id), toFix(r)]));
+    },
+    /** The latest fix of each of these alerts, in one query. */
+    latestByAlert(alertIds: string[]): Map<string, AlertFix> {
+      const rows = db
+        .prepare(
+          `SELECT f.* FROM json_each(?) ids
+           CROSS JOIN alert_fixes f ON f.rowid = (SELECT x.rowid FROM alert_fixes x WHERE x.alert_id = ids.value ORDER BY x.created_at DESC LIMIT 1)`,
+        )
+        .all(JSON.stringify(alertIds)) as Row[];
+      return new Map(rows.map((r) => [String(r.alert_id), toFix(r)]));
     },
     /** Fixes left running by a quit are marked failed. */
     recoverInterrupted(now = Date.now()): number {

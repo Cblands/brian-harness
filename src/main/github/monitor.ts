@@ -573,72 +573,76 @@ export class GitHubPrMonitor implements Monitor {
 
     const events: PrEvent[] = [];
     let resolved = 0;
-    for (const r of rows) {
-      // No awaits in this loop, so this check can't race a merge/close/push handler.
-      const local = repos.prs.localChangeAt(r.id);
-      if (local !== null && local >= pollStartedAt) {
-        repos.prs.touchSeen(r.id, now);
-        continue;
-      }
-      const act = activity.get(r.cur.nodeId);
-      if (baselineAt) {
-        events.push(
-          ...diffPr({
-            login,
-            cur: r.cur,
-            prev: r.prev,
-            activity: act,
-            prevActivity: r.prevActivity,
-            lastPollAt,
-            starred: isStarred(r.cur),
-            requestInfo: requests.get(r.cur.nodeId),
-          }),
+    // One transaction for the whole list: a poll writes four statements per pull request, and
+    // committing each on its own costs more than the writes do.
+    repos.transaction(() => {
+      for (const r of rows) {
+        // No awaits in this loop, so this check can't race a merge/close/push handler.
+        const local = repos.prs.localChangeAt(r.id);
+        if (local !== null && local >= pollStartedAt) {
+          repos.prs.touchSeen(r.id, now);
+          continue;
+        }
+        const act = activity.get(r.cur.nodeId);
+        if (baselineAt) {
+          events.push(
+            ...diffPr({
+              login,
+              cur: r.cur,
+              prev: r.prev,
+              activity: act,
+              prevActivity: r.prevActivity,
+              lastPollAt,
+              starred: isStarred(r.cur),
+              requestInfo: requests.get(r.cur.nodeId),
+            }),
+          );
+        }
+        // Auto-resolve on state change: a new head clears CI and
+        // conflict rows; a review request that went away (submitted or withdrawn) clears its row.
+        if (r.prev && baselineAt) {
+          let n = 0;
+          if (r.prev.headSha && r.cur.headSha !== r.prev.headSha) n += repos.notifications.resolveKinds(r.id, ['pr_ci_failed', 'pr_merge_conflict']);
+          if (r.prev.myReviewRequested && !r.cur.myReviewRequested)
+            n += repos.notifications.resolveKinds(r.id, ['pr_review_requested', 'pr_review_requested_team']);
+          if (n) resolved += n;
+        }
+        const pr = r.cur;
+        repos.prs.upsert(
+          {
+            id: r.id,
+            repo: pr.repo,
+            number: pr.number,
+            title: pr.title,
+            url: pr.url,
+            authorLogin: pr.authorLogin,
+            authorIsBot: pr.isBot,
+            isMine: pr.isMine,
+            inTeam: pr.inTeam,
+            isDraft: pr.isDraft,
+            reviewDecision: pr.reviewDecision,
+            myReviewRequested: pr.myReviewRequested,
+            ciState: pr.ciState,
+            additions: pr.additions,
+            deletions: pr.deletions,
+            changedFiles: pr.changedFiles,
+            headRef: pr.headRef,
+            baseRef: pr.baseRef,
+            headSha: pr.headSha,
+            mergeable: pr.mergeable,
+            mergeState: pr.mergeState,
+            mergeMethod: pr.mergeMethod,
+            nodeId: pr.nodeId,
+            createdAt: pr.createdAt,
+            updatedAt: pr.updatedAt,
+          },
+          now,
         );
+        repos.prs.setNodeAndMergeable(r.id, pr.nodeId, pr.mergeable);
+        repos.prs.setLabels(r.id, pr.labels ?? []);
+        if (act) repos.prs.setActivity(r.id, activityBaseline(act), now);
       }
-      // Auto-resolve on state change: a new head clears CI and
-      // conflict rows; a review request that went away (submitted or withdrawn) clears its row.
-      if (r.prev && baselineAt) {
-        let n = 0;
-        if (r.prev.headSha && r.cur.headSha !== r.prev.headSha) n += repos.notifications.resolveKinds(r.id, ['pr_ci_failed', 'pr_merge_conflict']);
-        if (r.prev.myReviewRequested && !r.cur.myReviewRequested)
-          n += repos.notifications.resolveKinds(r.id, ['pr_review_requested', 'pr_review_requested_team']);
-        if (n) resolved += n;
-      }
-      const pr = r.cur;
-      repos.prs.upsert(
-        {
-          id: r.id,
-          repo: pr.repo,
-          number: pr.number,
-          title: pr.title,
-          url: pr.url,
-          authorLogin: pr.authorLogin,
-          authorIsBot: pr.isBot,
-          isMine: pr.isMine,
-          inTeam: pr.inTeam,
-          isDraft: pr.isDraft,
-          reviewDecision: pr.reviewDecision,
-          myReviewRequested: pr.myReviewRequested,
-          ciState: pr.ciState,
-          additions: pr.additions,
-          deletions: pr.deletions,
-          changedFiles: pr.changedFiles,
-          headRef: pr.headRef,
-          baseRef: pr.baseRef,
-          headSha: pr.headSha,
-          mergeable: pr.mergeable,
-          mergeState: pr.mergeState,
-          mergeMethod: pr.mergeMethod,
-          nodeId: pr.nodeId,
-          createdAt: pr.createdAt,
-          updatedAt: pr.updatedAt,
-        },
-        now,
-      );
-      repos.prs.setNodeAndMergeable(r.id, pr.nodeId, pr.mergeable);
-      repos.prs.setLabels(r.id, pr.labels ?? []);
-      if (act) repos.prs.setActivity(r.id, activityBaseline(act), now);
-    }
+    });
 
     // PRs that left the open set. Others' PRs (merged, closed, or no longer requested of me):
     // their rows are done. Mine: merged or closed (informational, fades after 24 h).
@@ -711,13 +715,15 @@ export class GitHubPrMonitor implements Monitor {
     const at = Date.now();
     const before = repos.prs.threadCounts();
     let resolved = 0;
-    for (const [nodeId, n] of counts) {
-      const id = byNode.get(nodeId)!;
-      repos.prs.setUnresolved(id, n, at);
-      // Every thread resolved: the comment rows about this PR are done.
-      const was = before.get(id)?.unresolved;
-      if (n === 0 && was !== null && was !== undefined && was > 0) resolved += repos.notifications.resolveKinds(id, ['pr_new_comment', 'pr_bot_comments']);
-    }
+    repos.transaction(() => {
+      for (const [nodeId, n] of counts) {
+        const id = byNode.get(nodeId)!;
+        repos.prs.setUnresolved(id, n, at);
+        // Every thread resolved: the comment rows about this PR are done.
+        const was = before.get(id)?.unresolved;
+        if (n === 0 && was !== null && was !== undefined && was > 0) resolved += repos.notifications.resolveKinds(id, ['pr_new_comment', 'pr_bot_comments']);
+      }
+    });
     if (resolved) this.deps.notifier?.changed?.();
   }
 

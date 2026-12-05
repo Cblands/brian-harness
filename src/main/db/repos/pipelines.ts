@@ -286,11 +286,14 @@ export function createPipelinesRepo(db: DB) {
     listActive(): PipelineRun[] {
       return (db.prepare(`SELECT * FROM pipeline_runs WHERE status IN ${ACTIVE} ORDER BY started_at`).all() as Row[]).map(toRun);
     },
-    /** Latest run per PR (for the PR table's status chips). */
-    latestByPr(): Map<string, PipelineRun> {
+    /** The latest run of every open pull request (for the PR table's status chips). */
+    latestByOpenPr(): Map<string, PipelineRun> {
+      // From the open pull requests to their runs, not over every run there has ever been.
       const rows = db
         .prepare(
-          `SELECT r.* FROM pipeline_runs r WHERE r.rowid = (SELECT x.rowid FROM pipeline_runs x WHERE x.pr_id = r.pr_id ORDER BY x.started_at DESC, x.rowid DESC LIMIT 1)`,
+          `SELECT r.* FROM prs p
+           JOIN pipeline_runs r ON r.rowid = (SELECT x.rowid FROM pipeline_runs x WHERE x.pr_id = p.id ORDER BY x.started_at DESC, x.rowid DESC LIMIT 1)
+           WHERE p.closed_at IS NULL`,
         )
         .all() as Row[];
       return new Map(rows.map((r) => [String(r.pr_id), toRun(r)]));

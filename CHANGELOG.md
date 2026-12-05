@@ -198,6 +198,13 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   the whole list four to six times, whether or not anything had changed. The monitors now say
   that their rows changed only when they did; otherwise the windows refresh the one status line
   ("polled 10 seconds ago").
+- **The PR and alert lists read each kind of data once**: the PRs tab ran two to four queries
+  for every pull request it listed and read every review ever made of each, and the On-call view
+  ran about six queries per alert. Both now run eight queries however long the list is: 150
+  pull requests went from 404 statements and 12.8 ms to 8 and 1.9 ms, 300 alerts from 1,802
+  statements and 36 ms to 8 and 1.3 ms. A PR poll writes its rows in one transaction. Three
+  lookups that read a whole table now use an index: unfinished messages at startup, alerts
+  closed in the last day, and the agent runs the Inbox shows.
 
 ### Fixed
 - **Marking an MCP tool as a write no longer switches it off**: the Settings screen sent the tool's

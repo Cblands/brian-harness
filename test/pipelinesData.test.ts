@@ -4,7 +4,7 @@ import { defaultStages } from '@shared/pipelines';
 import { migrate } from '../src/main/db/db';
 import { createRepos } from '../src/main/db/repos/index';
 import { readGitHubSettings } from '../src/main/github/monitor';
-import { testDb } from './helpers/db';
+import { prRow, testDb } from './helpers/db';
 
 describe('pipelines data', () => {
   it('moves the local-checkout mapping from Settings › GitHub into repos', () => {
@@ -98,7 +98,9 @@ describe('pipelines data', () => {
     repos.pipelineRuns.update(run.id, { status: 'done', finishedAt: Date.now() });
     expect(repos.pipelineRuns.activeForPr('o/r#1')).toBeNull();
     const second = repos.pipelineRuns.create({ pipeline: p, prId: 'o/r#1' });
-    expect(repos.pipelineRuns.latestByPr().get('o/r#1')!.id).toBe(second.id);
+    expect(repos.pipelineRuns.latestByOpenPr().size).toBe(0); // the PRs list asks: only open pull requests count
+    repos.prs.upsert(prRow({ repo: 'o/r', number: 1, title: 'PR', authorLogin: 'me', isMine: true, headRef: 'b', headSha: 'sha' }), 1);
+    expect(repos.pipelineRuns.latestByOpenPr().get('o/r#1')!.id).toBe(second.id);
     expect(repos.stageRuns.interrupted()).toHaveLength(0);
   });
 });

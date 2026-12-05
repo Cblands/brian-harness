@@ -209,15 +209,16 @@ function wireRunbooks(d: { core: Core }): Runbooks {
 }
 
 /** Each alert in On-call shows the runbook that applies to it. */
-function wireRunbookDecorations(d: { core: Core; oncall: OnCall; runbooks: Runbooks }): void {
-  const { repos } = d.core;
+function wireRunbookDecorations(d: { oncall: OnCall; runbooks: Runbooks }): void {
   const { oncall, runbooks } = d;
 
   oncall.decorations = {
-    runbookFor: (alertId) => {
-      const a = repos.alerts.get(alertId);
-      const r = a ? runbooks.forAlert(a) : null;
-      return r ? { id: r.id, name: r.name } : null;
+    runbookPicker: () => {
+      const pick = runbooks.picker();
+      return (alert) => {
+        const r = pick(alert);
+        return r ? { id: r.id, name: r.name } : null;
+      };
     },
   };
 }
@@ -437,7 +438,7 @@ export function wireOnCall(d: {
   const investigator = wireInvestigator({ ...d, runbooks, logSources: logs.logSources, onCallMonitor, onCallWrites, oncallChanged, fixerRef });
   wireFixer({ ...d, runbooks, onCallMonitor, oncallChanged, fixerRef });
   wireReinvestigateOnUpdate({ ...d, runbooks, investigator });
-  wireRunbookDecorations({ ...d, oncall, runbooks });
+  wireRunbookDecorations({ oncall, runbooks });
   const oncallExtras = oncallSourceExtras({ cloudwatch: logs.cloudwatch, newrelic: logs.newrelic, oncall, onCallMonitor, oncallChanged });
   wireOnCallExecutors({ ...d, onCallMonitor, onCallProvider, oncallChanged });
 

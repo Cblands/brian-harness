@@ -10,7 +10,13 @@ export class Runbooks {
 
   /** The runbook an alert uses now. */
   forAlert(a: Pick<Alert, 'message' | 'alias' | 'tags' | 'source' | 'priority'>): Runbook | null {
-    return pickRunbook(this.repos.runbooks.list(), a);
+    return this.picker()(a);
+  }
+
+  /** `forAlert` for many alerts: the runbooks are read once. */
+  picker(): (a: Pick<Alert, 'message' | 'alias' | 'tags' | 'source' | 'priority'>) => Runbook | null {
+    const list = this.repos.runbooks.list();
+    return (a) => pickRunbook(list, a);
   }
 
   validate(i: Partial<RunbookInput>): void {

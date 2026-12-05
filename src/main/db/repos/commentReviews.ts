@@ -67,6 +67,22 @@ export function createCommentReviewsRepo(db: DB) {
       const r = db.prepare('SELECT * FROM pr_comment_reviews WHERE pr_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').get(prId) as Row | undefined;
       return r ? toCommentReview(r) : null;
     },
+    /** The latest comment review of every open PR of mine, as the PRs list shows it. One query, and no thread or action JSON is read. */
+    latestByOpenPr(): Map<string, Pick<PrCommentReview, 'id' | 'status' | 'createdAt' | 'errorText'>> {
+      const rows = db
+        .prepare(
+          `SELECT c.pr_id, c.id, c.status, c.created_at, c.error_text FROM prs p
+           JOIN pr_comment_reviews c ON c.rowid = (SELECT x.rowid FROM pr_comment_reviews x WHERE x.pr_id = p.id ORDER BY x.created_at DESC, x.rowid DESC LIMIT 1)
+           WHERE p.closed_at IS NULL AND p.is_mine = 1`,
+        )
+        .all() as Row[];
+      return new Map(
+        rows.map((r) => [
+          String(r.pr_id),
+          { id: String(r.id), status: r.status as PrCommentReview['status'], createdAt: Number(r.created_at), errorText: str(r.error_text) },
+        ]),
+      );
+    },
     recoverInterrupted(): number {
       return db
         .prepare(

@@ -96,22 +96,21 @@ export function createProposalsRepo(db: DB) {
       ).map(toProposal);
     },
     list(opts: { status?: ProposalStatus; sourceKind?: string; sourceId?: string; limit?: number } = {}): ActionProposal[] {
-      return (
-        db
-          .prepare(
-            `SELECT * FROM action_proposals WHERE (? IS NULL OR status = ?) AND (? IS NULL OR source_kind = ?) AND (? IS NULL OR source_id = ?)
-             ORDER BY created_at DESC, rowid DESC LIMIT ?`,
-          )
-          .all(
-            opts.status ?? null,
-            opts.status ?? null,
-            opts.sourceKind ?? null,
-            opts.sourceKind ?? null,
-            opts.sourceId ?? null,
-            opts.sourceId ?? null,
-            opts.limit ?? 200,
-          ) as Row[]
-      ).map(toProposal);
+      // Only the filters that were given are in the statement. Written as "(? IS NULL OR status = ?)"
+      // they hid the columns from the planner, and every call read the whole table.
+      const where: string[] = [];
+      const args: unknown[] = [];
+      for (const [column, value] of [
+        ['status', opts.status],
+        ['source_kind', opts.sourceKind],
+        ['source_id', opts.sourceId],
+      ] as const) {
+        if (value === undefined) continue;
+        where.push(`${column} = ?`);
+        args.push(value);
+      }
+      const sql = `SELECT * FROM action_proposals ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC, rowid DESC LIMIT ?`;
+      return (db.prepare(sql).all(...args, opts.limit ?? 200) as Row[]).map(toProposal);
     },
     /** Proposals whose expiry passed become 'expired'. Returns how many. */
     expireDue(now: number): number {
