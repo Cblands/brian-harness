@@ -32,10 +32,10 @@ export const runbooksRequests = {
   'runbooks:move': z.object({ id, dir: z.union([z.literal(-1), z.literal(1)]) }),
   /** Which runbook each recent alert would pick; `draft` tests unsaved edits of one runbook (id null = a new one). */
   'runbooks:test': z.object({ draft: z.object({ id: id.nullable(), input: runbookInput }).optional() }).optional(),
-  /** paths omitted = a file dialog (Markdown files with YAML front matter). */
-  'runbooks:import': z.object({ paths: z.array(z.string().min(1)).max(200).optional() }).optional(),
-  /** dir omitted = a folder dialog; one .md file per runbook. */
-  'runbooks:export': z.object({ dir: z.string().min(1).optional() }).optional(),
+  /** Markdown files with YAML front matter, chosen in a file dialog. */
+  'runbooks:import': z.void(),
+  /** One .md file per runbook, into a folder chosen in a folder dialog. */
+  'runbooks:export': z.void(),
 } as const;
 
 export interface RunbooksResponses {

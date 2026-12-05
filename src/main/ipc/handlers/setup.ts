@@ -12,8 +12,8 @@ export function setupHandlers(d: HandlerDeps, h: Helpers) {
   const { allocateCliDir } = h;
   /** The one-time start choice shows on a first run: no accounts and no choice made yet. */
   const firstRunPending = () => !d.repos.settings.get('first_run_choice') && d.repos.accounts.list().length === 0;
-  const importFile = async (given?: string): Promise<{ path: string; summary: ImportSummary } | null> => {
-    const path = given ?? (await d.pickOpenPath());
+  const importFile = async (): Promise<{ path: string; summary: ImportSummary } | null> => {
+    const path = await d.pickOpenPath();
     if (!path) return null;
     let raw: unknown;
     try {
@@ -28,14 +28,14 @@ export function setupHandlers(d: HandlerDeps, h: Helpers) {
   };
 
   return {
-    'config:export': async (r) => {
-      const path = r?.path ?? (await d.pickSavePath('brian-config.json'));
+    'config:export': async () => {
+      const path = await d.pickSavePath('brian-config.json');
       if (!path) return null;
       const config = exportConfig(repos);
       await writeFile(path, `${JSON.stringify(config, null, 2)}\n`, 'utf8');
       return { path, config };
     },
-    'config:import': async (r) => importFile(r?.path),
+    'config:import': () => importFile(),
     'setup:firstRun': () => ({ pending: firstRunPending() }),
     'setup:choose': async (r) => {
       if (!firstRunPending()) return { pending: false, imported: null };
@@ -45,7 +45,7 @@ export function setupHandlers(d: HandlerDeps, h: Helpers) {
         d.autonomyChanged();
         return { pending: false, imported: null };
       }
-      const imported = await importFile(r.path);
+      const imported = await importFile();
       if (!imported) return { pending: true, imported: null }; // cancelled: the choice stays open
       repos.settings.set('first_run_choice', 'import');
       return { pending: false, imported };

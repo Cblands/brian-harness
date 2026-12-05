@@ -8,10 +8,12 @@ import { sleep } from '../lib/wait.mjs';
  * threads, a push and replies are checked, a verified fix is resolved, a drafted reply is
  * posted, and Approve is offered once every thread is settled.
  */
-export async function reviewFollowUp({ page, invoke, shot, nav, gh }) {
+export async function reviewFollowUp({ page, invoke, shot, nav, gh, harnessTest }) {
   const { world, save, statePath } = gh;
   // Everything ships at Observe, so the levels this area needs come from the preset fixture, imported as a teammate's settings would be.
-  const imp = await invoke('config:import', { path: resolve('test/fixtures/autonomy-preset.json') });
+  // The file comes from an open dialog; in a test run the dialog answers with what was queued.
+  await harnessTest('pickNext', [resolve('test/fixtures/autonomy-preset.json')]);
+  const imp = await invoke('config:import');
   const lv = Object.fromEntries((await invoke('autonomy:list')).map((t) => [t.kind, t.autonomy]));
   check(
     "test/fixtures/autonomy-preset.json imports through Settings › General and raises the preset's five kinds",

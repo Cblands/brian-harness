@@ -1,4 +1,4 @@
-import { dialog, nativeTheme, shell, type WebContents } from 'electron';
+import { nativeTheme, shell, type WebContents } from 'electron';
 import type { Proposals } from '../autonomy/proposals';
 import type { Brain } from '../brain';
 import type { Consolidator } from '../brain/consolidation';
@@ -24,6 +24,7 @@ import type { ToolRegistry } from '../tools/registry';
 import type { UsageSync } from '../usage/usageSync';
 import type { AgentsWiring } from './agents';
 import type { Core } from './context';
+import type { Dialogs } from './dialogs';
 import type { GitHubWiring } from './github';
 import type { OnCallWiring } from './oncall';
 import type { SetupWiring } from './setup';
@@ -41,6 +42,8 @@ export interface IpcDeps {
   page: AppPage;
   /** The main-process dialog for calls that need the user's yes. */
   confirm: Confirm;
+  /** The file and folder dialogs: the only source of a path to import from or export to. */
+  dialogs: Dialogs;
   inbox: Inbox;
   accounts: AccountsService;
   usageSync: UsageSync;
@@ -130,10 +133,7 @@ export function wireIpc(d: IpcDeps): void {
       mcp,
       skills,
       catalog,
-      pickFolder: async () => {
-        const r = await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] });
-        return r.canceled ? null : (r.filePaths[0] ?? null);
-      },
+      pickFolder: d.dialogs.pickFolder,
       inboxChanged: () => inbox.changed(),
       autonomyChanged: () => {
         push.send('autonomy:changed', undefined);
@@ -146,14 +146,8 @@ export function wireIpc(d: IpcDeps): void {
         const err = await shell.openPath(path);
         if (err) throw new Error(err);
       },
-      pickSavePath: async (defaultName) => {
-        const r = await dialog.showSaveDialog({ defaultPath: defaultName, filters: [{ name: 'JSON', extensions: ['json'] }] });
-        return r.canceled || !r.filePath ? null : r.filePath;
-      },
-      pickOpenPath: async () => {
-        const r = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }] });
-        return r.canceled ? null : (r.filePaths[0] ?? null);
-      },
+      pickSavePath: d.dialogs.pickSavePath,
+      pickOpenPath: d.dialogs.pickOpenPath,
       oncall,
       onCallMonitor,
       onCallWrites,
@@ -171,10 +165,7 @@ export function wireIpc(d: IpcDeps): void {
         plan: (id: string) => fixerRef.current!.plan(id, 'manual').fix,
         openPrs: (fixId: string, only: string[] | null) => fixerRef.current!.openPrs(fixId, only).fix,
       },
-      pickFiles: async (filters) => {
-        const r = await dialog.showOpenDialog({ properties: ['openFile', 'multiSelections'], filters });
-        return r.canceled ? [] : r.filePaths;
-      },
+      pickFiles: d.dialogs.pickFiles,
       setTheme: (theme) => {
         nativeTheme.themeSource = theme;
         push.send('theme:changed', theme);

@@ -143,6 +143,11 @@ the page as something that could be wrong: none of the rules below depends on th
   | A reset or a clear | Always |
 
   Cancel is the default button. A no changes nothing and shows no error.
+- The page never names a file or folder to read, write or delete. An export, an import and the
+  choice of a repository's checkout use a file dialog the main process opens, and the calls take
+  no path. A chosen checkout must also be a clone of that repository. The fields that do name a
+  place on disk are listed, each with its limit, in `test/ipcPaths.test.ts`, which fails when a
+  call gains another.
 
 ## What each kind of run may do
 

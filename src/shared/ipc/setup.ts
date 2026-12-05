@@ -5,13 +5,13 @@ import type { ConfigExport, ImportSummary } from '../types';
 import { id } from './common';
 
 export const setupRequests = {
-  /** path omitted = show a save/open dialog. */
-  'config:export': z.object({ path: z.string().min(1).optional() }).optional(),
-  'config:import': z.object({ path: z.string().min(1).optional() }).optional(),
+  /** The file is chosen in a save or open dialog the main process shows; the caller cannot name it. */
+  'config:export': z.void(),
+  'config:import': z.void(),
   /** First run (no accounts): whether the one-time start choice is still to be made. */
   'setup:firstRun': z.void(),
   /** The one-time start choice: everything at Observe, or import a teammate's config file. */
-  'setup:choose': z.object({ choice: z.enum(['observe', 'import']), path: z.string().min(1).optional() }),
+  'setup:choose': z.object({ choice: z.enum(['observe', 'import']) }),
   /**
    * Danger zone, Settings page only (main window): the typed word is required here too.
    * Reset writes the marker and restarts; the next start empties Brian's data folder.

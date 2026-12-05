@@ -20,7 +20,7 @@ export async function oncallLive({ outDir, launch, og, aws, nr, awsHome }) {
   // and a test that says so), the user's clone of it, and fake gh for `pr create`.
   const ordersRoot = join(outDir, 'oncall-orders');
   rmSync(ordersRoot, { recursive: true, force: true });
-  const ordersOrigin = join(ordersRoot, 'origin.git');
+  const ordersOrigin = join(ordersRoot, 'acme', 'orders.git');
   const ordersSeed = join(ordersRoot, 'seed');
   const ordersCheckout = join(ordersRoot, 'checkout');
   mkdirSync(ordersOrigin, { recursive: true });
@@ -64,7 +64,9 @@ export async function oncallLive({ outDir, launch, og, aws, nr, awsHome }) {
     const s1 = await invoke('oncall:getSettings');
     await invoke('oncall:setSettings', { investigate: { ...s1.investigate, stormLimit: 50 } });
     const ordersRepo = await invoke('repos:add', { slug: 'acme/orders' });
-    await invoke('repos:update', { id: ordersRepo.id, patch: { localPath: ordersCheckout, testCommand: 'sh test.sh' } });
+    await h2.harnessTest('pickNext', [ordersCheckout]);
+    await invoke('repos:pickCheckout', { id: ordersRepo.id });
+    await invoke('repos:update', { id: ordersRepo.id, patch: { testCommand: 'sh test.sh' } });
     await invoke('runbooks:update', { id: rb.id, patch: { repos: ['acme/orders'] } });
     // ---- Live: a real Claude Code turn investigates, reaching the log tools through Brian's MCP server ----
     const claude = await invoke('accounts:create', { provider: 'anthropic', kind: 'cli', label: 'Claude (default login)', configDir: null });

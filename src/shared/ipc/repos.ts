@@ -11,7 +11,8 @@ const command = z
   .transform((v) => v || null);
 const repoPatch = z
   .object({
-    localPath: z.string().max(1000).startsWith('/', 'absolute path').nullable(),
+    /** Only cleared here (Brian then uses its own clone). `repos:pickCheckout` and `repos:detect` set it, after checking the folder is a clone of the repo. */
+    localPath: z.null(),
     defaultBranch: z.string().max(200).nullable(),
     testCommand: command,
     lintCommand: command,

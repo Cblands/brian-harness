@@ -1,8 +1,9 @@
+import { existsSync, rmSync } from 'node:fs';
 import { check } from '../lib/check.mjs';
 import { sleep } from '../lib/wait.mjs';
 
 /** Builds a setup worth exporting (a provider, models, a persona, accounts) and exports it to `exportPath`. */
-export async function configExport({ invoke, profile, exportPath }) {
+export async function configExport({ invoke, profile, exportPath, harnessTest }) {
   await invoke('providers:create', { id: 'team-proxy', label: 'Team proxy', family: 'openai', baseUrl: 'https://llm.example.com/v1' });
   await invoke('models:create', {
     provider: 'team-proxy',
@@ -19,7 +20,15 @@ export async function configExport({ invoke, profile, exportPath }) {
   const iso = await invoke('accounts:create', { provider: 'anthropic', kind: 'cli', label: 'Max (isolated)' });
   await invoke('accounts:create', { provider: 'openai', kind: 'cli', label: 'ChatGPT (isolated)' });
   await invoke('accounts:update', { id: iso.id, patch: { budgetUsd: 25 } });
-  const exp = await invoke('config:export', { path: exportPath });
+  // A path sent by the page is refused: the file is only ever the one chosen in the save dialog.
+  rmSync(exportPath, { force: true });
+  const withPath = await invoke('config:export', { path: exportPath }).then(
+    () => 'accepted',
+    (e) => String(e.message ?? e),
+  );
+  check('export takes no path from the page', /Invalid config:export payload/.test(withPath) && !existsSync(exportPath), withPath.split('\n')[0]);
+  await harnessTest('pickNext', [exportPath]);
+  const exp = await invoke('config:export');
   const expText = JSON.stringify(exp.config);
   check(
     'export has setup but no secrets or config dirs',
@@ -35,7 +44,8 @@ export async function configImport({ launch, profile, exportPath }) {
     const { invoke, shot, nav, tab } = h;
     await sleep(800);
     check('wiped profile starts empty', (await invoke('accounts:list')).length === 0 && !(await invoke('providers:list')).some((p) => p.id === 'team-proxy'));
-    const imp = await invoke('config:import', { path: exportPath });
+    await h.harnessTest('pickNext', [exportPath]);
+    const imp = await invoke('config:import');
     const providers = await invoke('providers:list');
     const models = await invoke('models:list');
     const personas = await invoke('personas:list');

@@ -35,6 +35,7 @@ import { wireBuiltinTools, wireToolRegistry } from './app/tools';
 import { HarnessTray, rendererPaths } from './app/tray';
 import { mainWindowController } from './app/window';
 import { createConfirm } from './app/confirm';
+import { createDialogs } from './app/dialogs';
 
 const paths = rendererPaths(__dirname);
 const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
@@ -67,6 +68,7 @@ app.whenReady().then(() => {
   const windows = mainWindowController({ paths, rendererUrl, push: core.push, hidePopover: () => tray.hidePopover(), isQuitting: () => quitting });
   // Questions only the main process asks: approvals of writes and the calls a page must not make on its own word.
   const confirms = createConfirm({ focusedMain: () => windows.focusedMain() });
+  const dialogs = createDialogs();
   // The tray exists before any service that can change the inbox count: startup itself changes it
   // (a proposal that expired while Brian was closed), and the count is written to the tray title.
   const tray = new HarnessTray({
@@ -193,6 +195,7 @@ app.whenReady().then(() => {
     isPopover: (wc) => tray.isPopover(wc),
     page: { rendererUrl, rendererFile: paths.rendererFile },
     confirm: confirms.confirm,
+    dialogs,
     inbox,
     accounts,
     usageSync,
@@ -226,7 +229,7 @@ app.whenReady().then(() => {
   // Hourly check; it refreshes only when models_refresh_days have passed (first run shortly after start).
   setTimeout(() => monitors.schedule(catalog, 60), 30_000);
 
-  installTestHooks({ core, tray, notifier, bus, paths, confirms });
+  installTestHooks({ core, tray, notifier, bus, paths, confirms, dialogs });
 
   // ---- Lifecycle ----
   app.on('activate', () => windows.openMain());

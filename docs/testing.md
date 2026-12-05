@@ -241,6 +241,9 @@ check where the state it needs already exists.
   `harnessTest('confirmations')` returns what was asked (message, detail, button label, time) and
   `harnessTest('answerConfirmations', false)` makes the next answers no. The window shows no
   confirm of its own for these, so there is no page dialog to accept.
+- File and folder dialogs are the same: no call takes a path from the page, and a test cannot
+  click a native dialog. With `BRIAN_TEST=1` no dialog opens and the next one returns what the
+  test queued, `harnessTest('pickNext', [path])`, or nothing, as if it was cancelled.
 - `flatInbox()` in `e2e/lib/ipc.mjs` expands one-row-per-PR inbox items into their events, for
   checks that look for a kind of event.
 - The mock provider always answers as the model `mock-large`, and usage is priced by the model

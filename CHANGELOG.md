@@ -77,6 +77,12 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   provider's address or the Atlassian site, continuing a pipeline, and resets are confirmed in
   a dialog the main process shows. **Approve** in the Inbox now asks once in that dialog, where
   before the click alone ran the write.
+- **Imports and exports take no path from the window**: the calls that export and import the
+  configuration, runbooks and skills accepted a path in place of the file dialog, which only the
+  test suite used, and a repository's checkout could be set to any folder without the check that
+  it is a clone of that repository. A call with a path could have read a file or overwritten
+  one. These calls now take no path: the main process opens the dialog, and a checkout is set
+  only by **Choose…** or **Find my clone**.
 
 ### Changed
 - **A fix pull request waits for approval after the agent has prepared it**: at Act with approval,

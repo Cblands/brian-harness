@@ -21,7 +21,8 @@ export async function pipelines({ outDir, flags, launch, mock }) {
   const T = Date.now();
   const root = join(outDir, 'pipeline-world');
   rmSync(root, { recursive: true, force: true });
-  const origin = join(root, 'origin.git');
+  // Named like the repo, so the checkout's origin passes for a clone of acme/calc when it is chosen in Settings.
+  const origin = join(root, 'acme', 'calc.git');
   const seed = join(root, 'seed');
   const checkout = join(root, 'checkout');
   mkdirSync(origin, { recursive: true });
@@ -125,7 +126,9 @@ export async function pipelines({ outDir, flags, launch, mock }) {
     await g.page.getByRole('button', { name: 'Add repo' }).click();
     await waitFor('the repo row', async () => (await g.page.locator('[data-repo="acme/calc"]').count()) === 1);
     let repo = (await g.invoke('repos:list')).find((r) => r.slug === 'acme/calc');
-    await g.invoke('repos:update', { id: repo.id, patch: { localPath: checkout } });
+    await g.harnessTest('pickNext', [checkout]);
+    await g.page.locator('[data-repo="acme/calc"]').getByRole('button', { name: 'Choose…' }).click();
+    await waitFor('the chosen clone', async () => (await g.invoke('repos:list')).find((r) => r.id === repo.id).localPath === checkout);
     await g.tab('Pipelines');
     await g.tab('Repos');
     const card = g.page.locator('[data-repo="acme/calc"]');

@@ -28,14 +28,14 @@ export function runbooksHandlers(d: HandlerDeps) {
       return list;
     },
     'runbooks:test': (r) => d.runbooks.test(r?.draft),
-    'runbooks:import': async (r) => {
-      const paths = r?.paths ?? (await d.pickFiles([{ name: 'Markdown', extensions: ['md', 'markdown'] }]));
+    'runbooks:import': async () => {
+      const paths = await d.pickFiles([{ name: 'Markdown', extensions: ['md', 'markdown'] }]);
       const out = paths.length ? await d.runbooks.importFiles(paths) : { imported: 0, updatedDefault: false, errors: [] };
       d.oncallExtras.changed();
       return out;
     },
-    'runbooks:export': async (r) => {
-      const dir = r?.dir ?? (await d.pickFolder());
+    'runbooks:export': async () => {
+      const dir = await d.pickFolder();
       return dir ? d.runbooks.exportTo(dir) : null;
     },
   } satisfies AreaHandlers<typeof runbooksRequests>;

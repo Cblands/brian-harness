@@ -9,12 +9,12 @@ export function skillsHandlers(d: HandlerDeps) {
     'skills:update': (r) => d.skills.update(r.id, r.patch),
     'skills:delete': (r) => d.skills.delete(r.id),
     'skills:setTargets': (r) => d.skills.setTargets(r.id, r.targets),
-    'skills:import': async (r) => {
-      const path = r?.path ?? (await d.pickFolder());
+    'skills:import': async () => {
+      const path = await d.pickFolder();
       return path ? d.skills.importFolder(path) : null;
     },
     'skills:export': async (r) => {
-      const path = r.path ?? (await d.pickFolder());
+      const path = await d.pickFolder();
       return path ? d.skills.exportFolder(r.id, path) : null;
     },
     'skills:refreshProvider': (r) => d.skills.refreshAnthropic(r.accountId),

@@ -17,9 +17,9 @@ export const skillsRequests = {
   'skills:delete': z.object({ id }),
   /** Sync targets: 'anthropic:<account id>' or 'cli:<account id>'. */
   'skills:setTargets': z.object({ id, targets: z.array(z.string().min(5).max(100)).max(50) }),
-  /** path omitted = folder dialog. */
-  'skills:import': z.object({ path: z.string().min(1).optional() }).optional(),
-  'skills:export': z.object({ id, path: z.string().min(1).optional() }),
+  /** The folder is chosen in a folder dialog. */
+  'skills:import': z.void(),
+  'skills:export': z.object({ id }),
   /** Lists Anthropic's managed skills with an API account's key. */
   'skills:refreshProvider': z.object({ accountId: id }),
 } as const;
