@@ -140,7 +140,9 @@ What the code enforces:
   When there is more, it says how much it left out, and the whole text is under **What it will
   do** on the item in the Inbox.
 - A tool call from a model never runs a write directly. It creates a proposal, on every kind of
-  account.
+  account. One case runs without your approval below Act and report: the proposal of an agent
+  you marked **Trusted**, at Act with approval. Marking an agent trusted is asked about in the
+  main process's dialog for that reason.
 - A pipeline stage or an agent can lower the level for its own writes but cannot go past the
   task kind's level.
 - A proposal that is not decided expires after 7 days.
@@ -177,6 +179,9 @@ the page as something that could be wrong: none of the rules below depends on th
   | A write button, or **Approve** on a proposal | Always, unless the level is Act and report |
   | Raising an autonomy level | Always. Lowering never asks. |
   | Adding or importing an MCP server that runs a command, or changing its command | Always, with the command shown |
+  | Saying an MCP tool only reads | Always, with the tool's description and inputs: such a tool runs on a model's call with no proposal |
+  | Turning on an MCP tool the server changed | Always, with what the tool says now |
+  | Marking an agent trusted | Always: its writes then skip the approval at Act with approval |
   | A repository's setup, test or lint command | When one changes |
   | A provider's base URL | When it changes: it is where that provider's API keys are sent |
   | The Atlassian site | When it changes: it is where your Atlassian token is sent |

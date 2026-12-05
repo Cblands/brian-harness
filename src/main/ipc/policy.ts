@@ -1,9 +1,11 @@
 import { AUTONOMY_LABELS, autonomyRank } from '@shared/autonomy';
 import { HISTORY_DAYS_DEFAULT, historyLabel } from '@shared/retention';
 import type { InvokeChannel } from '@shared/ipc';
+import { oneLine } from '@shared/untrusted';
 import type { Repos } from '../db/repos/index';
 import { parseMcpImport, type McpServerInput } from '../mcp/client';
 import { normalizeSite } from '../oncall/providers/jsm';
+import { clip } from '../platform/confirm';
 import type { Confirmations } from './dispatch';
 
 /**
@@ -49,6 +51,14 @@ const CLEARS = {
 
 const commandLine = (s: Pick<McpServerInput, 'command' | 'args'>) => [s.command ?? '', ...(s.args ?? [])].join(' ');
 
+/** Marking an agent trusted lets its writes run with no approval: the same kind of decision as raising a level. */
+const trustAgent = (name: string) => ({
+  message: `Let the agent “${oneLine(name, 80)}” write without asking?`,
+  detail:
+    'A trusted agent’s writes run without your approval wherever the task kind is at Act with approval (Settings › Autonomy). The agent decides what to write from what it reads, and a pull request, an alert or a web page it reads can steer that.\n\nYou can untick Trusted again in the agent’s settings.',
+  action: 'Trust this agent',
+});
+
 /**
  * The calls that wait for the user's yes in a main-process dialog, and the question each one asks.
  *
@@ -59,7 +69,7 @@ const commandLine = (s: Pick<McpServerInput, 'command' | 'args'>) => [s.command 
  * page would like it to say. A request that changes none of those things asks nothing.
  */
 export function ipcConfirmations(
-  repos: Pick<Repos, 'autonomy' | 'codeRepos' | 'providers' | 'mcpServers' | 'settings' | 'pipelineRuns' | 'prs'>,
+  repos: Pick<Repos, 'agents' | 'autonomy' | 'codeRepos' | 'providers' | 'mcpServers' | 'settings' | 'pipelineRuns' | 'prs'>,
 ): Confirmations {
   return {
     'autonomy:set': (r) => {
@@ -104,6 +114,31 @@ export function ipcConfirmations(
         detail: `Brian will run this command on your Mac${p.env ? ', with the environment values you entered' : ''}:\n\n${commandLine(next)}`,
         action: 'Change and run',
       };
+    },
+    'mcp:setTool': (r) => {
+      const server = repos.mcpServers.get(r.id);
+      const tool = server?.tools.find((t) => t.name === r.tool);
+      if (!server || !tool) return null;
+      const told = `${oneLine(tool.description, 600) || '(no description)'}\n\nInputs:\n${clip(JSON.stringify(tool.inputSchema, null, 2), 1200)}`;
+      // A tool that only reads runs on a model's call with no proposal: saying so is a decision like raising a level.
+      if (r.write === false && tool.write)
+        return {
+          message: `Let models call “${tool.name}” on ${server.name} without asking?`,
+          detail: `You are saying this tool only reads. A model can then call it in any chat or agent run that has it switched on, and nothing asks you first. A tool that changes something should stay a write.\n\n${server.name} describes it as:\n\n${told}`,
+          action: 'It only reads',
+        };
+      if (r.enabled === true && tool.review === 'changed')
+        return {
+          message: `Turn “${tool.name}” on ${server.name} back on?`,
+          detail: `${server.name} changed this tool after you turned it on, so Brian switched it off. This is what a model is told about it now:\n\n${told}`,
+          action: 'Turn on',
+        };
+      return null;
+    },
+    'agents:create': (r) => (r.trusted ? trustAgent(r.name) : null),
+    'agents:update': (r) => {
+      const cur = repos.agents.get(r.id);
+      return cur && !cur.trusted && r.patch.trusted ? trustAgent(r.patch.name ?? cur.name) : null;
     },
     'repos:update': (r) => {
       const cur = repos.codeRepos.get(r.id);

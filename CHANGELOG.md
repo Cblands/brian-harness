@@ -214,6 +214,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   start with a plain line and carry anything after it, and a tool call could put the argument
   that matters after a long one. Previews now quote every line of each reply and comment, list a
   tool call's short arguments first, and the dialog says how many characters it left out.
+- **Two more switches ask in the main process's dialog**: marking an MCP tool as one that only
+  reads (it then runs on a model's call with no proposal), and marking an agent trusted (its
+  writes then skip the approval at Act with approval). Both let Brian act without asking, as
+  raising an autonomy level does, and that already asked. Turning a tool back on after its server
+  changed it asks too, and shows the description and inputs a model is given now.
 ### Added
 - **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
   usage record and every agent and pipeline run and never deleted one, so the database grew with
