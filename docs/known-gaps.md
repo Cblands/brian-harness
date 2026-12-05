@@ -88,6 +88,17 @@ limits you may run into. Each entry was checked against the code. Planned featur
   Brian or its agents make, because a hook can come from the branch being checked out. A
   `pre-commit` or `commit-msg` hook does not check Brian's commits, and Git LFS's `pre-push` hook
   does not upload: a fix that adds a new LFS-tracked file pushes the pointer without the file.
+- **Checkouts hold Git LFS pointers, not the files.** Brian's git and the git an agent or a test
+  command starts do not download LFS content, because the branch names the server it comes from.
+  A test that needs an LFS-tracked asset fails in a pipeline or an on-call fix. Git LFS itself
+  was not installed where this was added, so the setting was not tried against a real LFS
+  repository.
+- **Brian's git uses part of your global git configuration.** Identity, signing, proxy and
+  certificate settings, URL rewrites, the SSH command, the global ignore file and Git LFS's
+  filter are carried over; everything else is not. A filter or a merge driver you defined
+  globally does not apply to Brian's commits and merges (one defined in the repository's own
+  `.git/config` does), `merge.conflictStyle` is git's default, and submodules are never fetched
+  or updated. The copy is refreshed every five minutes.
 - **Agent review cost on large pull requests has not been measured.** Diffs over 20,000
   characters are not put in the prompt; the agent reads them file by file.
 

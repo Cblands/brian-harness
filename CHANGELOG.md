@@ -245,6 +245,13 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   finding counted, including one a validator added after reading reviewers' comments or one made
   from a CI log, so text from outside could name `package.json` and let the fix repoint
   `npm test`. Those files are now let through only by a finding of the review itself.
+- **Git reads only part of your global configuration in a checkout**: Brian runs git in checkouts
+  of other people's branches, and a global git configuration can hold filters, diff and merge
+  drivers, templates and submodule settings that act on what a branch put there. Brian's own git
+  now reads a copy that carries your identity, signing, network and LFS settings and nothing
+  else; git started by an agent or a repository's command reads no global or system
+  configuration. Git never follows a branch's submodules, and Git LFS downloads nothing on
+  checkout.
 - **A turn's tools close with the turn**: Brian's tool server checked a request's token when the
   request arrived. A request that arrived just before its turn ended, and whose body came after,
   still ran its tool, with the ended turn's permissions. The server now checks again before it

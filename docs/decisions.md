@@ -403,6 +403,14 @@ was planned but not built is in [roadmap.md](roadmap.md).
 
 ## Tools, MCP and skills
 
+- **Brian's git reads a filtered copy of the global git configuration, not the configuration.**
+  The copy is an allowlist (identity, signing, network, ignore and line-ending settings, LFS),
+  because the things that are dangerous in a checkout of someone's branch cannot be listed: any
+  filter or driver the user ever defined is one `.gitattributes` line away. It is made per
+  folder, since a conditional include (`includeIf "gitdir:~/work/"`) gives a folder its own
+  identity. Code Brian did not write gets no global configuration, as it commits nothing.
+  `protocol.file.allow` is `user`, not `never`: `never` would also refuse a remote that is a
+  path on this Mac, which a mapped checkout may have and the test rigs do. (2026-12-05)
 - **One tool registry serves every backend.** API accounts run tools in-process through native
   tool calling; subscription accounts get the same tools through Brian's own stdio MCP server.
   (2026-09-28)

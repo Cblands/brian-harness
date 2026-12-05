@@ -44,7 +44,26 @@ Brian starts these programs as subprocesses, with your user's permissions:
 Git hooks never run in anything Brian starts. Every subprocess gets git settings that point
 `core.hooksPath` at nothing and turn `core.fsmonitor` off, so a checked-out branch cannot run
 code through a hook, whether git is started by Brian, by `gh`, by an agent or by a test command.
-The cost is in [Known gaps](known-gaps.md#pull-requests).
+The same settings stop git from following a branch's submodules: no checkout or fetch goes to
+the addresses a `.gitmodules` file names, and a submodule is never cloned from a path on this
+Mac.
+
+Git also reads less of your own configuration. A global git configuration can hold things that
+act on a checkout's content: a filter or a diff or merge driver that a branch's `.gitattributes`
+can select, a template folder, a pager. So:
+
+- **Brian's own git** (fetch, worktrees, commits, pushes) reads no system configuration, and in
+  place of your global one a file Brian writes in its data folder from it. That file carries who
+  you are (`user.*`), commit signing (`commit.gpgsign`, `gpg.*`), how the network is reached
+  (`http.*`, `url.*.insteadOf`, `core.sshCommand`), your global ignore and attributes files, the
+  line-ending settings and Git LFS's own filter, and nothing else. A repository's own
+  `.git/config` is read as before.
+- **Git started by an agent or by a repository's command** reads no global and no system
+  configuration at all.
+- **Git LFS downloads nothing on checkout** in either case (`GIT_LFS_SKIP_SMUDGE`): a branch's
+  `.lfsconfig` names the server LFS files come from.
+
+The cost of all this is in [Known gaps](known-gaps.md#pull-requests).
 
 Brian's own MCP server, which gives `claude` and `codex` Brian's tools, is not a program: it is
 part of the main process, and the two tools connect to it on `127.0.0.1`.

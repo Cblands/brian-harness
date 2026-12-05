@@ -45,12 +45,25 @@ export async function which(command: string, path: string): Promise<string | nul
 /**
  * Git settings forced onto every subprocess. A checkout of someone else's branch must not be able
  * to run code: with a relative `core.hooksPath` (Husky sets one) git takes its hooks from the
- * worktree it is run in, which is the branch's own content.
+ * worktree it is run in, which is the branch's own content. Nor may it send git anywhere: a branch
+ * names its submodules and their addresses in `.gitmodules`, so no checkout or fetch follows them,
+ * and a submodule is never cloned from a path on this Mac (`user`: only a path the caller named).
  */
 const GIT_OVERRIDES: readonly (readonly [string, string])[] = [
   ['core.hooksPath', '/dev/null'],
   ['core.fsmonitor', 'false'],
+  ['submodule.recurse', 'false'],
+  ['fetch.recurseSubmodules', 'false'],
+  ['protocol.file.allow', 'user'],
 ];
+
+/**
+ * For git started by code Brian did not write: no global and no system configuration at all, and
+ * Git LFS downloads nothing. Brian's own git gets a filtered copy of the global configuration
+ * instead (platform/gitConfig.ts); an agent or a test command commits and pushes nothing, so it
+ * needs none of it.
+ */
+const NO_GIT_CONFIG = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_LFS_SKIP_SMUDGE: '1' } as const;
 
 /**
  * Environment for CLI subprocesses: our env with the resolved PATH, minus variables that
@@ -117,7 +130,7 @@ export function envForUntrustedCode(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     if (!asIs && redactSecrets(value, { code: true }) !== value) continue;
     out[name] = value;
   }
-  return out;
+  return Object.assign(out, NO_GIT_CONFIG);
 }
 
 /**

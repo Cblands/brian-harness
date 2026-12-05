@@ -13,6 +13,7 @@ import { resolveShellPath } from '../platform/shellEnv';
 import { KeychainKeyedSecrets, KeychainSecrets } from '../providers/secrets';
 import { AdminKeys } from '../usage/usageSync';
 import type { Changed, Core } from './context';
+import { setGitConfigDir } from '../platform/gitConfig';
 
 /** The data folder, the database and its repos, the theme, the push bus, metrics, backends, secrets. */
 export function wireCore(d: { procs: ProcessRegistry }): Core {
@@ -24,6 +25,8 @@ export function wireCore(d: { procs: ProcessRegistry }): Core {
   mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
   chmodSync(userDataDir, 0o700);
   mkdirSync(cliWorkDir, { recursive: true, mode: 0o700 });
+  // The git configuration Brian writes for its own git calls (platform/gitConfig.ts).
+  setGitConfigDir(join(userDataDir, 'git-config'));
 
   const db = openDatabase(join(userDataDir, 'harness.db'));
   const repos = createRepos(db);

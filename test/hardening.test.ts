@@ -220,8 +220,11 @@ describe('code Brian did not write', () => {
         'CI',
         'CLAUDE_CONFIG_DIR',
         'GIT_CONFIG_COUNT',
+        'GIT_CONFIG_GLOBAL',
         'GIT_CONFIG_KEY_0',
+        'GIT_CONFIG_NOSYSTEM',
         'GIT_CONFIG_VALUE_0',
+        'GIT_LFS_SKIP_SMUDGE',
         'HOME',
         'HTTPS_PROXY',
         'LANG',
@@ -232,6 +235,8 @@ describe('code Brian did not write', () => {
         'PATH',
       ].sort(),
     );
+    // Git started by that code reads no configuration of the user's, and Git LFS downloads nothing.
+    expect(env).toMatchObject({ GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_LFS_SKIP_SMUDGE: '1' });
   });
 
   it('a fix may not change tests, or what the test command runs, unless a finding is about that file', () => {
