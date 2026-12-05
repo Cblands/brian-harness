@@ -137,6 +137,12 @@ as `listPrItems` (`src/main/github/prList.ts`) and `OnCall.list` do; `test/listQ
 holds both to a fixed number of statements. A loop of writes with no `await` in it goes in
 `repos.transaction(...)`, so that it commits once.
 
+Repositories prepare a statement where they use it (`db.prepare(sql).get(id)`). `openDatabase`
+makes that cheap: it compiles each statement text once and hands back the same statement after
+that. Because a statement is shared by every caller of its text, do not call `pluck`, `raw`,
+`expand` or `safeIntegers` on one, and do not use `iterate`; `test/preparedStatements.test.ts`
+checks this. Keep values out of statement text, so that the set of texts stays small.
+
 **Ids and times.** Primary keys are ULIDs (sortable by creation time), generated in the repository.
 Where an outside system already names the thing, that name is the key: a pull request's id is
 `owner/repo#number`. Times are integer milliseconds since the epoch.

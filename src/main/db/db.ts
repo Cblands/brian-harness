@@ -129,6 +129,34 @@ function ownerOnly(path: string): void {
   for (const file of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(file)) chmodSync(file, 0o600);
 }
 
+/** More than twice the statements the code holds. Reaching it means statement text is being built from data; the store then starts again. */
+const MAX_KEPT_STATEMENTS = 1000;
+
+/**
+ * Makes `db.prepare` compile each statement text once and hand back the same statement after
+ * that. The repositories write `db.prepare(sql).get(...)` where they use it, which reads well and
+ * compiled the SQL again on every call: for a lookup by key, compiling cost several times what
+ * running it did.
+ *
+ * Sharing a statement is safe as long as no caller changes how it returns rows (`pluck`, `raw`,
+ * `expand`, `safeIntegers`) or leaves it open (an `iterate` not run to its end): those would reach
+ * the next caller of the same text. Nothing under `src/main` uses them, and
+ * `test/preparedStatements.test.ts` fails if a file starts to. SQLite compiles a kept statement
+ * again by itself when the schema changes.
+ */
+function prepareOnce(db: DB): void {
+  const compile = db.prepare.bind(db);
+  const kept = new Map<string, ReturnType<DB['prepare']>>();
+  db.prepare = ((sql: string) => {
+    let statement = kept.get(sql);
+    if (!statement) {
+      if (kept.size >= MAX_KEPT_STATEMENTS) kept.clear();
+      kept.set(sql, (statement = compile(sql)));
+    }
+    return statement;
+  }) as DB['prepare'];
+}
+
 export function openDatabase(path: string): DB {
   ownerOnly(path);
   const db = new Database(path);
@@ -136,6 +164,7 @@ export function openDatabase(path: string): DB {
   db.pragma('busy_timeout = 5000');
   migrate(db);
   db.pragma('foreign_keys = ON');
+  prepareOnce(db);
   seed(db);
   return db;
 }

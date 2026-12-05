@@ -205,6 +205,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   statements and 36 ms to 8 and 1.3 ms. A PR poll writes its rows in one transaction. Three
   lookups that read a whole table now use an index: unfinished messages at startup, alerts
   closed in the last day, and the agent runs the Inbox shows.
+- **Each database statement is compiled once**: Brian compiled a statement's SQL again every
+  time it ran it, and for a lookup by key that cost several times what running it did. A
+  statement is now compiled the first time it is used and kept. On a database on disk, 1,000
+  lookups of one pull request went from 30 ms to 3.5 ms, 1,000 settings reads from 7.9 ms to
+  1.6 ms, and the writes of a poll of 150 pull requests from 9.3 ms to 2.0 ms.
 
 ### Fixed
 - **Marking an MCP tool as a write no longer switches it off**: the Settings screen sent the tool's

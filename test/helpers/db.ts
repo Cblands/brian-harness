@@ -17,8 +17,12 @@ export function testDb(): { db: DB; repos: Repos; tracker: Tracker } {
 export function countStatements(db: DB): { n: number } {
   const ran = { n: 0 };
   const prepare = db.prepare.bind(db);
+  // The database hands back the same statement for the same text, so each is wrapped once.
+  const counted = new WeakSet<object>();
   (db as unknown as { prepare: unknown }).prepare = (sql: string) => {
     const st = prepare(sql) as unknown as Record<string, (...a: unknown[]) => unknown>;
+    if (counted.has(st)) return st;
+    counted.add(st);
     for (const m of ['run', 'get', 'all'] as const) {
       const call = st[m]!.bind(st);
       st[m] = (...a: unknown[]) => {
