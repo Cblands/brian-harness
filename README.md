@@ -114,7 +114,8 @@ details.
 - [Guide](docs/guide/README.md): how to use each part of the app.
 - [Architecture](docs/architecture.md): how the code is organised and how the pieces fit.
 - [Testing](docs/testing.md): unit tests and the smoke suite.
-- [Security model](docs/security.md): what runs where, and what each agent is allowed to do.
+- [Security model](docs/security.md): the threat model, what runs where, and what each agent is
+  allowed to do. To report a security problem, see [SECURITY.md](SECURITY.md).
 - [Decision log](docs/decisions.md): the choices that shaped the app, with their reasons.
 - [Design documents](docs/design/README.md): the plan and briefs written before each stage.
 - [Known gaps](docs/known-gaps.md) and [roadmap](docs/roadmap.md).
