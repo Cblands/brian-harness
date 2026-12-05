@@ -349,6 +349,9 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   dropped out of On-call. A failed lookup now fails that poll and is asked again on the next one.
 - **Rootly notes and activity are read in full**: an alert's events stopped after the first page
   whenever Rootly returned fewer rows than asked for, which it does when it caps the page size.
+- **A clean-up keeps the current month's usage**: with the shortest history period (30 days) the
+  daily clean-up deleted the usage of the 1st on the 31st, and a monthly budget then showed less
+  than had been spent. The current calendar month is now kept whatever the period.
 
 ## [0.10.0] - 2026-11-10
 ### Added

@@ -133,6 +133,18 @@ describe('history retention', () => {
     expect(s.count('app_events')).toBe(1);
   });
 
+  it('keeps the current month whatever the period: a monthly budget still adds it up', () => {
+    const s = setup();
+    s.repos.settings.set('history_days', '30');
+    // Late on the 31st, local time: the 1st is more than 30 days back.
+    const now = new Date(2026, 11, 31, 23, 0).getTime();
+    const first = new Date(2026, 11, 1, 9, 0).getTime();
+    s.usage(first);
+    s.usage(first - DAY);
+    expect(s.retention.run(now)?.usage).toBe(1);
+    expect(s.count('usage_events')).toBe(1);
+  });
+
   it('falls back to a year when the stored period makes no sense', () => {
     const s = setup();
     for (const bad of ['', 'soon', '-5', '3', '1.5']) {

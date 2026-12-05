@@ -1,5 +1,6 @@
 import { HISTORY_DAYS_DEFAULT, HISTORY_DAYS_MIN, type RetentionCounts, type RetentionInfo } from '@shared/retention';
 import type { Repos } from '../db/repos/index';
+import { periodStart } from '../usage/usage';
 
 const DAY_MS = 86_400_000;
 /** The first clean-up waits until startup is over. */
@@ -11,7 +12,9 @@ const FIRST_RUN_MS = 120_000;
  * Three kinds of rows are written for each thing Brian does and were never deleted: activity
  * events (the Metrics view), usage records (the Usage view, budgets, the cost shown on a message)
  * and the records of finished agent and pipeline runs. They are deleted once they are older than
- * the `history_days` setting (a year unless changed; 0 keeps everything).
+ * the `history_days` setting (a year unless changed; 0 keeps everything). The current calendar month
+ * is always kept: a monthly budget adds up the usage since the 1st, and with the shortest period
+ * (30 days) the first day of a 31-day month would otherwise go while the budget still counts it.
  *
  * Not deleted, whatever their age: chats and their messages, brain notes, pull requests, alerts
  * and their investigations, proposals, the audit log, a run that is still going, and a run the
@@ -51,7 +54,7 @@ export class Retention {
       this.lastDeleted = 0;
       return null;
     }
-    const counts = this.repos.retention.prune(now - days * DAY_MS);
+    const counts = this.repos.retention.prune(Math.min(now - days * DAY_MS, periodStart('month', now)));
     this.lastDeleted = counts.events + counts.usage + counts.agentRuns + counts.pipelineRuns;
     return counts;
   }
