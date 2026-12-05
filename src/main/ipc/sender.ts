@@ -1,9 +1,8 @@
-import { fileURLToPath } from 'node:url';
+import { isBuiltPage } from '../lib/appPage';
 
-/** Where the app's own page is loaded from: the dev server while developing, the built file otherwise. */
+/** Where the app's own page is loaded from: the dev server while developing, `app://brian/` otherwise. */
 export interface AppPage {
   rendererUrl: string | undefined;
-  rendererFile: string;
 }
 
 /**
@@ -19,10 +18,5 @@ export function isAppPage(frameUrl: string, page: AppPage): boolean {
     return false;
   }
   if (page.rendererUrl) return u.origin === new URL(page.rendererUrl).origin;
-  if (u.protocol !== 'file:' || u.host !== '') return false;
-  try {
-    return fileURLToPath(new URL(u.pathname, 'file://')) === page.rendererFile;
-  } catch {
-    return false;
-  }
+  return isBuiltPage(u);
 }

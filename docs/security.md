@@ -21,8 +21,12 @@ The app has two parts:
   subprocess.
 - **The window** is a sandboxed web page with context isolation. It reaches the main process only
   through a fixed list of typed channels, and every request is validated before it is handled.
-  Its content security policy allows scripts only from the app itself. The window cannot be
-  navigated to another page; `http` and `https` links open in your browser.
+  Its content security policy allows scripts only from the app itself, and no plugins, `<base>`
+  element or form posts. The page is served at `app://brian/` by the main process, from the
+  app's own built files only; it is not a `file://` page and cannot read files. The window
+  cannot be navigated to another page; `http` and `https` links open in your browser. The page
+  may copy text to the clipboard; every other web permission (camera, microphone, location,
+  reading the clipboard, USB and the rest) is refused.
 
 Brian starts these programs as subprocesses, with your user's permissions:
 
@@ -34,12 +38,30 @@ Brian starts these programs as subprocesses, with your user's permissions:
 | `aws` | The `aws_cli` log tool |
 | Your repository's setup, test and lint commands | Pipelines and on-call fixes, run through a shell in the worktree |
 | Local MCP servers you add | Their tools |
-| Brian's own MCP server | Gives `claude` and `codex` access to Brian's tools |
 
 Git hooks never run in anything Brian starts. Every subprocess gets git settings that point
 `core.hooksPath` at nothing and turn `core.fsmonitor` off, so a checked-out branch cannot run
 code through a hook, whether git is started by Brian, by `gh`, by an agent or by a test command.
 The cost is in [Known gaps](known-gaps.md#pull-requests).
+
+Brian's own MCP server, which gives `claude` and `codex` Brian's tools, is not a program: it is
+part of the main process, and the two tools connect to it on `127.0.0.1`.
+
+An app built with `npm run dist`:
+
+- cannot be started as a plain Node program (`ELECTRON_RUN_AS_NODE`), ignores `NODE_OPTIONS`, and
+  does not open a debugger port for `--inspect`;
+- runs only the code in its own `app.asar`, and checks that archive against a hash stored in the
+  app before loading it;
+- runs under the macOS hardened runtime, so another program cannot load a library into it with
+  `DYLD_INSERT_LIBRARIES` or attach to it as a debugger;
+- has no Reload or Developer Tools, and none of the test switches
+  ([Environment variables](#environment-variables)).
+
+These matter because the stored keys are encrypted for Brian's identity: a program that could
+run its own code inside Brian could ask the Keychain to decrypt them. The signature is still ad
+hoc, which leaves the limits in [Known gaps](known-gaps.md#building-and-installing). A build run
+from source (`npm run dev`) has none of this.
 
 Only one copy of Brian runs at a time.
 
@@ -231,7 +253,10 @@ so Brian passes a permission profile on every Codex run instead:
 
 Brian's MCP server, which gives subscription turns their tools, listens only on `127.0.0.1` on a
 random port. Each turn gets a random token that is valid for that turn and its tool list only.
-The token is passed in a file readable only by your user, not on a command line.
+Claude Code reads the token from a file readable only by your user, and Codex from a variable in
+its own environment that the commands it runs do not inherit; it is never on a command line. A
+request with an `Origin` header, or addressed to any name but `127.0.0.1`, is refused, so a web
+page in your browser cannot reach the server even if it guesses the port.
 
 ## Content from outside
 
@@ -367,7 +392,7 @@ A build made with `npm run dist` reads one environment variable of its own:
 | `BRIAN_USER_DATA` | Uses another folder as the data folder |
 
 Anyone who can set it can already start any program as you, so it gives nothing away. Brian also
-sets `BRIAN_MCP_TOKEN_FILE` for its own MCP server process; it is not an option.
+sets `BRIAN_MCP_TOKEN` for a Codex run, which reads that turn's MCP token from it; it is not an option.
 
 The test suite uses more switches. They replace the `gh` and AWS programs, the on-call and New
 Relic endpoints and the price table, shorten polling, approve OAuth sign-in without a browser,

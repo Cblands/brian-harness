@@ -124,6 +124,23 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   of them out, along with the development page address, and stops before packaging if any is
   still in the built files. In a build from source every switch needs `BRIAN_TEST=1`.
   `BRIAN_USER_DATA` stays as a documented option.
+- **The packaged app cannot be run as Node or debugged, and checks its own code**: any program
+  running as you could start Brian's binary with `ELECTRON_RUN_AS_NODE=1`, `NODE_OPTIONS` or
+  `--inspect`, run its own code as Brian and ask the Keychain to decrypt the stored keys.
+  Electron's fuses now turn all three off, the app loads only its own `app.asar` and checks it
+  against a hash, and the hardened runtime is on, so a library cannot be loaded into it and a
+  debugger cannot attach. The signature is still ad hoc; what that leaves open is in
+  `docs/known-gaps.md`.
+- **Brian's MCP server no longer runs the app as Node**: Claude Code and Codex started a small
+  helper, Brian's own binary in Node mode, that forwarded tool calls to the app. They now
+  connect to the app directly over HTTP on `127.0.0.1` with the turn's token, read from an
+  owner-only file (Claude Code) or the tool's environment (Codex). The server refuses a request
+  that carries an `Origin` or is addressed to any name but `127.0.0.1`.
+- **The window is not a `file://` page**: it is served at `app://brian/` from the built files
+  only, so it has no access to other files, and Electron's extra rights for `file://` pages are
+  off. Its content security policy also forbids plugins, `<base>` and form posts. Every web
+  permission except copying to the clipboard is refused, a window cannot embed another page,
+  and a release has no Reload or Developer Tools.
 
 ### Changed
 - **A fix pull request waits for approval after the agent has prepared it**: at Act with approval,

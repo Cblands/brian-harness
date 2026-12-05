@@ -114,6 +114,18 @@ was planned but not built is in [roadmap.md](roadmap.md).
   sent.
 - **The DMGs are unsigned and not notarized.** Signing and notarizing were deferred when packaging
   was first added and have not been done since. (2026-09-28)
+- **The packaged app is locked down as far as an ad-hoc signature allows.** Electron's fuses turn
+  off run-as-Node, `NODE_OPTIONS` and the debugger flags, and make the app run only its own
+  `app.asar`, checked against a hash. The hardened runtime is on, which stops another program
+  from loading a library into Brian or attaching to it. Without these, any program running as you
+  could start Brian's binary as plain Node and ask the Keychain, as Brian, to decrypt the stored
+  keys. One entitlement remains that a Developer ID signature would remove
+  (`disable-library-validation`): an ad-hoc signature names no team, so the app could not load
+  its own frameworks without it. Cookie encryption is left off: Brian keeps nothing in cookies,
+  and turning it on adds a Keychain prompt at every start of a rebuilt app.
+- **The page is served at `app://brian/`, not from `file://`.** A `file://` page shares an origin
+  with every file on the disk and Electron gives the scheme extra rights. A handler in the main
+  process serves the built renderer folder and nothing else.
 - **Test switches work only in test builds.** Environment overrides that point Brian at fake vendor
   endpoints or skip onboarding are ignored otherwise. Test builds also do not run brain background
   work or repository discovery unless asked, so a test never uses a real login, scans the home
@@ -368,12 +380,16 @@ was planned but not built is in [roadmap.md](roadmap.md).
   configuration covers every server on every backend. (2026-09-28)
 - **The MCP client supports remote HTTP servers with OAuth,** not only local stdio servers.
   (2026-09-28)
-- **Brian's MCP server talks to the app over local HTTP.** It connects to 127.0.0.1 on a random
-  port with a per-turn bearer token read from a file with owner-only permissions, instead of
-  opening the database itself, so writes, proposals and the autonomy dial stay in one process.
+- **Brian's MCP server is in the main process, and the command-line tools connect to it over
+  local HTTP.** It listens on 127.0.0.1 on a random port and takes a per-turn bearer token, so
+  writes, proposals and the autonomy dial stay in one process. Earlier the tools started a small
+  stdio program that forwarded to the app, and that program was Brian's own binary run as plain
+  Node. Removing it is what lets the packaged app refuse to run as Node at all.
 - **Codex gets Brian's MCP server as command-line overrides.** Codex runs with
   `--ignore-user-config`, which skips the configuration file that would otherwise hold the server
-  entry. The overrides carry the token file's path, so the token stays out of the argument list.
+  entry. The overrides carry the address and the name of an environment variable; the token is
+  in that variable, so it stays out of the argument list. Claude Code reads both from a file
+  that only your user can read.
 - **Codex MCP calls are pre-approved.** Codex otherwise refuses every MCP call under `codex exec`,
   its non-interactive mode. This is safe because the server offers only the turn's tools and
   writes become proposals behind it.

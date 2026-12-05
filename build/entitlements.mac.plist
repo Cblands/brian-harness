@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <!-- V8 compiles JavaScript at run time; under the hardened runtime that needs this exception. -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <!--
+      Needed while the build is signed ad hoc: an ad-hoc signature names no team, so library
+      validation would refuse the app's own Electron framework and native modules and the app
+      would not start. Remove it when the build is signed with a Developer ID.
+    -->
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+  </dict>
+</plist>

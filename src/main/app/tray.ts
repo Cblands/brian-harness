@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { BrowserWindow, Menu, nativeImage, screen, Tray, type NativeImage, type WebContents } from 'electron';
 import { channelsArgument } from '@shared/ipc/allowlist';
 import { POPOVER_CHANNELS } from '../ipc/policy';
+import { APP_PAGE } from '../lib/appPage';
 import { openExternalSafe } from './openExternal';
 
 const POPOVER = { width: 380, height: 520 };
@@ -44,7 +45,6 @@ function trayIcon(): NativeImage {
 export interface TrayDeps {
   preload: string;
   rendererUrl: string | undefined;
-  rendererFile: string;
   openMain(): void;
   quit(): void;
 }
@@ -123,7 +123,13 @@ export class HarnessTray {
       alwaysOnTop: true,
       vibrancy: 'popover',
       visualEffectState: 'active',
-      webPreferences: { preload: this.deps.preload, sandbox: true, contextIsolation: true, additionalArguments: [channelsArgument(POPOVER_CHANNELS)] },
+      webPreferences: {
+        preload: this.deps.preload,
+        sandbox: true,
+        contextIsolation: true,
+        devTools: !__BRIAN_RELEASE__,
+        additionalArguments: [channelsArgument(POPOVER_CHANNELS)],
+      },
     });
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     // Links (e.g. "GitHub ↗" on PR items) open in the browser, never in an app window.
@@ -135,8 +141,7 @@ export class HarnessTray {
     win.on('blur', () => {
       if (!win.webContents.isDevToolsOpened()) win.hide();
     });
-    if (this.deps.rendererUrl) void win.loadURL(`${this.deps.rendererUrl}#popover`);
-    else void win.loadFile(this.deps.rendererFile, { hash: 'popover' });
+    void win.loadURL(`${this.deps.rendererUrl ?? APP_PAGE}#popover`);
     this.popover = win;
     return win;
   }
@@ -144,5 +149,5 @@ export class HarnessTray {
 
 export const rendererPaths = (dirname: string) => ({
   preload: join(dirname, '../preload/index.js'),
-  rendererFile: join(dirname, '../renderer/index.html'),
+  rendererDir: join(dirname, '../renderer'),
 });

@@ -1,9 +1,9 @@
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { buildSync } from 'esbuild';
+import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { Proposals } from '../src/main/autonomy/proposals';
@@ -79,37 +79,83 @@ describe('tool registry', () => {
 });
 
 describe("Brian's MCP server", () => {
-  it('lists only the turn’s tools and calls them through the bridge; closed sessions are refused', async () => {
+  const open = async (tools: string[]) => {
     const { reg, repos } = setup();
     repos.brainNotes.create({ kind: 'note', title: 'Kafka lag runbook', body: 'Restart the consumer group.', sourceRef: null });
-    const dir = mkdtempSync(join(tmpdir(), 'brian-mcp-'));
-    const script = join(dir, 'mcp-server.cjs');
-    buildSync({
-      entryPoints: [resolve(__dirname, '../src/main/mcp/server.ts')],
-      bundle: true,
-      platform: 'node',
-      format: 'cjs',
-      outfile: script,
-      logLevel: 'silent',
-    });
-    const bridge = new McpBridge({ registry: reg, dir: join(dir, 'tokens'), serverScript: script, nodeBinary: process.execPath });
-    const session = await bridge.session(chat, ['brain_search']);
-    expect(session.launch.args).toEqual([script]);
-    expect(JSON.stringify(session.launch)).not.toMatch(/[0-9a-f]{64}/); // no token in argv or env
+    const bridge = new McpBridge({ registry: reg, dir: join(mkdtempSync(join(tmpdir(), 'brian-mcp-')), 'tokens') });
+    const session = await bridge.session(chat, tools);
+    return { bridge, session };
+  };
+  const connect = async (launch: { url: string; token: string }) => {
     const client = new Client({ name: 'test', version: '1' });
-    await client.connect(
-      new StdioClientTransport({ command: session.launch.command, args: session.launch.args, env: { ...session.launch.env, PATH: process.env.PATH ?? '' } }),
-    );
+    await client.connect(new StreamableHTTPClientTransport(new URL(launch.url), { requestInit: { headers: { Authorization: `Bearer ${launch.token}` } } }));
+    return client;
+  };
+  /** One raw request, with the headers a fetch would not let a test set. */
+  const raw = (url: string, o: { method?: string; headers?: Record<string, string>; body?: string }) =>
+    new Promise<number>((done, fail) => {
+      const req = request(
+        url,
+        { method: o.method ?? 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...o.headers } },
+        (res) => {
+          res.resume();
+          done(res.statusCode ?? 0);
+        },
+      );
+      req.on('error', fail);
+      req.end(o.body ?? '{"jsonrpc":"2.0","id":1,"method":"tools/list"}');
+    });
+
+  it('lists only the turn’s tools and calls them over HTTP on this Mac; closed sessions are refused', async () => {
+    const { bridge, session } = await open(['brain_search']);
+    expect(session.launch.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
+    const client = await connect(session.launch);
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name)).toEqual(['brain_search']);
+    expect(tools[0]!.inputSchema).toMatchObject({ type: 'object' });
     const res = await client.callTool({ name: 'brain_search', arguments: { query: 'kafka' } });
     expect((res.content as { text: string }[])[0]!.text).toContain('Kafka lag runbook');
     const denied = await client.callTool({ name: 'brain_put', arguments: { kind: 'note', title: 'x', body: 'y' } });
     expect(denied.isError).toBe(true);
+    expect((denied.content as { text: string }[])[0]!.text).toMatch(/not enabled for this turn/);
     session.close();
-    const after = await client.callTool({ name: 'brain_search', arguments: { query: 'kafka' } });
-    expect(after.isError).toBe(true);
-    await client.close();
+    await expect(client.callTool({ name: 'brain_search', arguments: { query: 'kafka' } })).rejects.toThrow();
+    await client.close().catch(() => {});
+    bridge.stop();
+  }, 20_000);
+
+  it('hands a CLI the token in a file only its owner can read, in the format Claude Code loads', async () => {
+    const { bridge, session } = await open(['brain_search']);
+    const { configFile, token, url } = session.launch;
+    expect(statSync(configFile).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(readFileSync(configFile, 'utf8'))).toEqual({
+      mcpServers: { brian: { type: 'http', url, headers: { Authorization: `Bearer ${token}` } } },
+    });
+    session.close();
+    expect(existsSync(configFile)).toBe(false);
+    bridge.stop();
+  });
+
+  it('answers only a local client that holds the turn’s token', async () => {
+    const { bridge, session } = await open(['brain_search']);
+    const { url, token } = session.launch;
+    const auth = { authorization: `Bearer ${token}` };
+    expect(await raw(url, { headers: auth })).toBe(200);
+    expect(await raw(url, { headers: {} })).toBe(401);
+    expect(await raw(url, { headers: { authorization: `Bearer ${'0'.repeat(64)}` } })).toBe(401);
+    // A web page: the browser names the page a request came from, and a rebound name is not this address.
+    expect(await raw(url, { headers: { ...auth, origin: 'https://attacker.example' } })).toBe(403);
+    expect(await raw(url, { headers: { ...auth, host: `attacker.example:${new URL(url).port}` } })).toBe(403);
+    expect(await raw(url, { headers: { ...auth, host: `localhost:${new URL(url).port}` } })).toBe(403);
+    // Nothing but the one endpoint, and nothing but a call.
+    expect(await raw(url.replace('/mcp', '/tools'), { headers: auth })).toBe(404);
+    expect(await raw(url, { method: 'GET', headers: auth, body: '' })).toBe(405);
+    expect(await raw(url, { headers: auth, body: 'not json' })).toBe(400);
+    // Another turn's token opens that turn's tools, not this one's.
+    const other = await bridge.session(chat, ['brain_put']);
+    const client = await connect(other.launch);
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(['brain_put']);
+    await client.close().catch(() => {});
     bridge.stop();
   }, 20_000);
 });

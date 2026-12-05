@@ -136,7 +136,7 @@ The default checks always run. Each flag adds an area; flags can be combined.
 | `--agent-minutes` | An agent on a literal every-minute schedule. Adds about three minutes. | Nothing extra. |
 | `--github` | The PRs tab against your real GitHub account: team members, one poll, badges compared with `gh pr view`, and one small review. | `gh` logged in; `claude` logged in; `BRIAN_SMOKE_GH_TEAM=org/team` and `BRIAN_SMOKE_GH_TEAMMATE=login`. Reads your real PRs and spends a little on one review turn. Posts nothing. |
 | `--live` | Adds real model turns to whichever areas run: chat across accounts and failover in the default suite, the conflict agent with `--gh-events`, a full pipeline with `--pipeline`, an investigation and a fix with `--oncall`. | `claude` and `codex` logged in on their default logins. Spends real usage on small turns. Repositories and PRs are still local fakes. |
-| `--app <path>` | Runs the same checks against a packaged build, for example `dist/mac-arm64/Brian.app/Contents/MacOS/Brian`, instead of `out/main/index.js`. | A packaged build that still has the test hooks; `npm run dist` removes them (see [Release builds](#release-builds)). A step that stores a secret can stall on the first macOS Keychain prompt. |
+| `--app <path>` | Runs the same checks against a packaged build, for example `dist-test/mac-arm64/Brian.app/Contents/MacOS/Brian`, instead of `out/main/index.js`. | A packaged build that still has the test hooks; `npm run dist` removes them (see [Release builds](#release-builds)). A step that stores a secret can stall on the first macOS Keychain prompt. |
 
 `--github` and `--live` are the only modes that use real accounts. The team and teammate for
 `--github` come from the environment so that nothing personal is committed.
@@ -285,7 +285,7 @@ never from `process.env` directly. `test/testMode.test.ts` fails on a switch rea
 | `BRIAN_NO_RELAUNCH` | Test builds | `1` makes a full reset exit without relaunching, because Playwright cannot follow a relaunch. |
 | `BRIAN_GH_BIN` | Test builds | Path to use for `gh`. |
 | `BRIAN_PRICES_BUNDLE` | Test builds | Path to a price table to use instead of the shipped one. |
-| `BRIAN_MCP_TOKEN_FILE` | Internal | Set by Brian for its own MCP server process; names the file holding that turn's token. Not for manual use. |
+| `BRIAN_MCP_TOKEN` | Internal | Set by Brian in a Codex run's environment: that turn's token for Brian's MCP server. Brian does not read it. |
 
 Read by the suite, not by the app: `BRIAN_FAKE_GH_STATE` (the fake `gh`'s state file), and
 `BRIAN_SMOKE_GH_TEAM` and `BRIAN_SMOKE_GH_TEAMMATE` (the `--github` mode).
@@ -296,8 +296,19 @@ Read by the suite, not by the app: `BRIAN_FAKE_GH_STATE` (the fake `gh`'s state 
 `__BRIAN_RELEASE__`, which makes `testing()` and `testEnv()` constant, so the bundler drops the
 test hooks, every switch above marked "test builds" and the development page address
 (`ELECTRON_RENDERER_URL`) from the built files. `scripts/check-release.mjs` then reads `out/` and
-stops the packaging if a `BRIAN_*` name other than `BRIAN_USER_DATA` and `BRIAN_MCP_TOKEN_FILE`,
+stops the packaging if a `BRIAN_*` name other than `BRIAN_USER_DATA` and `BRIAN_MCP_TOKEN`,
 `__harnessTest` or `ELECTRON_RENDERER_URL` is still there.
 
-A release build therefore cannot run the smoke suite. To run the suite against a packaged app with
-`--app`, package a normal build: `npm run build && npx electron-builder --mac --dir`.
+A release build therefore cannot run the smoke suite, and neither can any app packaged with the
+fuses in `electron-builder.yml`: Playwright drives the main process through `--inspect`, which
+the fuses turn off. To run the suite against a packaged app with `--app`, package a normal build
+with that one fuse left on:
+
+```sh
+npm run build
+npx electron-builder --mac --dir -c.directories.output=dist-test -c.electronFuses.enableNodeCliInspectArguments=true
+npm run smoke -- --app dist-test/mac-arm64/Brian.app/Contents/MacOS/Brian
+```
+
+Do not install or share that build. `test/packaging.test.ts` pins the fuses, the hardened runtime
+and the entitlements; `npx @electron/fuses read --app <Brian.app>` shows what a built app has.

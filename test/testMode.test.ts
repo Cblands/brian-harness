@@ -30,10 +30,9 @@ describe('test switches', () => {
   });
 
   it('are read in one file, so a release build can compile all of them out', () => {
-    // BRIAN_USER_DATA is a documented option, and BRIAN_MCP_TOKEN_FILE is how Brian starts its own MCP server.
+    // BRIAN_USER_DATA is a documented option.
     const allowed: Record<string, string[]> = {
       'src/main/index.ts': ['BRIAN_USER_DATA'],
-      'src/main/mcp/server.ts': ['BRIAN_MCP_TOKEN_FILE'],
       'src/main/platform/testMode.ts': ['BRIAN_TEST'],
     };
     const walk = (dir: string): string[] =>
@@ -62,7 +61,7 @@ describe('test switches', () => {
       mkdirSync(join(out, part), { recursive: true });
       writeFileSync(join(out, part, name), text);
     };
-    write('main', 'index.js', 'const dir = process.env.BRIAN_USER_DATA; const token = process.env.BRIAN_MCP_TOKEN_FILE;');
+    write('main', 'index.js', 'const dir = process.env.BRIAN_USER_DATA; const env = { BRIAN_MCP_TOKEN: token };');
     write('preload', 'index.js', 'contextBridge.exposeInMainWorld("harness", api);');
     write('renderer', 'index.html', '<div id="root"></div>');
     expect(releaseProblems(out)).toEqual([]);

@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { z } from 'zod';
 import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
 import { serializeForCli } from '../chat/transcript';
-import { cliBaseEnv, which } from '../platform/shellEnv';
+import { cliBaseEnv, directLoopback, which } from '../platform/shellEnv';
 import { windowsFromUnified } from '../usage/planUsage';
 import { runCapture, runNdjson } from './cliRunner';
 import { cliExitEvent, errorEventFromText } from './errors';
@@ -143,13 +143,12 @@ export class ClaudeStreamParser {
   }
 }
 
-/** Brian's MCP server as Claude Code names its tools: mcp__brian__<tool>. */
+/**
+ * Brian's MCP server as Claude Code names its tools: mcp__brian__<tool>. Claude Code is pointed at the
+ * server with `--mcp-config <file>`: the bridge's 0600 file names the endpoint and the turn's token, so
+ * neither is on the command line.
+ */
 export const BRIAN_MCP_PREFIX = 'mcp__brian__';
-
-/** --mcp-config JSON for Brian's stdio server (the token is in a 0600 file named by env, never argv). */
-export function claudeMcpConfig(mcp: NonNullable<TurnRequest['mcp']>): string {
-  return JSON.stringify({ mcpServers: { brian: { type: 'stdio', command: mcp.command, args: mcp.args, env: mcp.env } } });
-}
 
 /** Claude Code permission rules for skill turns: read skills and attachments, edit attachments only. */
 export function skillPathRules(attachDir: string, skillsDir: string): string[] {
@@ -210,7 +209,7 @@ export function claudeAgentArgs(opts: ClaudeAgentOptions): string[] {
     '--permission-mode',
     'dontAsk',
     '--strict-mcp-config',
-    ...(opts.mcp && mcpTools.length ? ['--mcp-config', claudeMcpConfig(opts.mcp)] : []),
+    ...(opts.mcp && mcpTools.length ? ['--mcp-config', opts.mcp.configFile] : []),
     '--setting-sources',
     'user',
     '--tools',
@@ -243,7 +242,7 @@ export function claudeArgs(req: TurnRequest, sessionId: string): string[] {
     // Only Brian's MCP server, and only the tools selected for this turn (dontAsk refuses
     // anything else); Claude Code's own tools stay off.
     '--strict-mcp-config',
-    ...(req.mcp?.tools.length ? ['--mcp-config', claudeMcpConfig(req.mcp)] : []),
+    ...(req.mcp?.tools.length ? ['--mcp-config', req.mcp.configFile] : []),
     ...(allowed.length ? ['--allowedTools', allowed.join(',')] : []),
     ...(skills
       ? [
@@ -296,7 +295,8 @@ export class ClaudeCliBackend implements ChatBackend {
   }
 
   async env(account: Account): Promise<NodeJS.ProcessEnv> {
-    const env = cliBaseEnv(await this.ctx.shellPath());
+    // Brian's MCP server is on 127.0.0.1: a proxy named in the environment must not sit in between.
+    const env = directLoopback(cliBaseEnv(await this.ctx.shellPath()));
     env.DISABLE_AUTOUPDATER = '1';
     const dir = cliConfigDir(account, this.ctx);
     if (dir) {

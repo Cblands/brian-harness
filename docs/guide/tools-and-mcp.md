@@ -65,14 +65,14 @@ them replayed as short bracketed notes.
 
 ## Brian's MCP server
 
-Claude Code and Codex cannot call into the app directly, so Brian gives them a small MCP server
-to start as a subprocess. The server holds nothing itself. It forwards the list of tools and each
-call to the app over a local connection on `127.0.0.1`.
+Claude Code and Codex cannot call into the app directly, so Brian runs an MCP server inside the
+app and points them at it. They connect to it over a local connection on `127.0.0.1`; nothing
+else is started.
 
 - Each turn gets its own token. The token is bound to that one turn and lists only that turn's
   tools.
-- The token is read from a file that only your user can read. It is never passed on a command
-  line.
+- Claude Code reads the token from a file that only your user can read, and Codex from its
+  environment. It is never passed on a command line.
 - Because every call lands in the app, writes become proposals and the autonomy dial applies
   exactly as it does for API-key accounts.
 

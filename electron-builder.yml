@@ -23,9 +23,24 @@ mac:
   category: public.app-category.productivity
   # Ad-hoc signature: required for arm64 to launch at all; not a Developer ID.
   identity: '-'
-  hardenedRuntime: false
+  # The hardened runtime stops other programs from loading code into Brian (DYLD_INSERT_LIBRARIES)
+  # or attaching to it as a debugger. The entitlements file allows the JIT and nothing else.
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
   gatekeeperAssess: false
   extendInfo:
     LSUIElement: false
+# Switches compiled into the Electron binary. With these the packaged app cannot be started as a
+# plain Node program or with a debugger port, ignores NODE_OPTIONS, runs only the code in its own
+# app.asar and checks that archive against the hash in Info.plist, and gives file:// pages no
+# extra rights (the page is served at app://brian/). test/packaging.test.ts pins the values.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
 dmg:
   artifactName: ${productName}-${version}-${arch}.${ext}

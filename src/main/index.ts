@@ -14,6 +14,7 @@ import { ProcessRegistry } from './platform/procs';
 import { resolveShellPath } from './platform/shellEnv';
 import { applyPendingReset } from './setup/reset';
 import { seedBuiltinAgents, wireAgents } from './app/agents';
+import { registerAppScheme, serveAppPage } from './app/appProtocol';
 import { scheduleProposalExpiry, wireProposals } from './app/autonomy';
 import { wireBrain, wireBriefs, wireConsolidation, wireDigests } from './app/brain';
 import { wireAccounts, wireModelCatalog, wireOrchestrator } from './app/chat';
@@ -21,6 +22,7 @@ import type { Ref } from './app/context';
 import { wireCore } from './app/core';
 import { wireDiscussions } from './app/discussions';
 import { wireGitHub, wireGitHubPolling, wireGitHubWrites } from './app/github';
+import { hardenBrowser } from './app/hardening';
 import { wireInbox } from './app/inbox';
 import { wireIpc } from './app/ipc';
 import { wireJobs } from './app/jobs';
@@ -47,6 +49,9 @@ let quitting = false;
 // BRIAN_USER_DATA=/tmp/x for smoke tests and experiments.
 app.setPath('userData', process.env.BRIAN_USER_DATA || join(app.getPath('appData'), 'Brian'));
 
+// The built page is served at app://brian/ (not file://); the scheme has to be declared before the app is ready.
+registerAppScheme();
+
 if (!app.requestSingleInstanceLock()) app.quit();
 // A reset requested in Settings empties Brian's own data folder now, before anything opens it.
 else
@@ -63,6 +68,8 @@ else
 app.whenReady().then(() => {
   // Packaged builds get the crane from the bundle's .icns; dev runs borrow the source PNG.
   if (!app.isPackaged) app.dock?.setIcon(join(__dirname, '../../build/icon.png'));
+  serveAppPage(paths.rendererDir);
+  hardenBrowser({ rendererUrl });
 
   // ---- Core, inbox, chat ----
   const core = wireCore({ procs });
@@ -73,7 +80,7 @@ app.whenReady().then(() => {
   // The tray exists before any service that can change the inbox count: startup itself changes it
   // (a proposal that expired while Brian was closed), and the count is written to the tray title.
   const tray = new HarnessTray({
-    ...paths,
+    preload: paths.preload,
     rendererUrl,
     openMain: () => windows.openMain(),
     quit: () => app.quit(),
@@ -85,7 +92,7 @@ app.whenReady().then(() => {
   const { inbox, notifier } = wireInbox({ core, proposalsRef, pipelineRef, openMain: windows.openMain, setTrayCount: (count) => tray.setCount(count) });
   const { accounts, usageSync } = wireAccounts({ core });
   const tools = wireToolRegistry({ core });
-  const mcpBridge = wireMcpBridge({ core, tools, mainDir: __dirname });
+  const mcpBridge = wireMcpBridge({ core, tools });
   const agentGit = wireAgentGitTools({ mcpBridge });
   const skills = wireSkills({ core });
   // The brain needs the jobs queue, made after the orchestrator; turns reach it through this ref.
@@ -194,7 +201,7 @@ app.whenReady().then(() => {
     windows,
     hidePopover: () => tray.hidePopover(),
     isPopover: (wc) => tray.isPopover(wc),
-    page: { rendererUrl, rendererFile: paths.rendererFile },
+    page: { rendererUrl },
     confirm: confirms.confirm,
     dialogs,
     inbox,

@@ -1,7 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { McpLaunch } from '../backends/types';
 import type { ToolCtx, ToolRegistry } from '../tools/registry';
 
@@ -18,26 +21,31 @@ interface Session {
   file: string;
 }
 
+/** The largest request body the bridge reads. */
+const MAX_BODY = 2_000_000;
+
 /**
- * The main-process side of Brian's MCP server. CLI backends spawn the
- * stdio server (`out/main/mcp-server.js`, run with ELECTRON_RUN_AS_NODE=1); it forwards
- * tools/list and tools/call here over 127.0.0.1 with a one-time bearer token read from a
- * 0600 file. Each token is bound to one turn's context and allowed tools, so the same
- * registry (and the same proposal rules for writes) serves every backend.
+ * Brian's MCP server. The `claude` and `codex` command-line tools connect to it over HTTP on
+ * 127.0.0.1 (MCP's Streamable HTTP transport) and send a bearer token that is made for one turn and
+ * bound to that turn's context and allowed tools, so the same registry (and the same proposal
+ * rules for writes) serves every backend. Nothing is started to reach it: there is no helper
+ * program, so the app does not need to be able to run itself as plain Node.
+ *
+ * The token reaches a tool in a 0600 file (Claude Code's `--mcp-config`) or in its environment
+ * (Codex's `bearer_token_env_var`), never on a command line. A request is answered only when it
+ * was addressed to 127.0.0.1 and carries no `Origin`: a web page cannot name the port as its own
+ * host, and a browser always says where a cross-site request came from.
  */
 export class McpBridge {
-  private server: Server | null = null;
+  private server: HttpServer | null = null;
   private port = 0;
   private readonly sessions = new Map<string, Session>();
 
   constructor(
     private readonly deps: {
       registry: Pick<ToolRegistry, 'specs' | 'call'>;
-      /** Where token files go (under userData). */
+      /** Where the per-turn files that name the endpoint and the token go (under userData). */
       dir: string;
-      /** The built stdio server script and the binary that runs it as Node. */
-      serverScript: string;
-      nodeBinary: string;
     },
   ) {}
 
@@ -78,16 +86,12 @@ export class McpBridge {
   open(ctx: ToolCtx, tools: string[]): BridgeSession {
     if (!this.server) throw new Error('MCP bridge not started');
     const token = randomBytes(32).toString('hex');
+    const url = `http://127.0.0.1:${this.port}/mcp`;
     const file = join(this.deps.dir, `${randomBytes(8).toString('hex')}.json`);
-    writeFileSync(file, JSON.stringify({ url: `http://127.0.0.1:${this.port}`, token }), { mode: 0o600 });
+    writeFileSync(file, JSON.stringify({ mcpServers: { brian: { type: 'http', url, headers: { Authorization: `Bearer ${token}` } } } }), { mode: 0o600 });
     this.sessions.set(token, { ctx, tools: new Set(tools), file });
     return {
-      launch: {
-        command: this.deps.nodeBinary,
-        args: [this.deps.serverScript],
-        env: { ELECTRON_RUN_AS_NODE: '1', BRIAN_MCP_TOKEN_FILE: file },
-        tools,
-      },
+      launch: { url, token, configFile: file, tools },
       close: () => {
         this.sessions.delete(token);
         rmSync(file, { force: true });
@@ -96,30 +100,54 @@ export class McpBridge {
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const send = (status: number, body: unknown) => {
+    const send = (status: number, error: string) => {
       res.writeHead(status, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(body));
+      res.end(JSON.stringify({ error }));
     };
+    if (req.headers.host !== `127.0.0.1:${this.port}` || req.headers.origin !== undefined) return send(403, 'not a local MCP client');
     const token = /^Bearer (\w+)$/.exec(req.headers.authorization ?? '')?.[1];
     const session = token ? this.sessions.get(token) : undefined;
-    if (!session) return send(401, { error: 'unknown or expired token' });
-    if (req.method === 'GET' && req.url === '/tools') return send(200, { tools: this.deps.registry.specs([...session.tools]) });
-    if (req.method === 'POST' && req.url === '/call') {
-      let raw = '';
-      for await (const chunk of req) {
-        raw += chunk;
-        if (raw.length > 2_000_000) return send(413, { error: 'too large' });
-      }
-      let body: { name?: unknown; input?: unknown };
-      try {
-        body = JSON.parse(raw) as { name?: unknown; input?: unknown };
-      } catch {
-        return send(400, { error: 'bad json' });
-      }
-      const name = typeof body.name === 'string' ? body.name : '';
-      if (!session.tools.has(name)) return send(200, { output: `Tool ${name} is not enabled for this turn`, isError: true });
-      return send(200, await this.deps.registry.call(name, body.input, session.ctx));
+    if (!session) return send(401, 'unknown or expired token');
+    if (req.url !== '/mcp') return send(404, 'not found');
+    // One request, one answer: no session to resume and no stream to listen on.
+    if (req.method !== 'POST') return send(405, 'POST only');
+    let raw = '';
+    for await (const chunk of req) {
+      raw += chunk;
+      if (raw.length > MAX_BODY) return send(413, 'too large');
     }
-    send(404, { error: 'not found' });
+    let body: unknown;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return send(400, 'bad json');
+    }
+    const server = this.mcpServer(session);
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    res.on('close', () => void server.close());
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req, res, body);
+    } catch (e) {
+      if (!res.headersSent) send(500, e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  /** The MCP side of one request: this session's tools and nothing else. */
+  private mcpServer(session: Session): Server {
+    const server = new Server({ name: 'brian', version: '1.0.0' }, { capabilities: { tools: {} } });
+    server.setRequestHandler(ListToolsRequestSchema, () => ({
+      tools: this.deps.registry
+        .specs([...session.tools])
+        .map((t) => ({ name: t.name, description: t.description, inputSchema: { type: 'object', ...t.inputSchema } as { type: 'object' } })),
+    }));
+    server.setRequestHandler(CallToolRequestSchema, async (req) => {
+      const { name } = req.params;
+      const r = session.tools.has(name)
+        ? await this.deps.registry.call(name, req.params.arguments ?? {}, session.ctx)
+        : { output: `Tool ${name} is not enabled for this turn`, isError: true };
+      return { content: [{ type: 'text' as const, text: r.output }], isError: r.isError };
+    });
+    return server;
   }
 }

@@ -15,7 +15,7 @@ export function installTestHooks(d: {
   tray: HarnessTray;
   notifier: NotificationCenter;
   bus: EventBus;
-  paths: { preload: string; rendererFile: string };
+  paths: { preload: string; rendererDir: string };
   confirms: ConfirmService;
   dialogs: Dialogs;
 }): void {

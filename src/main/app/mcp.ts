@@ -13,21 +13,10 @@ import type { Core } from './context';
 import { openExternalSafe } from './openExternal';
 
 /** Brian's own MCP server for the CLI backends: the bridge that hands them Brian's tools. */
-export function wireMcpBridge(d: {
-  core: Core;
-  tools: ToolRegistry;
-  /** The folder of the built main bundle (index.ts's __dirname), where mcp-server.js sits. */
-  mainDir: string;
-}): McpBridge {
+export function wireMcpBridge(d: { core: Core; tools: ToolRegistry }): McpBridge {
   const { userDataDir } = d.core;
-  const { tools, mainDir } = d;
 
-  const mcpBridge = new McpBridge({
-    registry: tools,
-    dir: join(userDataDir, 'mcp-tokens'),
-    serverScript: join(mainDir, 'mcp-server.js'),
-    nodeBinary: process.execPath,
-  });
+  const mcpBridge = new McpBridge({ registry: d.tools, dir: join(userDataDir, 'mcp-tokens') });
   void mcpBridge.start();
 
   return mcpBridge;

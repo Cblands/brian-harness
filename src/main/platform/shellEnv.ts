@@ -71,3 +71,18 @@ export function cliBaseEnv(path: string): NodeJS.ProcessEnv {
   env.GIT_CONFIG_COUNT = String(first + GIT_OVERRIDES.length);
   return env;
 }
+
+/**
+ * The same environment with 127.0.0.1 exempt from any proxy it names. A command-line tool that honours
+ * `HTTP_PROXY` would otherwise send its calls to Brian's own MCP server, which listens on this Mac only,
+ * to the proxy.
+ */
+export function directLoopback(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out = { ...env };
+  for (const name of ['NO_PROXY', 'no_proxy']) {
+    const hosts = (out[name] ?? '').split(',').map((h) => h.trim());
+    if (hosts.includes('*')) continue;
+    out[name] = [...hosts.filter((h) => h && h !== '127.0.0.1'), '127.0.0.1'].join(',');
+  }
+  return out;
+}

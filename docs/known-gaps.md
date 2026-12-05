@@ -10,6 +10,11 @@ limits you may run into. Each entry was checked against the code. Planned featur
   image for the Mac it runs on (Apple Silicon or Intel). They carry an ad-hoc signature and are
   not notarised, so a copy moved to another Mac has to be allowed in **Privacy & Security**
   before it opens.
+- **An ad-hoc signature proves nothing about who built the app.** The packaged app refuses to
+  run as plain Node, checks its own code archive and runs under the hardened runtime, but
+  anything running as you can still replace the whole app with another build, and the hardened
+  runtime has to leave library validation off because an ad-hoc signature names no team. Both
+  need a Developer ID signature to close.
 - **Keys do not carry over between a development run and a packaged build.** Stored secrets are
   encrypted for the app identity that saved them. A key saved by one shows as "needs
   credentials" in the other and must be entered again.

@@ -14,7 +14,7 @@ async function foreignWindow(app) {
       show: false,
       webPreferences: { preload: paths.preload, sandbox: true, additionalArguments: ['--brian-channels=inbox:count'] },
     });
-    await w.loadFile(paths.rendererFile, { hash: 'foreign' });
+    await w.loadURL('app://brian/index.html#foreign');
   });
   const foreign = app.windows().find((w) => w.url().includes('#foreign'));
   const answer = foreign

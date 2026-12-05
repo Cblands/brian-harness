@@ -3,10 +3,11 @@ import { requestSchemas } from '@shared/ipc';
 import { channelsArgument } from '@shared/ipc/allowlist';
 import type { NavTarget } from '@shared/types';
 import type { PushBus } from '../platform/push';
+import { APP_PAGE } from '../lib/appPage';
 import { openExternalSafe } from './openExternal';
 
 export interface MainWindowDeps {
-  paths: { preload: string; rendererFile: string };
+  paths: { preload: string };
   rendererUrl: string | undefined;
   push: PushBus;
   /** The tray is made right after the window helpers; this reaches it when a window is opened. */
@@ -24,7 +25,13 @@ function createMainWindow(deps: Pick<MainWindowDeps, 'paths' | 'rendererUrl' | '
     minHeight: 520,
     show: false,
     titleBarStyle: 'hiddenInset',
-    webPreferences: { preload: paths.preload, sandbox: true, contextIsolation: true, additionalArguments: [channelsArgument(Object.keys(requestSchemas))] },
+    webPreferences: {
+      preload: paths.preload,
+      sandbox: true,
+      contextIsolation: true,
+      devTools: !__BRIAN_RELEASE__,
+      additionalArguments: [channelsArgument(Object.keys(requestSchemas))],
+    },
   });
   win.on('ready-to-show', () => win.show());
   // Closing hides: the app keeps running in the menu bar.
@@ -39,8 +46,7 @@ function createMainWindow(deps: Pick<MainWindowDeps, 'paths' | 'rendererUrl' | '
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
-  if (rendererUrl) void win.loadURL(rendererUrl);
-  else void win.loadFile(paths.rendererFile);
+  void win.loadURL(rendererUrl ?? APP_PAGE);
   return win;
 }
 

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 /** The only `BRIAN_` names a release may contain, and why. */
 const ALLOWED = new Set([
   'BRIAN_USER_DATA', // a documented option: use another data folder
-  'BRIAN_MCP_TOKEN_FILE', // how Brian hands its own MCP server a one-time token
+  'BRIAN_MCP_TOKEN', // set by Brian for a Codex run: the turn's token for Brian's own MCP server
   'BRIAN_MCP_PREFIX', // a constant's name in the code, not a variable that is read
 ]);
 const FORBIDDEN = ['__harnessTest', 'ELECTRON_RENDERER_URL'];

@@ -13,13 +13,11 @@ is local, in one data folder.
 
 ## Processes and bundles
 
-electron-vite builds three bundles from one configuration (`electron.vite.config.ts`), and the main
-bundle has two entry points.
+electron-vite builds three bundles from one configuration (`electron.vite.config.ts`).
 
 | Bundle | Source | Output | What runs there |
 | --- | --- | --- | --- |
 | Main | `src/main/index.ts` | `out/main/index.js` | Everything with side effects: the database, secrets, model calls, subprocesses, polling, the tray, IPC handlers. |
-| MCP server | `src/main/mcp/server.ts` | `out/main/mcp-server.js` | A small stdio server that `claude` and `codex` start. It forwards tool calls to the running app and holds no state. |
 | Preload | `src/preload/index.ts` | `out/preload/index.js` | Exposes one object, `window.harness`, with `invoke` and `on`. |
 | Renderer | `src/renderer/` | `out/renderer/` | The React user interface. Sandboxed, context-isolated, with no Node access. |
 
@@ -27,8 +25,8 @@ bundle has two entry points.
 renderer  -- window.harness.invoke(channel, payload) -->  preload  -->  main (ipcMain.handle)
 renderer  <-- push channels (webContents.send) ------------------------  main
 
-main  -- spawns -->  claude / codex  -- spawn -->  out/main/mcp-server.js
-main  <-- HTTP on 127.0.0.1, one bearer token per turn ----  mcp-server.js
+main  -- spawns -->  claude / codex
+main  <-- MCP over HTTP on 127.0.0.1, one bearer token per turn ----  claude / codex
 main  -- runs -->  gh, git, aws (short-lived commands)
 ```
 
@@ -96,7 +94,7 @@ suite and experiments stay away from real data.
 | `harness.db` | The SQLite database (plus its `-wal` and `-shm` files). |
 | `claude-accounts/<account id>/`, `codex-accounts/<account id>/` | One configuration folder per subscription account, used as `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. |
 | `cli-work/` | An empty, stable working folder for chat turns on the command-line tools. |
-| `mcp-tokens/` | One token file per running turn, removed when the turn ends and wiped at startup. |
+| `mcp-tokens/` | One file per running turn that names Brian's MCP endpoint and the turn's token, removed when the turn ends and wiped at startup. |
 | `attachments/` | Files a model produced, per conversation. |
 | `repos/` | Brian's own clones of repositories, when the user has not mapped a checkout. |
 | `worktrees/` | Throwaway git worktrees for reviews, fixes, conflict resolution and discussions. |
@@ -351,16 +349,23 @@ of calls and sets a deadline. The budget is shared by reference between the orch
 bridge, so keep it a plain object.
 
 **Brian's MCP server and the bridge.** Subscription accounts cannot use in-process tool calling, so
-they get the same tools over MCP. For each CLI turn with tools, `McpBridge`
-(`src/main/mcp/bridge.ts`) opens a session: it creates a random bearer token bound to that turn's
-context and tool list, and writes it with the bridge's URL to a file with owner-only permissions in
-`mcp-tokens/`. The command-line tool starts `out/main/mcp-server.js` with the file's path in
-`BRIAN_MCP_TOKEN_FILE`; the token is never on a command line. The server forwards `tools/list` and
-`tools/call` to the bridge over HTTP on 127.0.0.1, and the bridge calls the registry. Closing the
-session revokes the token and deletes the file. Because the server only forwards, proposals and
-the dial stay in the main process, and the server never opens the database. The server runs as
-plain Node inside the Electron binary (`ELECTRON_RUN_AS_NODE=1`), so its entry must not import
-`electron` or anything else from the main process.
+they get the same tools over MCP. `McpBridge` (`src/main/mcp/bridge.ts`) is the server: it
+listens on 127.0.0.1 on a random port and speaks MCP's Streamable HTTP transport, one request and
+one JSON answer at a time, with no session state. For each CLI turn with tools it opens a session:
+a random bearer token bound to that turn's context and tool list. The command-line tools connect
+to it themselves, so nothing is started in between:
+
+- Claude Code gets `--mcp-config <file>`. The file, in `mcp-tokens/` with owner-only permissions,
+  names the endpoint and carries the token as an `Authorization` header.
+- Codex gets `-c mcp_servers.brian.url=…` and `bearer_token_env_var="BRIAN_MCP_TOKEN"`, and the
+  token in that variable of its own environment. `shell_environment_policy.exclude` keeps the
+  variable from the commands the model runs.
+
+The token is never on a command line. A request is answered only when it carries a live token, is
+addressed to `127.0.0.1:<port>` and has no `Origin` header, so a web page cannot use the port.
+Closing the session revokes the token and deletes the file. Proposals and the dial stay in the
+main process, because the registry is called there. `NO_PROXY` is extended with `127.0.0.1` for
+both tools, so a proxy named in your environment is not put in between.
 
 **External MCP servers.** `McpClients` (`src/main/mcp/client.ts`) connects to servers the user
 adds: local stdio servers and remote Streamable HTTP servers, with OAuth where needed. Their tools

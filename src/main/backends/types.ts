@@ -35,11 +35,14 @@ export interface TurnSkills {
   attachDir: string;
 }
 
-/** How a CLI spawns Brian's stdio MCP server for one turn (see src/main/mcp/bridge.ts). */
+/** How a CLI reaches Brian's MCP server for one turn (see src/main/mcp/bridge.ts). */
 export interface McpLaunch {
-  command: string;
-  args: string[];
-  env: Record<string, string>;
+  /** The endpoint on 127.0.0.1. */
+  url: string;
+  /** The turn's bearer token. It goes to a CLI in its environment or in `configFile`, never on a command line. */
+  token: string;
+  /** A 0600 file in Claude Code's `--mcp-config` format that names the endpoint and the token. */
+  configFile: string;
   /** Registry tool names this turn may call. */
   tools: string[];
 }

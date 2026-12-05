@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
 import { serializeForCli } from '../chat/transcript';
-import { cliBaseEnv, which } from '../platform/shellEnv';
+import { cliBaseEnv, directLoopback, which } from '../platform/shellEnv';
 import { parseCodexRateLimits } from '../usage/planUsage';
 import { runNdjson } from './cliRunner';
 import { cliExitEvent, errorEventFromText } from './errors';
@@ -107,29 +107,35 @@ export class CodexStreamParser {
   }
 }
 
+/** The variable a Codex run reads the turn's MCP token from. */
+export const CODEX_MCP_TOKEN_ENV = 'BRIAN_MCP_TOKEN';
+
 /**
  * Brian's MCP server for codex. The account's config.toml is ignored on Brian's turns
- * (--ignore-user-config), so the server comes in as -c overrides; its env names the 0600
- * token file (the token itself is never in argv). Only this turn's tools are enabled.
+ * (--ignore-user-config), so the server comes in as -c overrides: its address on 127.0.0.1, and the
+ * name of the variable that holds the turn's token (the token itself is never in argv; see
+ * `codexMcpEnv`). Only this turn's tools are enabled. Commands the model runs do not get the variable.
  */
 export function codexMcpArgs(mcp: NonNullable<TurnRequest['mcp']>): string[] {
-  const env = Object.entries(mcp.env)
-    .map(([k, v]) => `${k}=${toml(v)}`)
-    .join(', ');
   return [
     '-c',
-    `mcp_servers.brian.command=${toml(mcp.command)}`,
+    `mcp_servers.brian.url=${toml(mcp.url)}`,
     '-c',
-    `mcp_servers.brian.args=[${mcp.args.map(toml).join(', ')}]`,
-    '-c',
-    `mcp_servers.brian.env={ ${env} }`,
+    `mcp_servers.brian.bearer_token_env_var=${toml(CODEX_MCP_TOKEN_ENV)}`,
     '-c',
     `mcp_servers.brian.enabled_tools=[${mcp.tools.map(toml).join(', ')}]`,
     // Codex would otherwise ask to approve each MCP call (impossible under exec). Brian's
     // server only offers this turn's tools, and writes become proposals behind it.
     '-c',
     'mcp_servers.brian.default_tools_approval_mode="approve"',
+    '-c',
+    `shell_environment_policy.exclude=[${toml(CODEX_MCP_TOKEN_ENV)}]`,
   ];
+}
+
+/** The environment a Codex turn with Brian's tools runs in: the same, plus the turn's token. */
+export function codexMcpEnv(env: NodeJS.ProcessEnv, mcp: TurnRequest['mcp']): NodeJS.ProcessEnv {
+  return mcp?.tools.length ? { ...env, [CODEX_MCP_TOKEN_ENV]: mcp.token } : env;
 }
 
 /**
@@ -187,7 +193,8 @@ export class CodexCliBackend implements ChatBackend {
   }
 
   async env(account: Account): Promise<NodeJS.ProcessEnv> {
-    const env = cliBaseEnv(await this.ctx.shellPath());
+    // Brian's MCP server is on 127.0.0.1: a proxy named in the environment must not sit in between.
+    const env = directLoopback(cliBaseEnv(await this.ctx.shellPath()));
     const dir = cliConfigDir(account, this.ctx);
     if (dir) {
       await mkdir(dir, { recursive: true });
@@ -275,7 +282,7 @@ export class CodexCliBackend implements ChatBackend {
       procs: this.ctx.procs,
       command: bin,
       args: codexArgs(req, { cwd: this.ctx.cliWorkDir, skillsDir: hasSkills ? skillsDir : null }),
-      env: await this.env(req.account),
+      env: codexMcpEnv(await this.env(req.account), req.mcp),
       cwd: this.ctx.cliWorkDir,
       stdin: prompt,
       signal,

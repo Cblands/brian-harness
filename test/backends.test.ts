@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import type { Message, StreamEvent } from '@shared/types';
 import { anthropicErrorEvent } from '../src/main/backends/anthropic-api';
 import { ClaudeStreamParser, agentToolEvents, claudeAgentArgs, claudeArgs } from '../src/main/backends/claude-cli';
-import { CodexStreamParser, codexArgs } from '../src/main/backends/codex-cli';
+import { CodexStreamParser, codexArgs, codexMcpEnv } from '../src/main/backends/codex-cli';
+import { directLoopback } from '../src/main/platform/shellEnv';
 import { runNdjson } from '../src/main/backends/cliRunner';
 import { classifyErrorText } from '../src/main/backends/errors';
 import { openaiErrorEvent } from '../src/main/backends/openai-api';
@@ -153,6 +154,31 @@ describe('codex stream parser', () => {
     expect(r.slice(-2)).toEqual(['T1', '-']);
     expect(r).not.toContain('--sandbox');
   });
+
+  it('reaches Brian’s tools over HTTP on this Mac, with the token in its environment and not on the command line', () => {
+    const mcp = { url: 'http://127.0.0.1:51234/mcp', token: 'b'.repeat(64), configFile: '/data/mcp-tokens/1f.json', tools: ['brain_search'] };
+    const args = codexArgs(req({ mcp }), { cwd: '/data/cli-work', skillsDir: null });
+    expect(args).toEqual(
+      expect.arrayContaining([
+        'mcp_servers.brian.url="http://127.0.0.1:51234/mcp"',
+        'mcp_servers.brian.bearer_token_env_var="BRIAN_MCP_TOKEN"',
+        'mcp_servers.brian.enabled_tools=["brain_search"]',
+        // A command the model runs does not inherit the token.
+        'shell_environment_policy.exclude=["BRIAN_MCP_TOKEN"]',
+      ]),
+    );
+    expect(args.join(' ')).not.toContain(mcp.token);
+    expect(args.join(' ')).not.toMatch(/mcp_servers\.brian\.(command|args|env)\b/);
+    expect(codexMcpEnv({ PATH: '/usr/bin' }, mcp)).toEqual({ PATH: '/usr/bin', BRIAN_MCP_TOKEN: mcp.token });
+    // A turn with no tools gets no token.
+    expect(codexMcpEnv({ PATH: '/usr/bin' }, { ...mcp, tools: [] })).toEqual({ PATH: '/usr/bin' });
+    expect(codexMcpEnv({ PATH: '/usr/bin' }, null)).toEqual({ PATH: '/usr/bin' });
+  });
+
+  it('a proxy named in the environment is not put between a CLI and Brian’s own server', () => {
+    expect(directLoopback({ HTTPS_PROXY: 'http://proxy.example:3128' })).toMatchObject({ NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' });
+    expect(directLoopback({ NO_PROXY: 'internal.example, 127.0.0.1', no_proxy: '*' })).toMatchObject({ NO_PROXY: 'internal.example,127.0.0.1', no_proxy: '*' });
+  });
 });
 
 describe('claude agent runs', () => {
@@ -201,12 +227,12 @@ describe('claude agent runs', () => {
   });
 
   it('get Brian’s tools through its MCP server, each one allowed by name', () => {
-    const mcp = { command: '/app/brian', args: ['mcp-server.js'], env: { BRIAN_MCP_TOKEN_FILE: '/t' }, tools: ['repo_diff', 'repo_log'] };
+    const mcp = { url: 'http://127.0.0.1:51234/mcp', token: 'a'.repeat(64), configFile: '/data/mcp-tokens/1f.json', tools: ['repo_diff', 'repo_log'] };
     const args = claudeAgentArgs({ ...opts, mcp });
     expect(flag(args, '--allowedTools')).toBe('Glob,Grep,mcp__brian__repo_diff,mcp__brian__repo_log');
-    expect(JSON.parse(flag(args, '--mcp-config')!)).toEqual({
-      mcpServers: { brian: { type: 'stdio', command: '/app/brian', args: ['mcp-server.js'], env: mcp.env } },
-    });
+    // Claude Code reads the address and the token from the bridge's file; neither is on the command line.
+    expect(flag(args, '--mcp-config')).toBe('/data/mcp-tokens/1f.json');
+    expect(args.join(' ')).not.toContain(mcp.token);
     // The log and the coverage check see the tool under its own name.
     const line = { type: 'assistant', message: { content: [{ type: 'tool_use', id: 't', name: 'mcp__brian__repo_diff', input: { path: 'a.ts' } }] } };
     expect(agentToolEvents(line)).toEqual([{ type: 'tool_use', id: 't', name: 'repo_diff', input: { path: 'a.ts' } }]);

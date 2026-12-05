@@ -28,26 +28,31 @@ describe('who may call', () => {
     expect(await call('main', 'inbox:count')).toEqual({ ok: true, value: 'inbox:count' });
   });
 
-  it("a window's page is the app's own file, or the dev server while developing", () => {
-    const built = { rendererUrl: undefined, rendererFile: '/Applications/Brian.app/Contents/Resources/app/out/renderer/index.html' };
-    expect(isAppPage('file:///Applications/Brian.app/Contents/Resources/app/out/renderer/index.html', built)).toBe(true);
-    expect(isAppPage('file:///Applications/Brian.app/Contents/Resources/app/out/renderer/index.html#popover', built)).toBe(true);
+  it("a window's page is the app's own address, or the dev server while developing", () => {
+    const built = { rendererUrl: undefined };
+    expect(isAppPage('app://brian/index.html', built)).toBe(true);
+    expect(isAppPage('app://brian/index.html#popover', built)).toBe(true);
     for (const url of [
-      'file:///Applications/Brian.app/Contents/Resources/app/out/renderer/other.html',
+      'app://brian/other.html',
+      'app://brian/assets/index.js',
+      'app://other/index.html',
+      'app://brian.example.com/index.html',
+      // The page is not a file any more: a file on the disk, even the built one, is not the app.
+      'file:///Applications/Brian.app/Contents/Resources/app/out/renderer/index.html',
       'file:///Users/name/Downloads/index.html',
-      'file://files.example/Applications/Brian.app/Contents/Resources/app/out/renderer/index.html',
       'https://example.com/index.html',
+      'https://brian/index.html',
       'http://localhost:5173/',
       'about:blank',
       'data:text/html,<p>x</p>',
       '',
     ])
       expect(isAppPage(url, built), url).toBe(false);
-    const dev = { ...built, rendererUrl: 'http://localhost:5173' };
+    const dev = { rendererUrl: 'http://localhost:5173' };
     expect(isAppPage('http://localhost:5173/#popover', dev)).toBe(true);
     expect(isAppPage('http://localhost:5174/', dev)).toBe(false);
     expect(isAppPage('http://localhost.example.com:5173/', dev)).toBe(false);
-    expect(isAppPage(`file://${built.rendererFile}`, dev)).toBe(false);
+    expect(isAppPage('app://brian/index.html', dev)).toBe(false);
   });
 
   it('the tray popover reaches only the channels its screen uses', async () => {

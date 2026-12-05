@@ -201,7 +201,10 @@ function setup(opts: { withAgent?: boolean } = {}) {
             gitTools: async (checkout, tools) => {
               const session = { ...checkout, tools, closed: false };
               gitSessions.push(session);
-              return { launch: { command: 'node', args: [], env: {}, tools }, close: () => void (session.closed = true) };
+              return {
+                launch: { url: 'http://127.0.0.1:1/mcp', token: 't', configFile: '/data/mcp-tokens/a.json', tools },
+                close: () => void (session.closed = true),
+              };
             },
           },
         }),
