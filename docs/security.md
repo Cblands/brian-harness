@@ -134,6 +134,11 @@ What the code enforces:
   and what it will do. A button in the window only says which action you asked for. This holds
   for a write button at Act with approval and for **Approve** on a waiting proposal, in the
   main window and in the menu-bar popover.
+- What it will do is every line of the text that will be posted, since a model may have written
+  it from someone else's words: a reply is shown whole, not by its first line, and a tool call's
+  short arguments come before its long ones. The dialog has room for about 2,000 characters.
+  When there is more, it says how much it left out, and the whole text is under **What it will
+  do** on the item in the Inbox.
 - A tool call from a model never runs a write directly. It creates a proposal, on every kind of
   account.
 - A pipeline stage or an agent can lower the level for its own writes but cannot go past the

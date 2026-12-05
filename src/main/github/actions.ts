@@ -9,6 +9,7 @@ import type { ReviewThreads } from './reviewThreads';
 import type { PipelineEngine } from '../pipeline/engine';
 import type { ProposeResult, Proposals } from '../autonomy/proposals';
 import { OBSERVE_MESSAGE } from '../autonomy/autonomy';
+import { previewItem, quoted } from '../autonomy/preview';
 
 const reviewPost = z.object({
   reviewId: z.string().min(1),
@@ -44,13 +45,6 @@ export interface GitHubWriteDeps {
   /** Pipeline fix commits are pushed by the same github.push kind. */
   pipeline?: Pick<PipelineEngine, 'push'> & { prIdOfStageRun(id: string): string | null };
 }
-
-const quote = (s: string) =>
-  s
-    .trim()
-    .split('\n')
-    .map((l) => `> ${l}`)
-    .join('\n');
 
 /** Registers the five GitHub write executors. */
 export function registerGitHubExecutors(p: Proposals, d: GitHubWriteDeps): void {
@@ -182,8 +176,8 @@ export class GitHubWrites {
     const { pr, payload } = this.d.reviewer.validatePost(reviewId, sel);
     const preview = [
       `**${sel.event === 'PENDING' ? 'Pending' : sel.event.toLowerCase().replace('_', ' ')} review** on [${pr.repo}#${pr.number}](${pr.url}) as you`,
-      payload.body ? `\n${quote(payload.body)}` : '',
-      ...payload.comments.map((c) => `\n- \`${c.path}${'line' in c && c.line ? `:${c.line}` : ''}\`: ${c.body.split('\n')[0]}`),
+      payload.body ? `\n${quoted(payload.body)}` : '',
+      ...payload.comments.map((c) => `\n${previewItem(`\`${c.path}${'line' in c && c.line ? `:${c.line}` : ''}\``, c.body)}`),
     ].join('\n');
     const r = await this.proposals.propose({
       taskKind: 'github.pr_review_post',
@@ -206,7 +200,7 @@ export class GitHubWrites {
     const label = (threadId: string) => review.actions.find((a) => a.threadId === threadId)?.label ?? threadId;
     const preview = [
       `**${pending.length} comment action(s)** on ${pr ? `[${pr.repo}#${pr.number}](${pr.url})` : review.prId} as you`,
-      ...pending.map((a) => `- ${label(a.threadId)} · ${a.kind.replace(/_/g, ' ')}${a.reply.trim() ? `: ${a.reply.trim().split('\n')[0]}` : ''}`),
+      ...pending.map((a) => previewItem(`${label(a.threadId)} · ${a.kind.replace(/_/g, ' ')}`, a.reply)),
     ].join('\n');
     const r = await this.proposals.propose({
       taskKind: 'github.comment_actions',

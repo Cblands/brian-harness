@@ -3,6 +3,7 @@ import { JobCancelled } from '../jobs/jobs';
 import { chooseFor } from './modelPass';
 import { addCost, beginStageRun, endStageRun } from './stageRuns';
 import type { Outcome, PipelineEngineDeps, StageCtx } from './types';
+import { previewItem } from '../autonomy/preview';
 
 /**
  * Comments: a comment review of the unresolved threads; replies and resolves are proposed
@@ -50,7 +51,7 @@ export async function commentsStage(deps: PipelineEngineDeps, c: StageCtx, backg
           title: `Reply to ${replies.length} review thread${replies.length === 1 ? '' : 's'} on ${pr.repo}#${pr.number}`,
           preview: [
             `**${replies.length} comment action(s)** on [${pr.repo}#${pr.number}](${pr.url}) as you`,
-            ...replies.map((a) => `- ${a.label} · ${a.kind.replace(/_/g, ' ')}${a.reply ? `: ${a.reply.split('\n')[0]}` : ''}`),
+            ...replies.map((a) => previewItem(`${a.label} · ${a.kind.replace(/_/g, ' ')}`, a.reply)),
           ].join('\n'),
           source: { kind: 'pipeline', id: sr.id },
           agent: { id: `pipeline:${run.id}`, trusted: false },

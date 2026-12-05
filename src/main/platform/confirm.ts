@@ -25,7 +25,12 @@ export class Cancelled extends Error {
   }
 }
 
-/** Long previews are cut for the dialog; the full text is in the proposal. */
-export function clip(text: string, max = 1500): string {
-  return text.length > max ? `${text.slice(0, max)}…` : text;
+/**
+ * A dialog has room for so much. A longer preview is cut, and the dialog says so and by how much:
+ * an approval given there covers text it did not show, and the person approving has to know that.
+ */
+export function clip(text: string, max = 2000): string {
+  if (text.length <= max) return text;
+  const rest = (text.length - max).toLocaleString('en-US');
+  return `${text.slice(0, max)}…\n\n[${rest} more characters are not shown in this dialog. If you have not read the whole text in Brian's window, cancel and read it there first.]`;
 }

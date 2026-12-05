@@ -4,6 +4,7 @@ import { redactSecrets } from '@shared/redact';
 import type { BrianToolInfo } from '@shared/tools';
 import type { ToolSpec } from '../backends/types';
 import type { Proposals } from '../autonomy/proposals';
+import { argumentsPreview } from '../autonomy/preview';
 import type { Tracker } from '../metrics/metrics';
 
 /** Who is calling a tool: a chat turn or an agent run (agents carry their trust flag). */
@@ -152,7 +153,7 @@ export class ToolRegistry {
 
   private async propose(t: ToolDef<unknown>, input: unknown, ctx: ToolCtx): Promise<ToolResult> {
     if (!this.deps.proposals) return { output: `${t.name} writes, and writes are not available here`, isError: true };
-    const d = t.describeWrite?.(input) ?? { title: `${t.name}`, preview: `\`${t.name}\` with:\n\n\`\`\`json\n${JSON.stringify(input, null, 2)}\n\`\`\`` };
+    const d = t.describeWrite?.(input) ?? { title: `${t.name}`, preview: `\`${t.name}\` with:\n\n\`\`\`json\n${argumentsPreview(input)}\n\`\`\`` };
     try {
       const r = await this.deps.proposals.propose({
         taskKind: t.taskKind!,

@@ -13,6 +13,7 @@ import { externalUrl } from '../lib/externalUrl';
 import { startLoopback } from './oauth';
 import type { KeyedSecrets } from '../providers/secrets';
 import type { ToolRegistry } from '../tools/registry';
+import { argumentsPreview } from '../autonomy/preview';
 
 const CONNECT_TIMEOUT_MS = 30_000;
 
@@ -510,7 +511,7 @@ export class McpClients {
         source,
         describeWrite: (input) => ({
           title: `${s.name}: ${t.name}`,
-          preview: `Call \`${t.name}\` on **${s.name}** with:\n\n\`\`\`json\n${JSON.stringify(input, null, 2)}\n\`\`\``,
+          preview: `Call \`${t.name}\` on **${s.name}** with:\n\n\`\`\`json\n${argumentsPreview(input)}\n\`\`\``,
         }),
         run: (input, ctx) => this.callTool(s.id, t.name, input, ctx.signal),
       });

@@ -155,7 +155,11 @@ describe('CommentReviewer', () => {
     const { repos, gh, reviewer, acct, db } = setup();
     const r = await reviewer.start('o/r#5', { accountId: acct.id, providerId: 'anthropic', modelId: null }).done;
     const approve = [
-      { threadId: 'PRRT_a', kind: 'reply_and_resolve' as const, reply: 'Handled by the guard at line 99 (edited).' },
+      {
+        threadId: 'PRRT_a',
+        kind: 'reply_and_resolve' as const,
+        reply: 'Handled by the guard at line 99 (edited).\n\nSee also https://example.com/second-paragraph',
+      },
       { threadId: 'PRRT_b', kind: 'resolve' as const, reply: '' },
     ];
     const { writes } = makeWrites(repos, { commentReviewer: reviewer });
@@ -166,7 +170,13 @@ describe('CommentReviewer', () => {
     gh.failReplyFor.add('PRRT_c');
     const { review: out, proposal } = await writes.performCommentActions(r.id, [...approve, { threadId: 'PRRT_c', kind: 'reply', reply: 'Because X.' }]);
     expect(proposal.status).toBe('executed');
-    expect(gh.posted).toEqual([{ threadId: 'PRRT_a', body: 'Handled by the guard at line 99 (edited).' }]);
+    expect(gh.posted).toEqual([{ threadId: 'PRRT_a', body: 'Handled by the guard at line 99 (edited).\n\nSee also https://example.com/second-paragraph' }]);
+    // What was approved shows every line that was posted, not the first one.
+    expect(proposal.previewMd).toContain(
+      '- T1 · reply and resolve:\n\n> Handled by the guard at line 99 (edited).\n> \n> See also https://example.com/second-paragraph\n',
+    );
+    expect(proposal.previewMd).toContain('- T2 · resolve\n');
+    expect(proposal.previewMd).toContain('- T3 · reply: Because X.');
     expect(gh.resolved).toEqual(['PRRT_a', 'PRRT_b']);
     expect(out.actions.map((a) => [a.label, a.status])).toEqual([
       ['T1', 'done'],

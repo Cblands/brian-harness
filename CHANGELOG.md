@@ -208,6 +208,12 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   be paused and resumed, and Resume counted as the approval. Continue asks in a dialog of the
   main process; Pause and Resume do not, and the menu-bar window can use them. A run paused
   while it waited now waits again after Resume.
+- **An approval shows the whole text that will be posted**: the approval dialog and the Inbox
+  showed the first line of each reply and review comment, and the dialog cut a long preview at
+  1,500 characters without saying so. A reply drafted by a model from a reviewer's comment could
+  start with a plain line and carry anything after it, and a tool call could put the argument
+  that matters after a long one. Previews now quote every line of each reply and comment, list a
+  tool call's short arguments first, and the dialog says how many characters it left out.
 ### Added
 - **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
   usage record and every agent and pipeline run and never deleted one, so the database grew with

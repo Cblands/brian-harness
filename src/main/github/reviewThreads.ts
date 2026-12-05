@@ -9,6 +9,7 @@ import type { Repos } from '../db/repos/index';
 import type { JobHandle, Jobs } from '../jobs/jobs';
 import type { ExecCtx, Proposals } from '../autonomy/proposals';
 import { OBSERVE_MESSAGE } from '../autonomy/autonomy';
+import { previewItem } from '../autonomy/preview';
 import { lastFencedJson } from '../lib/fencedJson';
 import type { GhClient } from './client';
 
@@ -633,7 +634,7 @@ export class ReviewThreads {
       taskKind: 'github.thread_reply',
       action: { items: rows.map((x) => ({ id: x.i.id, body: x.i.body.trim() })) },
       title: `Reply in ${rows.length} review thread${rows.length === 1 ? '' : 's'} on ${pr ? `${pr.repo}#${pr.number}` : ''}`,
-      preview: rows.map((x) => `- \`${x.t!.path ?? 'general'}${x.t!.line ? `:${x.t!.line}` : ''}\`: ${x.i.body.trim().split('\n')[0]}`).join('\n'),
+      preview: rows.map((x) => previewItem(`\`${x.t!.path ?? 'general'}${x.t!.line ? `:${x.t!.line}` : ''}\``, x.i.body)).join('\n'),
       source: { kind: 'pr', id: rows[0]!.t!.prId },
       confirmed: true,
     });
