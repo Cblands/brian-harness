@@ -245,6 +245,12 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   finding counted, including one a validator added after reading reviewers' comments or one made
   from a CI log, so text from outside could name `package.json` and let the fix repoint
   `npm test`. Those files are now let through only by a finding of the review itself.
+- **Your own Claude Code settings cannot widen where an agent writes**: Brian passes an agent
+  run one Edit and Write rule per working folder, but your Claude Code settings load for the run
+  as well and allow rules add up, so an `Edit` rule without a path there let an agent write
+  anywhere you can. Agent runs now turn on Claude Code's block on writes outside the working
+  folders (Claude Code 2.1.314 or later). `.envrc` joined the environment files an agent may not
+  read.
 ### Added
 - **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
   usage record and every agent and pipeline run and never deleted one, so the database grew with

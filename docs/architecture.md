@@ -307,11 +307,13 @@ change between versions. Things to know:
   JSON. A bare `Read`, `Edit` or `Write` rule allows every path on the machine, so
   `src/main/code/agentPermissions.ts` rewrites them into one rule per working folder and denies
   credential folders outright. Every agent run also sets `blockReadsOutsideWorkingDirectories`,
-  because a bare `Glob` or `Grep` rule would otherwise reach any path. An agent run never lists
-  `Bash`: `claudeAgentArgs` throws if one does. What an agent needs from git or from the
-  repository's commands it gets from Brian's tools over the MCP bridge (`wireAgentTools` in
-  `src/main/app/mcp.ts` binds a session to the run's checkout). `--add-dir` is variadic and would swallow a following prompt, so it
-  is passed as `--add-dir=<dir>`.
+  because a bare `Glob` or `Grep` rule would otherwise reach any path, and
+  `blockWritesOutsideWorkingDirectories`, because the user's own settings load too and may hold a
+  bare `Edit`. An agent run never lists `Bash`: `claudeAgentArgs` throws if one does. What an
+  agent needs from git or from the repository's commands it gets from Brian's tools over the MCP
+  bridge (`wireAgentTools` in `src/main/app/mcp.ts` binds a session to the run's checkout).
+  `--add-dir` is variadic and would swallow a following prompt, so it is passed as
+  `--add-dir=<dir>`.
 - Codex runs with `--ignore-user-config`. Because that flag also skips its configuration file,
   Brian's MCP server is passed as `-c` overrides, and MCP calls are pre-approved
   (`default_tools_approval_mode="approve"`); without that, `codex exec` refuses every MCP call.

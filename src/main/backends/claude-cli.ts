@@ -187,6 +187,9 @@ export interface ClaudeAgentOptions {
  * - Read, Grep and Glob are refused outside the working folder and the added folders
  *   (`blockReadsOutsideWorkingDirectories`, Claude Code 2.1.257 or later; an older version ignores
  *   it and is left with the allow and deny rules);
+ * - so are Edit and Write (`blockWritesOutsideWorkingDirectories`, 2.1.314 or later). The user's own
+ *   settings still load, and allow rules add up across sources: without this a bare `Edit` there
+ *   would let an agent write anywhere the user can;
  * - there is no shell: `--tools` lists file tools only, and a Bash rule is refused here.
  */
 export function claudeAgentArgs(opts: ClaudeAgentOptions): string[] {
@@ -201,6 +204,7 @@ export function claudeAgentArgs(opts: ClaudeAgentOptions): string[] {
       allow: opts.settingsAllow ?? [],
       ...(opts.settingsDeny?.length ? { deny: opts.settingsDeny } : {}),
       blockReadsOutsideWorkingDirectories: true,
+      blockWritesOutsideWorkingDirectories: true,
     },
     disableAllHooks: true,
     claudeMdExcludes: [opts.cwd, ...(opts.addDirs ?? [])].map((d) => `${d.replace(/\/+$/, '')}/**`),

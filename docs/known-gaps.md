@@ -151,6 +151,14 @@ What the sandbox is and why is in [Security](security.md#code-from-a-repository-
   version ignores the setting, and then Glob and Grep can read outside the run's folders, apart
   from the credential paths on the deny list. Brian does not check the version. The setting
   itself was not run here: Claude Code was not installed where it was added.
+- **The block on writes outside an agent's folders needs Claude Code 2.1.314 or later**, and was
+  added from Claude Code's documentation, not run. With an older version, an `Edit` or `Write`
+  rule without a path in your own Claude Code settings lets an agent write outside its folders,
+  apart from the paths on the deny list.
+- **Deny rules are written in one letter case.** The home folder's file system usually ignores
+  case, and Claude Code's documentation does not say whether its path rules do. If they do not,
+  `.ENV` or `~/.SSH` names a denied file by another spelling. The blocks on reads and writes
+  outside the run's folders do not depend on this; the environment files inside a checkout do.
 - **The Codex sandbox was tested without a Codex login.** The limits on what Codex's commands
   read were checked by running commands under Codex's own sandbox (`codex sandbox`, CLI 0.174) on
   macOS, not in a turn with a model. Codex marks permission profiles as beta. Whether Codex's own

@@ -203,7 +203,13 @@ describe('claude agent runs', () => {
     expect(flag(args, '--permission-mode')).toBe('dontAsk');
     expect(args).toContain('--strict-mcp-config');
     expect(JSON.parse(flag(args, '--settings')!)).toEqual({
-      permissions: { allow: opts.settingsAllow, deny: opts.settingsDeny, blockReadsOutsideWorkingDirectories: true },
+      // The two blocks hold whatever the user's own settings allow: allow rules add up across sources.
+      permissions: {
+        allow: opts.settingsAllow,
+        deny: opts.settingsDeny,
+        blockReadsOutsideWorkingDirectories: true,
+        blockWritesOutsideWorkingDirectories: true,
+      },
       disableAllHooks: true,
       claudeMdExcludes: ['/data/worktrees/o__r-7-review/**', '/data/worktrees/o__lib-related/**'],
     });

@@ -312,13 +312,18 @@ For every Claude Code agent run in a checkout or worktree, Brian also passes pat
   and Glob tools. Brian turns this on with Claude Code's `blockReadsOutsideWorkingDirectories`
   setting, which needs Claude Code 2.1.257 or later; an older version ignores it and is left
   with the rules in this list.
+- Every write outside the run's own folders is refused the same way, with
+  `blockWritesOutsideWorkingDirectories` (Claude Code 2.1.314 or later). The rules above are not
+  enough alone: your own Claude Code settings still load for the run, allow rules from every
+  source add up, and a bare `Edit` among yours would otherwise let the agent write wherever you
+  can.
 - Reads are denied for `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.azure`,
   `~/.terraform.d`, `~/.claude`, `~/.codex`, `~/.gnupg`, `~/.docker`, `~/.kube` and
   `~/.zsh_sessions`, and for `~/.netrc`, `~/.npmrc`, `~/.git-credentials`, `~/.pgpass`,
   `~/.claude.json`, `~/.vault-token` and the zsh and bash history files.
-- Reads are denied for environment files inside the run's folders: `.env`, `.env.local`,
-  `.env.*.local` and the `.env.development`, `.env.production`, `.env.staging` and `.env.test`
-  files. `.env.example` stays readable.
+- Reads are denied for environment files inside the run's folders: `.env`, `.envrc`,
+  `.env.local`, `.env.*.local` and the `.env.development`, `.env.production`, `.env.staging` and
+  `.env.test` files. `.env.example` stays readable.
 - Reads are denied for the parts of Brian's data folder that hold credentials and the database:
   the per-account CLI folders, the MCP token files and `harness.db`.
 - Claude Code runs in the permission mode that refuses any tool not on the list instead of

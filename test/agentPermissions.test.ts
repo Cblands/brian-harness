@@ -63,6 +63,8 @@ describe('agent permissions', () => {
       'Read(//data dir/worktrees/w1/**/.env.local)',
       'Read(//checkouts/web/**/.env)',
       'Read(//checkouts/web/**/.env.production)',
+      // direnv's file: it exports the same kind of values.
+      'Read(//checkouts/web/**/.envrc)',
       'Edit(//checkouts/web/**/.env)',
     ])
       expect(s.deny).toContain(r);

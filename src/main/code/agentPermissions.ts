@@ -38,7 +38,7 @@ const SECRET_HOME_FILES = ['.netrc', '.npmrc', '.git-credentials', '.pgpass', '.
 const SECRET_DATA_DIRS = ['claude-accounts', 'codex-accounts', 'mcp-tokens'];
 const SECRET_DATA_FILES = ['harness.db', 'harness.db-wal', 'harness.db-shm', '.reset-requested'];
 /** Environment files, wherever they sit in a working folder. Not `.env.example` and the like, which hold no values. */
-const ENV_FILES = ['.env', '.env.local', '.env.*.local', '.env.development', '.env.production', '.env.staging', '.env.test'];
+const ENV_FILES = ['.env', '.envrc', '.env.local', '.env.*.local', '.env.development', '.env.production', '.env.staging', '.env.test'];
 
 const PATH_TOOLS = ['Read', 'Edit', 'Write'] as const;
 
