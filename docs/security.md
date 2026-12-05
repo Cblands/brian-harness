@@ -268,18 +268,31 @@ tools for its worktree and Brian's own tools:
 Brian refuses to start an agent run that lists a shell. Codex works by running commands, and
 keeps doing so inside its own sandbox, described below.
 
-**What a run leaves behind cannot run outside the sandbox.** A worktree's `.git` entry is a
-one-line file that names its folder in the clone. A run that pointed it at a folder of its own
-could give git settings that start a program the next time Brian stages or pushes. So the
-sandbox and Claude Code's file tools may not write that entry, and Brian checks it before each
-of its own git calls in a worktree. A changed entry stops the commit and the push.
+**What a run leaves behind cannot run outside the sandbox.** Brian's own git calls in a
+worktree (the list of changes, the commit, the push) run outside it, and git starts the programs
+a repository's settings name: a filter, a signing program. A run has two ways to bring settings
+of its own, and both are closed:
+
+- *Repointing the worktree.* A worktree's `.git` entry is a one-line file that names its folder
+  in the clone. The sandbox and Claude Code's file tools may not write that entry, and before
+  each of its own git calls Brian checks that it still names a `worktrees` folder inside the
+  clone the worktree was made from (one of Brian's clones, or your mapped checkout). Anything
+  else stops the commit and the push.
+- *A repository inside the worktree.* Where the branch has a submodule, `git status`,
+  `git diff` and `git add` go into that folder and use its own settings, and a `.gitmodules` on
+  the branch can ask for that against any setting of Brian's. A worktree's submodule folders
+  are empty, so a test run could fill one with a repository of its own. Brian's calls
+  therefore never look inside a submodule folder, never stage a submodule link, and stop with
+  an error when the checkout holds a repository it did not make, whether in a submodule folder
+  or as a new folder. One that the branch's `.gitignore` covers is no part of the changes and
+  is left alone. Claude Code's file tools may not write a `.git` entry at any depth.
 
 The limits of this sandbox are in [Known gaps](known-gaps.md#agents-and-sandboxing).
 
 For every Claude Code agent run in a checkout or worktree, Brian also passes path rules:
 
 - Read, Edit and Write are allowed only inside the run's own folders. Edit and Write are denied
-  for a worktree's `.git` entry.
+  for a `.git` entry there, the worktree's own and any below it.
 - Every read outside the run's own folders is refused by Claude Code itself, in its Read, Grep
   and Glob tools. Brian turns this on with Claude Code's `blockReadsOutsideWorkingDirectories`
   setting, which needs Claude Code 2.1.257 or later; an older version ignores it and is left

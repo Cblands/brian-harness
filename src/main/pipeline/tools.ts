@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { ToolCtx, ToolRegistry } from '../tools/registry';
 import { git } from '../platform/git';
 import { numberDiff } from '../github/diff';
+import { worktreeDiff, worktreeStatus } from '../code/worktreeGit';
 
 /** Where a pipeline stage's tools act: its checkout of the PR head. */
 export interface StageCheckout {
@@ -249,9 +250,9 @@ export function registerPipelineTools(registry: Pick<ToolRegistry, 'register'>, 
     run: async (i, ctx) => {
       const { cwd } = where(ctx);
       const path = await d.shellPath();
-      if (!i.path) return (await git(cwd, ['status', '--porcelain', '--untracked-files=all'], { path })).stdout.trimEnd() || 'No uncommitted changes.';
+      if (!i.path) return (await worktreeStatus(cwd, path)).trimEnd() || 'No uncommitted changes.';
       await inside(cwd, i.path);
-      const out = (await git(cwd, ['diff', ...PLAIN, 'HEAD', '--', i.path], { path })).stdout.trimEnd();
+      const out = (await worktreeDiff(cwd, i.path, PLAIN, path)).trimEnd();
       return out ? cut(out, 'read the file instead') : `No uncommitted change to ${i.path} (a new file is not shown here; read it).`;
     },
   });

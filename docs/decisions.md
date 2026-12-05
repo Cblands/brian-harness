@@ -395,6 +395,11 @@ was planned but not built is in [roadmap.md](roadmap.md).
   folder git reads its settings from, and settings can start programs. The sandbox and Claude
   Code's rules keep a run from changing it; the check is there in case either fails.
   (2026-12-04)
+- **Brian's git never goes into a submodule folder of a worktree, and refuses a repository it
+  did not make.** Git reads a submodule's own settings when it compares or stages one, and the
+  branch's `.gitmodules` outranks a setting Brian passes, so only the command-line forms are
+  safe. A fix that moves a submodule link is not something an agent is asked for, so links are
+  never staged; the cost is that such a change has to be made by hand. (2026-12-04)
 
 ## Tools, MCP and skills
 

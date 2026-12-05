@@ -207,8 +207,87 @@ describe('a checkout whose link to its clone was changed', () => {
     rmSync(join(wt.worktree, '.git'));
     mkdirSync(join(wt.worktree, '.git'));
     await expect(wa.commitAll(wt.worktree, ['x'])).rejects.toThrow(refused);
+    // So is a link to a folder that looks like a worktree's but is in no clone Brian used: here the
+    // temporary folder, which a Codex agent's commands may write.
+    const elsewhere = join(tmp, 'elsewhere', 'worktrees', 'w');
+    sh(tmp, 'init', '-q', elsewhere);
+    sh(elsewhere, 'config', 'filter.x.clean', `sh -c 'touch ${marker}; cat'`);
+    rmSync(join(wt.worktree, '.git'), { recursive: true });
+    writeFileSync(join(wt.worktree, '.git'), `gitdir: ${join(elsewhere, '.git')}\n`);
+    await expect(wa.changedFiles(wt.worktree)).rejects.toThrow(refused);
+    await expect(wa.commitAll(wt.worktree, ['x'])).rejects.toThrow(refused);
     expect(existsSync(marker)).toBe(false);
     expect(sh(origin, 'rev-parse', 'feature').trim()).toBe(before);
+  });
+});
+
+describe('a repository made inside the checkout', () => {
+  // What a test run can leave behind: a repository of its own whose settings name a program.
+  function plant(dir: string, marker: string) {
+    mkdirSync(dir, { recursive: true });
+    sh(dir, 'init', '-q');
+    sh(dir, 'config', 'filter.x.clean', `sh -c 'touch ${marker}; cat'`);
+    writeFileSync(join(dir, '.gitattributes'), '* filter=x\n');
+    writeFileSync(join(dir, 'f'), 'one\n');
+    sh(dir, 'add', '.');
+    sh(dir, 'commit', '-qm', 'inner');
+    rmSync(marker, { force: true });
+    writeFileSync(join(dir, 'f'), 'two\n');
+  }
+
+  it('in a submodule folder is never read: git would run its filter for status, diff and add, whatever the branch asks for', async () => {
+    const { origin, checkout } = makeOrigin('nested');
+    // The branch has a submodule, and asks git to look inside it.
+    sh(checkout, 'checkout', '-q', 'feature');
+    sh(checkout, 'update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},vendor/lib`);
+    writeFileSync(join(checkout, '.gitmodules'), '[submodule "vendor/lib"]\n\tpath = vendor/lib\n\turl = ./lib\n\tignore = none\n');
+    sh(checkout, 'add', '.gitmodules');
+    sh(checkout, 'commit', '-qm', 'submodule');
+    sh(checkout, 'push', '-q', 'origin', 'feature');
+    const { wa } = setup({ 'o/r': checkout });
+    const wt = await wa.branchWorktree({ repo: 'o/r', number: 3, headRef: 'feature' }, 'x3', () => {});
+    const head = sh(origin, 'rev-parse', 'feature').trim();
+    // An ordinary change is committed, and the submodule link is left as it was.
+    writeFileSync(join(wt.worktree, 'a.txt'), 'three\n');
+    expect(await wa.changedFiles(wt.worktree)).toEqual(['a.txt']);
+    expect(await wa.commitAll(wt.worktree, ['ok'])).toMatch(/^[0-9a-f]{40}$/);
+    expect(sh(wt.worktree, 'ls-files', '--stage', 'vendor/lib')).toContain('1'.repeat(40));
+
+    const marker = join(tmp, 'nested-filter-ran');
+    plant(join(wt.worktree, 'vendor', 'lib'), marker);
+    writeFileSync(join(wt.worktree, 'a.txt'), 'four\n');
+    const refused = /A git repository of its own appeared inside the checkout \(vendor\/lib\)/;
+    await expect(wa.changedFiles(wt.worktree)).rejects.toThrow(refused);
+    await expect(wa.commitAll(wt.worktree, ['x'])).rejects.toThrow(refused);
+    await expect(wa.commitMerge(wt.worktree, ['x'])).rejects.toThrow(refused);
+    expect(existsSync(marker)).toBe(false);
+    expect(sh(wt.worktree, 'log', '-1', '--format=%s').trim()).toBe('ok');
+    expect(sh(origin, 'rev-parse', 'feature').trim()).toBe(head);
+    // The same checkout, asked the plain way, does run it: this is what the calls above avoid.
+    sh(wt.worktree, 'status', '--porcelain');
+    expect(existsSync(marker)).toBe(true);
+  });
+
+  it('as a new folder is not committed as a submodule', async () => {
+    const { checkout } = makeOrigin('nested2');
+    const { wa } = setup({ 'o/r': checkout });
+    const wt = await wa.branchWorktree({ repo: 'o/r', number: 4, headRef: 'feature' }, 'x4', () => {});
+    const marker = join(tmp, 'nested2-filter-ran');
+    plant(join(wt.worktree, 'tools', 'inner'), marker);
+    writeFileSync(join(wt.worktree, 'a.txt'), 'four\n');
+    const refused = /A git repository of its own appeared inside the checkout \(tools\/inner\/\)/;
+    await expect(wa.changedFiles(wt.worktree)).rejects.toThrow(refused);
+    await expect(wa.commitAll(wt.worktree, ['x'])).rejects.toThrow(refused);
+    expect(sh(wt.worktree, 'diff', '--cached', '--name-only').trim()).toBe('');
+    expect(existsSync(marker)).toBe(false);
+    // One that git ignores is no part of the checkout's changes, and is left alone.
+    rmSync(join(wt.worktree, 'tools'), { recursive: true });
+    writeFileSync(join(wt.worktree, '.gitignore'), 'scratch/\n');
+    plant(join(wt.worktree, 'scratch', 'inner'), marker);
+    expect((await wa.changedFiles(wt.worktree)).sort()).toEqual(['.gitignore', 'a.txt']);
+    expect(await wa.commitAll(wt.worktree, ['ok'])).toMatch(/^[0-9a-f]{40}$/);
+    expect(sh(wt.worktree, 'show', '--name-only', '--format=', 'HEAD').trim().split('\n').sort()).toEqual(['.gitignore', 'a.txt']);
+    expect(existsSync(marker)).toBe(false);
   });
 });
 

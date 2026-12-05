@@ -189,6 +189,16 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   into asking for, took 75 ms to try against one long file name at four repeats, 1.9 s at five and
   did not finish at seven, with the whole app stopped meanwhile. Patterns are now matched in one
   pass over the file name (60 repeats: under a millisecond).
+- **A repository made inside a worktree cannot run a program through Brian's git**: Brian lists
+  an agent's changes and commits them with its own git, outside the sandbox. Where the branch
+  has a submodule, `git status`, `git diff` and `git add` go into the submodule's folder and
+  use that folder's own settings, so a test run that filled the folder with a repository of its
+  own, with a filter in its settings, had that filter run with Brian's full access. A
+  `.gitmodules` on the branch could ask for it even against Brian's settings. Brian's git calls
+  no longer look inside a submodule folder or stage a submodule link, and stop when the
+  checkout holds a repository Brian did not make. The check of a worktree's `.git` entry is
+  stricter too: it must name a folder inside the clone the worktree was made from, where it
+  used to refuse only a short list of folders a run could write.
 ### Added
 - **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
   usage record and every agent and pipeline run and never deleted one, so the database grew with

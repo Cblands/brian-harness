@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Account, StreamEvent, UsageReport } from '@shared/types';
 import { UNTRUSTED_RULE } from '@shared/untrusted';
 import type { ClaudeCliBackend } from '../backends/claude-cli';
@@ -12,10 +12,12 @@ import type { ExecCtx } from '../autonomy/proposals';
 import { JobCancelled, type JobHandle } from '../jobs/jobs';
 import { cliBaseEnv } from '../platform/shellEnv';
 import { ensureRepoClone } from '../github/workspace';
+import { readGitHubSettings } from '../github/monitor';
 import { toolSummary } from '../github/jobLog';
 import type { GhClient } from '../github/client';
 import { scopeAgentPermissions } from './agentPermissions';
 import { removeSandboxDirs, sandboxedCommand } from './sandbox';
+import { assertWorktreeLink, stageAll, worktreeStatus } from './worktreeGit';
 
 /** The task kind that switches repository commands on: at Observe Brian runs none. */
 export const CODE_RUN = 'code.run';
@@ -196,7 +198,7 @@ export class WorktreeAgent {
     ctx.job.log(`git push origin ${spec} (new branch, never forced)`);
     try {
       await this.pinned(cwd, sha);
-      await git(cwd, ['push', 'origin', spec], { path });
+      await git(cwd, ['push', '--no-recurse-submodules', 'origin', spec], { path });
     } catch (e) {
       this.deps.repos.audit.record({ ...rec, result: 'error', detail: e instanceof Error ? e.message : String(e) });
       throw e;
@@ -230,27 +232,12 @@ export class WorktreeAgent {
     return [...dirs];
   }
 
-  /**
-   * A worktree's `.git` is a one-line file that names its folder inside the clone. Whatever wrote to
-   * the checkout (an agent, a test run) must not be able to point git somewhere else: a folder of its
-   * own could hold settings, such as a filter or an ssh command, that Brian's next `git add` or
-   * `git push` would run outside any sandbox. So the link must still be a plain file, and name a
-   * `worktrees/<name>` folder that is outside everything a run can write.
-   */
-  private async gitLink(cwd: string): Promise<void> {
-    const refuse = () => new Error(`${cwd} is not a worktree Brian made any more (its .git entry was changed), so git is not run in it`);
-    const link = join(cwd, '.git');
-    const st = await lstat(link).catch(() => null);
-    if (!st?.isFile()) throw refuse();
-    const named = /^gitdir: (.+?)\n?$/.exec(await readFile(link, 'utf8'))?.[1];
-    const dir = named ? await realpath(resolve(cwd, named)).catch(() => null) : null;
-    if (!dir || basename(dirname(dir)) !== 'worktrees') throw refuse();
-    const writable = [
-      await realpath(join(this.deps.userDataDir, 'worktrees')).catch(() => join(this.deps.userDataDir, 'worktrees')),
-      '/private/tmp',
-      await realpath(cwd),
-    ];
-    if (writable.some((w) => dir === w || dir.startsWith(w + sep))) throw refuse();
+  /** Refuses a checkout whose link to its clone is no longer the one git made (see worktreeGit.ts). */
+  private gitLink(cwd: string): Promise<void> {
+    return assertWorktreeLink(cwd, {
+      clonesDir: join(this.deps.userDataDir, 'repos'),
+      mapped: Object.values(readGitHubSettings(this.deps.repos).localRepos),
+    });
   }
 
   /** Runs one agent (Claude Code or Codex, by account) in `opts.cwd`, logging to the job. */
@@ -408,7 +395,7 @@ export class WorktreeAgent {
   async changedFiles(cwd: string): Promise<string[]> {
     await this.gitLink(cwd);
     const path = await this.deps.shellPath();
-    const out = (await git(cwd, ['status', '--porcelain', '--untracked-files=all'], { path })).stdout;
+    const out = await worktreeStatus(cwd, path);
     return out
       .split('\n')
       .filter(Boolean)
@@ -422,10 +409,10 @@ export class WorktreeAgent {
   async commitAll(cwd: string, message: string[]): Promise<string | null> {
     await this.gitLink(cwd);
     const path = await this.deps.shellPath();
-    await git(cwd, ['add', '-A'], { path });
+    await stageAll(cwd, path);
     const staged = await git(cwd, ['diff', '--cached', '--quiet'], { path, allowFail: true });
     if (staged.code === 0) return null;
-    await git(cwd, ['commit', '--no-verify', ...message.flatMap((m) => ['-m', m])], { path });
+    await git(cwd, ['commit', '--no-verify', '--quiet', ...message.flatMap((m) => ['-m', m])], { path });
     return (await git(cwd, ['rev-parse', 'HEAD'], { path })).stdout.trim();
   }
 
@@ -433,8 +420,8 @@ export class WorktreeAgent {
   async commitMerge(cwd: string, message: string[]): Promise<void> {
     await this.gitLink(cwd);
     const path = await this.deps.shellPath();
-    await git(cwd, ['add', '-A'], { path });
-    await git(cwd, ['commit', '--no-verify', ...message.flatMap((m) => ['-m', m])], { path });
+    await stageAll(cwd, path);
+    await git(cwd, ['commit', '--no-verify', '--quiet', ...message.flatMap((m) => ['-m', m])], { path });
   }
 
   /**
@@ -455,7 +442,7 @@ export class WorktreeAgent {
     ctx.job.log(`git push origin ${spec} (never forced)`);
     try {
       await this.pinned(cwd, sha);
-      await git(cwd, ['push', 'origin', spec], { path });
+      await git(cwd, ['push', '--no-recurse-submodules', 'origin', spec], { path });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       repos.audit.record({ ...audit, result: 'error', detail: msg });

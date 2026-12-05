@@ -156,7 +156,7 @@ export class ConflictResolver {
 
     this.progress(job, `Merging ${run.baseRef} into ${run.headRef}`);
     const merge = await git(wt, ['merge', '--no-ff', '--no-commit', `origin/${run.baseRef}`], { path, allowFail: true });
-    const conflicted = (await git(wt, ['diff', '--name-only', '--diff-filter=U'], { path })).stdout.split('\n').filter(Boolean);
+    const conflicted = (await git(wt, ['diff', '--name-only', '--diff-filter=U', '--ignore-submodules=all'], { path })).stdout.split('\n').filter(Boolean);
     repos.conflicts.update(run.id, { files: conflicted });
     job.log(
       conflicted.length ? `Conflicted files: ${conflicted.join(', ')}` : `git merge exited ${merge.code} with no conflicted files`,

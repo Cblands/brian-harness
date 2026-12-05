@@ -53,8 +53,10 @@ export function secretDenyRules(dataDir: string | null, dirs: string[] = []): st
     for (const d of SECRET_HOME_DIRS) rules.push(`${tool}(~/${d}/**)`);
     for (const f of SECRET_HOME_FILES) rules.push(`${tool}(~/${f})`);
     for (const d of dirs) for (const f of ENV_FILES) rules.push(`${tool}(/${d.replace(/\/+$/, '')}/**/${f})`);
-    // A checkout's link to its clone: an agent that rewrote it could point Brian's git at settings of its own.
-    if (tool !== 'Read') for (const d of dirs) rules.push(`${tool}(/${d.replace(/\/+$/, '')}/.git)`, `${tool}(/${d.replace(/\/+$/, '')}/.git/**)`);
+    // A checkout's link to its clone, and any repository inside it: an agent that wrote one could point Brian's git at settings of its own.
+    if (tool !== 'Read')
+      for (const d of dirs.map((x) => x.replace(/\/+$/, '')))
+        rules.push(`${tool}(/${d}/.git)`, `${tool}(/${d}/.git/**)`, `${tool}(/${d}/**/.git)`, `${tool}(/${d}/**/.git/**)`);
     if (dataDir) {
       for (const d of SECRET_DATA_DIRS) rules.push(folderRule(tool, join(dataDir, d)));
       for (const f of SECRET_DATA_FILES) rules.push(`${tool}(/${join(dataDir, f)})`);
