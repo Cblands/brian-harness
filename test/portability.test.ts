@@ -47,8 +47,16 @@ function git(key: string): string | null {
   }
 }
 
+/**
+ * Account names that build machines use and that are ordinary words. Such a name identifies nobody
+ * and appears in the code as a word (GitHub's runners log in as `runner`), so it is not looked
+ * for. The home folder of the account still is.
+ */
+const SERVICE_ACCOUNTS = new Set(['runner', 'root', 'admin', 'user', 'build', 'node', 'ubuntu', 'vscode']);
+
 describe('portability', () => {
-  const identity = [git('user.email'), git('user.name'), userInfo().username, homedir()].filter((s): s is string => !!s && s.length >= 4);
+  const osUser = SERVICE_ACCOUNTS.has(userInfo().username.toLowerCase()) ? null : userInfo().username;
+  const identity = [git('user.email'), git('user.name'), osUser, homedir()].filter((s): s is string => !!s && s.length >= 4);
   const patterns: [string, RegExp][] = [
     ['absolute home path', /\/Users\/(?!\$|<|x\b|name\b)[A-Za-z0-9._-]+\//],
     ['absolute home path', /\/home\/(?!\$|<)[a-z0-9._-]+\//],
