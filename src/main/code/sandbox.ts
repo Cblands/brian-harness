@@ -119,7 +119,10 @@ export function sandboxProfile(p: SandboxProfile): string {
   ];
   if (p.network) {
     lines.push(
-      '(allow network*)',
+      // Addresses only. `network*` would also open every Unix socket on this Mac, and some of those
+      // are a way out of the sandbox: Docker's will start a container with the home folder mounted.
+      '(allow network-outbound (remote ip "*:*"))',
+      '(allow network-inbound (local ip "*:*"))',
       `(allow mach-lookup ${NETWORK_SERVICES.map((s) => `(global-name ${q(s)})`).join(' ')})`,
       '(allow network-outbound (literal "/private/var/run/mDNSResponder"))',
     );

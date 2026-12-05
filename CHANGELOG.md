@@ -199,6 +199,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   checkout holds a repository Brian did not make. The check of a worktree's `.git` entry is
   stricter too: it must name a folder inside the clone the worktree was made from, where it
   used to refuse only a short list of folders a run could write.
+- **The setup step reaches addresses, not Unix sockets**: a repository's setup command runs in
+  the sandbox with outbound network, to download dependencies. The rule that gave it network
+  also opened every Unix socket on the Mac, and Docker's socket will start a container with the
+  home folder mounted, which is a way out of the sandbox. The rule now names internet addresses
+  only. Downloads and name lookups work as before.
 ### Added
 - **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
   usage record and every agent and pipeline run and never deleted one, so the database grew with

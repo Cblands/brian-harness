@@ -129,9 +129,10 @@ What the sandbox is and why is in [Security](security.md#code-from-a-repository-
   it one.
 - **Every worktree starts with empty caches.** The sandbox's home folder is made for one
   worktree and deleted with it, so each run downloads its dependencies again.
-- **Some tools do not run in the sandbox.** Docker, the keychain and a path written as `/tmp`
-  rather than taken from `TMPDIR` are closed. A browser that starts a sandbox of its own was not
-  tried.
+- **Some tools do not run in the sandbox.** Docker, the keychain, Unix sockets (a test that
+  talks to a server of its own over one fails; over `localhost` it works) and a path written as
+  `/tmp` rather than taken from `TMPDIR` are closed. A browser that starts a sandbox of its own
+  was not tried.
 - **Only nvm was run here.** For rustup, pyenv, rbenv, asdf and Volta Brian opens the manager's
   folder for reading and names it in the manager's own variable, since `HOME` has moved. None of
   the five was installed where this was built.

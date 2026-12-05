@@ -245,7 +245,9 @@ that denies everything and then opens only this:
   deleted with the worktree.
 - **Network:** this Mac only (`localhost`), because test suites start servers there. The setup
   command alone also gets outbound network, to download dependencies. It runs first, on the
-  branch as it was pushed, before an agent has changed anything.
+  branch as it was pushed, before an agent has changed anything. Network here means addresses:
+  no command reaches a Unix socket, with or without outbound network, because some sockets on a
+  Mac are a way out of any sandbox (Docker's starts a container with any folder mounted).
 - **Not reachable:** the rest of your home folder, `/tmp`, the keychain, and the credentials and
   proxy settings in Brian's environment.
 

@@ -29,8 +29,8 @@ const base = () => ({
   npm_config_proxy: 'http://localhost:8118',
 });
 
-function run(command: string): Promise<{ code: number; out: string }> {
-  const boxed = sandboxedCommand({ cwd: checkout, command, base: base() });
+function run(command: string, network = false): Promise<{ code: number; out: string }> {
+  const boxed = sandboxedCommand({ cwd: checkout, command, base: base(), network });
   return new Promise((resolve) => {
     execFile(boxed.file, boxed.args, { cwd: checkout, env: boxed.env, timeout: 20_000 }, (err, stdout, stderr) => {
       const code = !err ? 0 : typeof (err as { code?: unknown }).code === 'number' ? (err as unknown as { code: number }).code : 1;
@@ -56,7 +56,8 @@ describe('the sandbox profile', () => {
     expect(p.match(/"\/Users[^"]*"/g)).toEqual(['"/Users/x/.nvm/versions/node/v1"']);
     // Setup gets outbound network, and name lookups with it.
     const net = sandboxProfile({ read: [], write: ['/data/wt'], network: true });
-    expect(net).toContain('(allow network*)');
+    expect(net).toContain('(allow network-outbound (remote ip "*:*"))');
+    expect(net).not.toContain('(allow network*)');
     expect(net).toContain('com.apple.dnssd.service');
   });
 
@@ -159,4 +160,22 @@ describe.skipIf(process.platform !== 'darwin' || !existsSync(SANDBOX_EXEC))('a c
       server.close();
     }
   });
+
+  it('with network, reaches addresses but no Unix socket on this Mac: Docker’s would be a way out', async () => {
+    const path = join(tmp, 'daemon.sock');
+    const server = createServer((socket) => socket.end('hello from a daemon\n'));
+    await new Promise<void>((resolve) => server.listen(path, resolve));
+    try {
+      for (const network of [false, true]) {
+        const r = await run(`/usr/bin/nc -U '${path}' < /dev/null; echo "exit $?"`, network);
+        expect(r.out).not.toContain('hello from a daemon');
+        expect(r.out).toContain('exit 1');
+      }
+      // An address beyond this Mac is no longer refused by the sandbox (nothing answers at this one).
+      const far = await run('/usr/bin/nc -v -G 2 -w 2 192.0.2.1 80; echo "exit $?"', true);
+      expect(far.out).not.toMatch(/not permitted/i);
+    } finally {
+      server.close();
+    }
+  }, 20_000);
 });
