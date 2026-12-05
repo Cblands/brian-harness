@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { testEnv } from '../../platform/testMode';
 import { cliBaseEnv, which } from '../../platform/shellEnv';
 
 export class GhError extends Error {
@@ -79,8 +80,8 @@ export function ghFailureMessage(
 /** One run of the `gh` binary on the user's PATH; failures become a GhError (missing, auth, or a readable message). */
 export async function runGh(shellPath: () => Promise<string>, args: string[], opts: GhExecOpts = {}): Promise<string> {
   const path = await shellPath();
-  // BRIAN_GH_BIN: point at a scripted gh in end-to-end tests (never set in normal use).
-  const bin = process.env.BRIAN_GH_BIN || (await which('gh', path));
+  // BRIAN_GH_BIN points at a scripted gh in end-to-end tests. It is a test switch: ignored outside a test run.
+  const bin = testEnv('BRIAN_GH_BIN') || (await which('gh', path));
   if (!bin) throw new GhError('missing', 'gh is not installed (brew install gh)');
   return new Promise((resolve, reject) => {
     const child = execFile(

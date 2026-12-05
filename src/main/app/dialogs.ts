@@ -1,4 +1,5 @@
 import { dialog } from 'electron';
+import { testing as isTestRun } from '../platform/testMode';
 
 /**
  * The file and folder dialogs. A path that Brian reads, writes or deletes under always comes from
@@ -9,7 +10,7 @@ import { dialog } from 'electron';
  */
 export function createDialogs() {
   const queued: string[][] = [];
-  const testing = process.env.BRIAN_TEST === '1';
+  const testing = isTestRun();
   const next = () => queued.shift() ?? [];
   return {
     /** Test runs: the paths the next dialog answers with. */

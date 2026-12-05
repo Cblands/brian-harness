@@ -65,6 +65,8 @@ describe('price bundle', () => {
 describe('model catalog refresh', () => {
   it('weekly: a new model arrives disabled with its bundled price, one inbox item; a vanished one is marked, not deleted', async () => {
     const fake = await fakeOpenAI(['fake-old', 'fake-new']);
+    const wasTest = process.env.BRIAN_TEST;
+    process.env.BRIAN_TEST = '1'; // the switch is read only in a test run
     process.env.BRIAN_PRICES_BUNDLE = '';
     try {
       const { repos, catalog, notes, tick, db } = setup();
@@ -111,6 +113,8 @@ describe('model catalog refresh', () => {
       expect(repos.models.get('fakeai', 'fake-new')!.deprecatedAt).toBeNull();
     } finally {
       delete process.env.BRIAN_PRICES_BUNDLE;
+      if (wasTest === undefined) delete process.env.BRIAN_TEST;
+      else process.env.BRIAN_TEST = wasTest;
       fake.close();
     }
   });

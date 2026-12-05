@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { testEnv } from '../platform/testMode';
 import type { DB } from '../db/db';
 import bundled from './prices.json';
 
@@ -16,7 +17,7 @@ export interface BundlePrice {
 
 /** The bundle shipped with this release; BRIAN_PRICES_BUNDLE points at another file (tests). */
 export function loadPriceBundle(): BundlePrice[] {
-  const override = process.env.BRIAN_PRICES_BUNDLE;
+  const override = testEnv('BRIAN_PRICES_BUNDLE');
   if (override) {
     try {
       return (JSON.parse(readFileSync(override, 'utf8')) as { models: BundlePrice[] }).models;

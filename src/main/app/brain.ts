@@ -1,4 +1,5 @@
 import { app } from 'electron';
+import { testEnv, testing } from '../platform/testMode';
 import { createBrain, type Brain } from '../brain';
 import { Briefs } from '../brain/briefs';
 import { CheapModel } from '../brain/cheap';
@@ -32,7 +33,7 @@ export function wireBrain(d: { core: Core; brainRef: Ref<Brain>; jobs: Jobs; orc
   console.log(`[brain] vector search: ${brain.vecStatus.available ? `sqlite-vec ${brain.vecStatus.version}` : `unavailable (${brain.vecStatus.error})`}`);
   // The brain's background work on the cheap tier: digests, what was learned. Test
   // builds (smoke) skip it unless asked, so no profile's real CLI login is used behind their back.
-  const brainBackground = process.env.BRIAN_TEST !== '1' || process.env.BRIAN_BRAIN_BACKGROUND === '1';
+  const brainBackground = !testing() || testEnv('BRIAN_BRAIN_BACKGROUND') === '1';
   const cheap = new CheapModel({ repos, registry, secrets, orchestrator });
   const episodes = new Episodes({ repos, cheap, tracker, background: () => brainBackground });
   const exemplars = new Exemplars({ repos, cheap, search: brain.search, tracker, background: () => brainBackground });

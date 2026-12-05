@@ -117,6 +117,13 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   tokens and passwords in addresses. One function now runs at each of those points, with a test
   per format. Text that is mostly code keeps its `name = value` pairs and loses only tokens with
   a known shape.
+- **Test hooks are not in release builds**: the hooks the test suite uses to read and change the
+  main process, and the switches that replace `gh`, the AWS CLI, the on-call endpoints and the
+  price table, were in every build and were turned on by starting the app with `BRIAN_TEST=1`.
+  `BRIAN_GH_BIN` and `BRIAN_PRICES_BUNDLE` were read without it. `npm run dist` now compiles all
+  of them out, along with the development page address, and stops before packaging if any is
+  still in the built files. In a build from source every switch needs `BRIAN_TEST=1`.
+  `BRIAN_USER_DATA` stays as a documented option.
 
 ### Changed
 - **A fix pull request waits for approval after the agent has prepared it**: at Act with approval,

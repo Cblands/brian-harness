@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { devRendererUrl, testing } from './platform/testMode';
 import { app } from 'electron';
 import { EventBus } from './agents/events';
 import type { Proposals } from './autonomy/proposals';
@@ -38,7 +39,7 @@ import { createConfirm } from './app/confirm';
 import { createDialogs } from './app/dialogs';
 
 const paths = rendererPaths(__dirname);
-const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
+const rendererUrl = devRendererUrl();
 const procs = new ProcessRegistry();
 let quitting = false;
 
@@ -229,7 +230,8 @@ app.whenReady().then(() => {
   // Hourly check; it refreshes only when models_refresh_days have passed (first run shortly after start).
   setTimeout(() => monitors.schedule(catalog, 60), 30_000);
 
-  installTestHooks({ core, tray, notifier, bus, paths, confirms, dialogs });
+  // The literal is tested here, not behind a function, so a release build has no call and the bundler leaves the hooks' file out.
+  if (!__BRIAN_RELEASE__ && testing()) installTestHooks({ core, tray, notifier, bus, paths, confirms, dialogs });
 
   // ---- Lifecycle ----
   app.on('activate', () => windows.openMain());

@@ -524,8 +524,9 @@ no episodic notes about their own runs.
 - **Record activity in the main process.** Call `tracker.track()` where an action completes, never
   from the renderer.
 - **Test switches work only in test builds.** Overrides that point Brian at fake vendor endpoints,
-  skip onboarding or shorten polling are read only when `BRIAN_TEST=1`. A new one must follow the
-  same rule. The list is in [testing.md](testing.md).
+  skip onboarding or shorten polling are read only when `BRIAN_TEST=1`, through `testEnv()` and
+  `testing()` in `src/main/platform/testMode.ts`, and a release build compiles them out. A new one
+  must follow the same rule. The list is in [testing.md](testing.md).
 - **Keep in-page help in step with behaviour.** The help texts in the renderer's `HowTo` component
   describe how pages work; update them when a page changes.
 

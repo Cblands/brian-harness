@@ -66,7 +66,9 @@ test/, e2e/            unit tests (helpers/, fixtures/); smoke suite and fakes/
   (`src/shared/ipc/`). Unit tests cannot import `electron`, so services take interfaces instead.
 - **Renderer text and `data-testid` values are relied on by the smoke suite.** Search `e2e/` before
   renaming a button, tab or test id.
-- **Test switches (`BRIAN_*` variables) must only work when `BRIAN_TEST=1`.**
+- **Test switches (`BRIAN_*` variables) must only work when `BRIAN_TEST=1`.** Read them with
+  `testEnv()` or `testing()` from `src/main/platform/testMode.ts`, never from `process.env`; a
+  release build compiles them out.
 
 ## Style and commits
 

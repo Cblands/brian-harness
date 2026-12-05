@@ -68,16 +68,19 @@ describe('gh failure messages', () => {
 });
 
 describe('gh subprocess errors', () => {
-  const prev = process.env.BRIAN_GH_BIN;
+  const prev = { bin: process.env.BRIAN_GH_BIN, test: process.env.BRIAN_TEST };
   afterEach(() => {
-    if (prev === undefined) delete process.env.BRIAN_GH_BIN;
-    else process.env.BRIAN_GH_BIN = prev;
+    if (prev.bin === undefined) delete process.env.BRIAN_GH_BIN;
+    else process.env.BRIAN_GH_BIN = prev.bin;
+    if (prev.test === undefined) delete process.env.BRIAN_TEST;
+    else process.env.BRIAN_TEST = prev.test;
   });
   it('a failing gh reports its stderr, not "Command failed: <command line>"', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'brian-gh-'));
     const bin = join(dir, 'gh');
     writeFileSync(bin, '#!/bin/sh\necho "HTTP 504: Gateway Timeout (https://api.github.com/graphql)" >&2\nexit 1\n');
     chmodSync(bin, 0o755);
+    process.env.BRIAN_TEST = '1'; // the switch is read only in a test run
     process.env.BRIAN_GH_BIN = bin;
     const gh = new GhClient(async () => process.env.PATH ?? '');
     const err = await gh.searchPrs('is:pr is:open archived:false author:me').catch((e: unknown) => e as Error);

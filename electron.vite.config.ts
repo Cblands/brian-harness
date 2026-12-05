@@ -3,9 +3,14 @@ import { resolve } from 'node:path';
 import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 
+// `npm run dist` sets BRIAN_RELEASE=1: the test switches and hooks are compiled out of that build
+// (src/main/platform/testMode.ts). Every other build, `npm run dev` and the smoke suite's included, has them.
+const release = { __BRIAN_RELEASE__: JSON.stringify(process.env.BRIAN_RELEASE === '1') };
+
 // electron-vite 5 peers on vite ^5 || ^6 || ^7 (not 8), so vite is pinned to 7.x.
 export default defineConfig({
   main: {
+    define: release,
     resolve: { alias: { '@shared': resolve('src/shared') } },
     build: {
       rollupOptions: {
@@ -16,6 +21,7 @@ export default defineConfig({
     },
   },
   preload: {
+    define: release,
     resolve: { alias: { '@shared': resolve('src/shared') } },
   },
   renderer: {

@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import { testEnv, testing } from '../platform/testMode';
 import { busEventFromPr, type EventBus } from '../agents/events';
 import type { Proposals } from '../autonomy/proposals';
 import type { ClaudeCliBackend } from '../backends/claude-cli';
@@ -59,7 +60,7 @@ function wirePrMonitor(d: { core: Core; gh: GhClient; bus: EventBus; notifier: N
     },
     // Test builds (smoke) don't add repos or scan the home folder unless asked.
     onRepos: (slugs) => {
-      if (process.env.BRIAN_TEST !== '1' || process.env.BRIAN_REPO_DISCOVERY === '1') void discoverRepos(slugs);
+      if (!testing() || testEnv('BRIAN_REPO_DISCOVERY') === '1') void discoverRepos(slugs);
     },
   });
 

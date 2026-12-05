@@ -136,7 +136,7 @@ The default checks always run. Each flag adds an area; flags can be combined.
 | `--agent-minutes` | An agent on a literal every-minute schedule. Adds about three minutes. | Nothing extra. |
 | `--github` | The PRs tab against your real GitHub account: team members, one poll, badges compared with `gh pr view`, and one small review. | `gh` logged in; `claude` logged in; `BRIAN_SMOKE_GH_TEAM=org/team` and `BRIAN_SMOKE_GH_TEAMMATE=login`. Reads your real PRs and spends a little on one review turn. Posts nothing. |
 | `--live` | Adds real model turns to whichever areas run: chat across accounts and failover in the default suite, the conflict agent with `--gh-events`, a full pipeline with `--pipeline`, an investigation and a fix with `--oncall`. | `claude` and `codex` logged in on their default logins. Spends real usage on small turns. Repositories and PRs are still local fakes. |
-| `--app <path>` | Runs the same checks against a packaged build, for example `dist/mac-arm64/Brian.app/Contents/MacOS/Brian`, instead of `out/main/index.js`. | A build from `npm run dist`. A step that stores a secret can stall on the first macOS Keychain prompt. |
+| `--app <path>` | Runs the same checks against a packaged build, for example `dist/mac-arm64/Brian.app/Contents/MacOS/Brian`, instead of `out/main/index.js`. | A packaged build that still has the test hooks; `npm run dist` removes them (see [Release builds](#release-builds)). A step that stores a secret can stall on the first macOS Keychain prompt. |
 
 `--github` and `--live` are the only modes that use real accounts. The team and teammate for
 `--github` come from the environment so that nothing personal is committed.
@@ -265,12 +265,15 @@ block used what it returned.
 ## Environment variables
 
 Brian reads the variables below. Those marked "test builds" are ignored unless `BRIAN_TEST=1`, so
-they cannot redirect a normal run. A new test switch must follow the same rule.
+they cannot redirect a normal run, and they are not in a release build at all (see
+[Release builds](#release-builds)). A new test switch must follow the same rule: read it with
+`testEnv('BRIAN_…')` or guard it with `testing()`, both in `src/main/platform/testMode.ts`, and
+never from `process.env` directly. `test/testMode.test.ts` fails on a switch read anywhere else.
 
 | Variable | When read | Effect |
 | --- | --- | --- |
 | `BRIAN_USER_DATA` | Always | Use this folder as the data folder instead of `~/Library/Application Support/Brian/`. |
-| `BRIAN_TEST` | Always | `1` marks a test build: enables the switches below and the `__harnessTest` hooks, and turns off the brain's background work and repository discovery unless asked for. |
+| `BRIAN_TEST` | Builds from source | `1` marks a test build: enables the switches below and the `__harnessTest` hooks, and turns off the brain's background work and repository discovery unless asked for. |
 | `BRIAN_ONBOARDING` | Test builds | `skip` keeps the setup wizard from opening by itself. |
 | `BRIAN_BRAIN_BACKGROUND` | Test builds | `1` runs the brain's background work (digests, episodic notes, briefs) as a normal build would. |
 | `BRIAN_REPO_DISCOVERY` | Test builds | `1` allows repository discovery, which scans the real home folder for clones. |
@@ -280,9 +283,21 @@ they cannot redirect a normal run. A new test switch must follow the same rule.
 | `BRIAN_NEWRELIC_URL` | Test builds | The NerdGraph endpoint. |
 | `BRIAN_AWS_BIN` | Test builds | Path to use for the `aws` command-line tool. |
 | `BRIAN_NO_RELAUNCH` | Test builds | `1` makes a full reset exit without relaunching, because Playwright cannot follow a relaunch. |
-| `BRIAN_GH_BIN` | Always | Path to use for `gh`. Meant for tests only; note that it is not limited to test builds. |
-| `BRIAN_PRICES_BUNDLE` | Always | Path to a price table to use instead of the shipped one. Meant for tests only; also not limited to test builds. |
+| `BRIAN_GH_BIN` | Test builds | Path to use for `gh`. |
+| `BRIAN_PRICES_BUNDLE` | Test builds | Path to a price table to use instead of the shipped one. |
 | `BRIAN_MCP_TOKEN_FILE` | Internal | Set by Brian for its own MCP server process; names the file holding that turn's token. Not for manual use. |
 
 Read by the suite, not by the app: `BRIAN_FAKE_GH_STATE` (the fake `gh`'s state file), and
 `BRIAN_SMOKE_GH_TEAM` and `BRIAN_SMOKE_GH_TEAMMATE` (the `--github` mode).
+
+### Release builds
+
+`npm run dist` builds with `BRIAN_RELEASE=1`. That sets the compile-time constant
+`__BRIAN_RELEASE__`, which makes `testing()` and `testEnv()` constant, so the bundler drops the
+test hooks, every switch above marked "test builds" and the development page address
+(`ELECTRON_RENDERER_URL`) from the built files. `scripts/check-release.mjs` then reads `out/` and
+stops the packaging if a `BRIAN_*` name other than `BRIAN_USER_DATA` and `BRIAN_MCP_TOKEN_FILE`,
+`__harnessTest` or `ELECTRON_RENDERER_URL` is still there.
+
+A release build therefore cannot run the smoke suite. To run the suite against a packaged app with
+`--app`, package a normal build: `npm run build && npx electron-builder --mac --dir`.

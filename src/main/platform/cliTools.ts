@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { testEnv } from './testMode';
 import { realpath } from 'node:fs/promises';
 import type { ToolId, ToolInfo } from '@shared/types';
 import { cliBaseEnv, which } from './shellEnv';
@@ -150,7 +151,7 @@ export async function toolVersions(path: string, recentErrors: string[] = [], fe
   return Promise.all(
     TOOLS.map(async (t): Promise<ToolInfo> => {
       const channelsP = t.npm ? fetchChannels(t.npm, fetchImpl) : Promise.resolve(null);
-      const override = t.id === 'gh' ? process.env.BRIAN_GH_BIN : undefined;
+      const override = t.id === 'gh' ? testEnv('BRIAN_GH_BIN') : undefined;
       const bin = override || (await which(t.command, path));
       const base = { id: t.id, label: t.label, usedFor: t.usedFor, install: t.install };
       const none = { latest: null, stable: null, newer: null, channel: null, note: null };

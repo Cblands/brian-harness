@@ -1,4 +1,5 @@
 import { app } from 'electron';
+import { testEnv } from '../platform/testMode';
 import { ONCALL_SYSTEM_NAME } from '@shared/oncall';
 import type { AgentScheduler } from '../agents/scheduler';
 import type { CheapModel } from '../brain/cheap';
@@ -29,7 +30,7 @@ function wireOnboarding(d: { core: Core; github: GitHubPrMonitor; onCallMonitor:
     tracker,
     firstRunPending: () => !repos.settings.get('first_run_choice') && repos.accounts.list().length === 0,
     // Smoke phases that aren't about setup start on the Inbox (test builds only).
-    autoOpenDisabled: process.env.BRIAN_TEST === '1' && process.env.BRIAN_ONBOARDING === 'skip',
+    autoOpenDisabled: testEnv('BRIAN_ONBOARDING') === 'skip',
     connected: () => {
       const s = onCallMonitor.settings();
       const gs = github.status();
@@ -48,7 +49,7 @@ function wireOnboarding(d: { core: Core; github: GitHubPrMonitor; onCallMonitor:
     return {
       claude: claude ?? null,
       codex: codex ?? null,
-      gh: process.env.BRIAN_GH_BIN || (ghBin ?? null),
+      gh: testEnv('BRIAN_GH_BIN') || (ghBin ?? null),
       aws: aws ?? null,
       awsProfiles: listAwsProfileDetails(),
     };
@@ -95,7 +96,7 @@ function wireReset(d: {
           /* already closed */
         }
         // The smoke relaunches the app itself (Playwright can't follow app.relaunch).
-        if (!(process.env.BRIAN_TEST === '1' && process.env.BRIAN_NO_RELAUNCH === '1')) app.relaunch();
+        if (testEnv('BRIAN_NO_RELAUNCH') !== '1') app.relaunch();
         app.exit(0);
       })();
     }, 150);

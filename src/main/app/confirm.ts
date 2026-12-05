@@ -1,4 +1,5 @@
 import { dialog, type BrowserWindow } from 'electron';
+import { testing } from '../platform/testMode';
 import type { Confirm, Confirmation } from '../platform/confirm';
 
 /**
@@ -17,7 +18,7 @@ export function createConfirm(d: { focusedMain(): BrowserWindow | null }): {
   const asked: (Confirmation & { at: number })[] = [];
   const answer = { yes: true };
   const confirm: Confirm = async (c) => {
-    if (process.env.BRIAN_TEST === '1') {
+    if (testing()) {
       asked.push({ ...c, at: Date.now() });
       return answer.yes;
     }

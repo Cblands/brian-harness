@@ -118,6 +118,11 @@ was planned but not built is in [roadmap.md](roadmap.md).
   endpoints or skip onboarding are ignored otherwise. Test builds also do not run brain background
   work or repository discovery unless asked, so a test never uses a real login, scans the home
   folder or calls GitHub behind the user's back.
+- **Release builds do not contain the test switches.** A check of `BRIAN_TEST=1` at run time
+  leaves the hooks in the app, where anything able to set an environment variable for it can turn
+  them on and answer its approval dialogs. `npm run dist` compiles them out with a build-time
+  constant and checks the built files before packaging. `BRIAN_USER_DATA` is kept: it only moves
+  the data folder, and people use it to keep a second profile.
 
 ## Chat, providers and accounts
 

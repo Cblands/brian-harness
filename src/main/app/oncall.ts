@@ -1,4 +1,5 @@
 import { REAL_VERDICTS, type OnCallSettings } from '@shared/oncall';
+import { testEnv } from '../platform/testMode';
 import type { EventBus } from '../agents/events';
 import type { Proposals } from '../autonomy/proposals';
 import type { Digests } from '../brain/digests';
@@ -54,10 +55,10 @@ function wireOnCallAlerts(d: {
     inbox.changed(true);
   };
   // Smoke tests point OpsGenie at e2e/fakes/fake-opsgenie.mjs.
-  const opsgenieBase = process.env.BRIAN_TEST === '1' ? (process.env.BRIAN_OPSGENIE_URL ?? null) : null;
+  const opsgenieBase = testEnv('BRIAN_OPSGENIE_URL') ?? null;
   // …and the Atlassian connection at the same fake (it serves the JSM Operations routes too).
-  const atlassianBase = process.env.BRIAN_TEST === '1' ? (process.env.BRIAN_ATLASSIAN_URL ?? null) : null;
-  const rootlyBase = process.env.BRIAN_TEST === '1' ? (process.env.BRIAN_ROOTLY_URL ?? null) : null;
+  const atlassianBase = testEnv('BRIAN_ATLASSIAN_URL') ?? null;
+  const rootlyBase = testEnv('BRIAN_ROOTLY_URL') ?? null;
   const onCallClients = new Map<string, OnCallProvider>();
   /** One client per connection and credentials (they cache the account name, cloud id, my account id). */
   const onCallProvider = (s: OnCallSettings, purpose: 'read' | 'write'): OnCallProvider | null => {
@@ -164,14 +165,14 @@ function wireLogSources(d: {
     settings: () => onCallMonitor.settings().newRelic,
     apiKey: () => keyedSecrets.get(NEWRELIC_KEY),
     // Smoke tests point NerdGraph at e2e/fakes/fake-newrelic.mjs.
-    url: process.env.BRIAN_TEST === '1' ? (process.env.BRIAN_NEWRELIC_URL ?? null) : null,
+    url: testEnv('BRIAN_NEWRELIC_URL') ?? null,
   });
   // The AWS CLI is the first choice for AWS (same `aws sso login` session as the user's terminal).
   const awsCli = new AwsCliSource({
     envs: () => onCallMonitor.settings().aws,
     shellPath: resolveShellPath,
     // Smoke tests may point at a scripted aws.
-    bin: process.env.BRIAN_TEST === '1' ? (process.env.BRIAN_AWS_BIN ?? null) : null,
+    bin: testEnv('BRIAN_AWS_BIN') ?? null,
     onLogin: (env, needsLogin) => {
       const before = cloudwatch.envHealth().find((e) => e.label === env.label)?.health;
       cloudwatch.setEnvHealth(env.label, needsLogin);

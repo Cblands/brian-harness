@@ -1,4 +1,5 @@
 import type { EventBus } from '../agents/events';
+import { testEnv } from '../platform/testMode';
 import type { Proposals } from '../autonomy/proposals';
 import type { ClaudeCliBackend } from '../backends/claude-cli';
 import type { CodexCliBackend } from '../backends/codex-cli';
@@ -122,7 +123,7 @@ export function wirePipelines(d: {
     },
     afterPush: () => github.poll({ manual: true }),
     // Smoke tests shorten the CI watch's polling.
-    ciPollMs: process.env.BRIAN_TEST === '1' && process.env.BRIAN_CI_POLL_MS ? Number(process.env.BRIAN_CI_POLL_MS) : undefined,
+    ciPollMs: testEnv('BRIAN_CI_POLL_MS') ? Number(testEnv('BRIAN_CI_POLL_MS')) : undefined,
   }));
   void pipeline.start();
 

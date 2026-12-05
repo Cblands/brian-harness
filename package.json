@@ -21,7 +21,7 @@
     "test": "ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs run",
     "smoke": "npm run build && node e2e/smoke.mjs out-smoke",
     "rebuild": "electron-rebuild -f -w better-sqlite3",
-    "dist": "node scripts/bump-version.mjs && electron-vite build && electron-builder --mac",
+    "dist": "node scripts/bump-version.mjs && BRIAN_RELEASE=1 electron-vite build && node scripts/check-release.mjs && electron-builder --mac",
     "postinstall": "npm run rebuild",
     "icon": "ELECTRON_RUN_AS_NODE= electron scripts/build-icon.mjs"
   },

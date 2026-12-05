@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { testEnv } from '../platform/testMode';
 import { ulid } from 'ulid';
 import type { ReviewAgentDeps } from '../github/reviewAgent';
 import type { Inbox } from '../inbox/inbox';
@@ -68,8 +69,7 @@ export function wireMcpClients(d: { core: Core; tools: ToolRegistry; notifier: N
     registry: tools,
     secrets: keyedSecrets,
     // Smoke tests stand in for the browser: follow the authorization redirect directly.
-    openExternal: (url) =>
-      process.env.BRIAN_TEST === '1' && process.env.BRIAN_OAUTH_AUTOAPPROVE === '1' ? void fetch(url).catch(() => {}) : void openExternalSafe(url),
+    openExternal: (url) => (testEnv('BRIAN_OAUTH_AUTOAPPROVE') === '1' ? void fetch(url).catch(() => {}) : void openExternalSafe(url)),
     notifier,
     shellPath: resolveShellPath,
     onChanged: () => {

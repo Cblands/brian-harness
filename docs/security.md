@@ -360,16 +360,22 @@ process's own dialog, and each clear writes an audit record. See
 
 ## Environment variables
 
-Brian reads three environment variables in every build:
+A build made with `npm run dist` reads one environment variable of its own:
 
 | Variable | Effect |
 | --- | --- |
 | `BRIAN_USER_DATA` | Uses another folder as the data folder |
-| `BRIAN_GH_BIN` | Runs this program in place of the `gh` found on your `PATH` |
-| `BRIAN_PRICES_BUNDLE` | Reads model prices from this file in place of the bundled one |
 
-The other switches the test suite uses, which replace the on-call and New Relic endpoints and the
-AWS CLI program, shorten polling and approve OAuth sign-in without a browser, are read only when
-the app is started with `BRIAN_TEST=1`.
+Anyone who can set it can already start any program as you, so it gives nothing away. Brian also
+sets `BRIAN_MCP_TOKEN_FILE` for its own MCP server process; it is not an option.
+
+The test suite uses more switches. They replace the `gh` and AWS programs, the on-call and New
+Relic endpoints and the price table, shorten polling, approve OAuth sign-in without a browser,
+answer the approval and file dialogs, and expose the `__harnessTest` hooks that read and change
+the main process. In a build from source (`npm run dev`, `npm run build`) they are read only when
+the app is started with `BRIAN_TEST=1`. A release build does not contain them: it is compiled with
+a flag that removes the code, the names of the switches and the development page address, and
+`npm run dist` stops before packaging if any of them is still in the built files
+(`scripts/check-release.mjs`). Starting a release with `BRIAN_TEST=1` changes nothing.
 
 A threat model will be added to this page.
