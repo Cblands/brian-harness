@@ -230,15 +230,17 @@ in any of these runs becomes a proposal, as described above.
 | Conflict resolution | `claude` in a worktree | Read, Edit, Write, Glob, Grep, and Brian's git tools `repo_changes`, `repo_log`, `repo_show` and `repo_blame`. No shell. 20-minute limit. The push is a separate, gated step. |
 | Fix planning | `claude` or `codex` over the mapped checkouts | Read, Glob and Grep only on Claude; commands in a sandbox that reads those checkouts on Codex. 20-minute limit. |
 
-An agent run in a checkout or worktree, and every setup, test and lint command of a repository,
-starts with a short list of variables from Brian's environment and nothing else: the ones that say
-where things are (`PATH`, `HOME`, `TMPDIR`, `SHELL`), the locale, the certificate files to trust,
-the proxy, the folders of the version managers (`NVM_DIR`, `PYENV_ROOT`, `CARGO_HOME` and the
-like) and Brian's own git settings. The list is in `src/main/platform/shellEnv.ts`. A token, a
-database address or a cloud profile that happens to be in your shell is therefore not there for a
-test script to read, whatever it is called, and a listed variable whose value has the shape of a
-key is dropped as well. The code in a checkout is someone else's, and a test script can read its
-environment. Brian's own `gh`, `git` and `aws` calls keep the full environment.
+An agent run in a checkout or worktree, a Codex chat turn, and every setup, test and lint command of
+a repository, starts with a short list of variables from Brian's environment and nothing else: the
+ones that say where things are (`PATH`, `HOME`, `TMPDIR`, `SHELL`), the locale, the certificate
+files to trust, the proxy, the folders of the version managers (`NVM_DIR`, `PYENV_ROOT`,
+`CARGO_HOME` and the like) and Brian's own git settings. The list is in
+`src/main/platform/shellEnv.ts`. A token, a database address or a cloud profile that happens to be
+in your shell is therefore not there for a test script to read, whatever it is called, and a listed
+variable whose value has the shape of a key is dropped as well. The code in a checkout is someone
+else's, and a test script can read its environment. A Codex chat turn is on the list because Codex
+keeps its command tool when the account has skills, and a chat reads web pages and tool output.
+Brian's own `gh`, `git` and `aws` calls keep the full environment.
 
 A write tool given to a pipeline stage is held to that stage's autonomy limit, like the stage's
 own writes. One agent has at most 20 runs started or waiting; events past that are not queued.

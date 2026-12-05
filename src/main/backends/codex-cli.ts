@@ -290,7 +290,9 @@ export class CodexCliBackend implements ChatBackend {
       procs: this.ctx.procs,
       command: bin,
       args: codexArgs(req, { cwd: this.ctx.cliWorkDir, skillsDir: hasSkills ? skillsDir : null }),
-      env: codexMcpEnv(await this.env(req.account), req.mcp),
+      // A chat reads web pages and tool output, and with skills Codex keeps its command tool: the turn gets the
+      // same named list of variables an agent does, not everything in Brian's environment.
+      env: codexMcpEnv(envForUntrustedCode(await this.env(req.account)), req.mcp),
       cwd: this.ctx.cliWorkDir,
       stdin: prompt,
       signal,

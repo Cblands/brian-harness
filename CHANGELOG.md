@@ -257,6 +257,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   `~/.local/share` and `~/.local/state` hold other programs' data: shell history (fish, atuin),
   editor state, tokens. Now only `~/.local/bin`, `~/.local/lib` and the folders of the tools
   that `~/.local/bin` links to are opened.
+- **A Codex chat turn gets the named list of variables too**: a chat turn on a Codex account
+  started with Brian's whole environment. When the account has skills Codex keeps its command
+  tool for that turn, in a sandbox without network, so text the chat had read (a web page, a
+  tool's output) could have a command print a token from your shell into the conversation. Chat
+  turns now get the same variables as agent runs.
 ### Added
 - **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
   usage record and every agent and pipeline run and never deleted one, so the database grew with

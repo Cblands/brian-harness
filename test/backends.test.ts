@@ -1,10 +1,13 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { describe, expect, it } from 'vitest';
 import type { Message, StreamEvent } from '@shared/types';
 import { anthropicErrorEvent } from '../src/main/backends/anthropic-api';
 import { ClaudeStreamParser, agentToolEvents, claudeAgentArgs, claudeArgs } from '../src/main/backends/claude-cli';
-import { CodexStreamParser, codexArgs, codexMcpEnv } from '../src/main/backends/codex-cli';
+import { CodexCliBackend, CodexStreamParser, codexArgs, codexMcpEnv } from '../src/main/backends/codex-cli';
 import { directLoopback } from '../src/main/platform/shellEnv';
 import { runNdjson } from '../src/main/backends/cliRunner';
 import { classifyErrorText } from '../src/main/backends/errors';
@@ -173,6 +176,36 @@ describe('codex stream parser', () => {
     // A turn with no tools gets no token.
     expect(codexMcpEnv({ PATH: '/usr/bin' }, { ...mcp, tools: [] })).toEqual({ PATH: '/usr/bin' });
     expect(codexMcpEnv({ PATH: '/usr/bin' }, null)).toEqual({ PATH: '/usr/bin' });
+  });
+
+  it('a Codex chat turn gets the named variables, not everything in Brian’s environment', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'brian-codex-env-'));
+    // A stand-in for codex that answers with the names of the variables it was started with.
+    const names = `$(env | cut -d= -f1 | tr '\\n' ' ')`;
+    writeFileSync(
+      join(dir, 'codex'),
+      `#!/bin/sh\ncat >/dev/null\nprintf '{"type":"item.completed","item":{"id":"i","type":"agent_message","text":"%s"}}\\n' "${names}"\n`,
+      { mode: 0o755 },
+    );
+    process.env.ACME_DATABASE_URL = 'postgres://acme.test/db';
+    try {
+      const backend = new CodexCliBackend({
+        userDataDir: join(dir, 'data'),
+        cliWorkDir: dir,
+        procs: new ProcessRegistry(),
+        shellPath: async () => `${dir}:/bin:/usr/bin`,
+        knownModels: () => [],
+      });
+      let text = '';
+      const mcp = { url: 'http://127.0.0.1:51234/mcp', token: 'b'.repeat(64), configFile: join(dir, 'mcp.json'), tools: ['brain_search'] };
+      for await (const e of backend.stream(req({ mcp }), new AbortController().signal)) if (e.type === 'text_delta') text += e.text;
+      const got = text.trim().split(' ');
+      expect(got).toEqual(expect.arrayContaining(['PATH', 'CODEX_HOME', 'BRIAN_MCP_TOKEN']));
+      expect(got).not.toContain('ACME_DATABASE_URL');
+    } finally {
+      delete process.env.ACME_DATABASE_URL;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('a proxy named in the environment is not put between a CLI and Brian’s own server', () => {
