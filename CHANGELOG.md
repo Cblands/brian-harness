@@ -371,6 +371,9 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   sent a request to Brian's tool server, the read of that request failed with nothing to catch
   it. Such a request is now answered with an error or dropped. An MCP server whose connection
   cannot even start no longer stays at "connecting".
+- **The pipeline drawer names accounts as they are now**: it read the account list once per
+  drawing and did not follow it, so a drawer opened before the accounts had loaded, or kept open
+  while one was renamed, showed "deleted account" or the old name.
 
 ## [0.10.0] - 2026-11-10
 ### Added

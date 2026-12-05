@@ -68,7 +68,7 @@ export function RunControls({
 
 /** A PR's pipeline runs: the stage timeline with models, costs and links to every artifact. */
 export function PipelineDrawer({ prId, title, onClose }: { prId: string; title: string; onClose(): void }) {
-  const { showError, navigate } = useData('showError', 'navigate');
+  const { showError, navigate, accounts } = useData('showError', 'navigate', 'accounts');
   const { data } = useIpcQuery('pipelineRuns:forPr', { args: { prId }, on: 'pipelines:changed', onError: showError });
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -76,7 +76,6 @@ export function PipelineDrawer({ prId, title, onClose }: { prId: string; title: 
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
-  const { accounts } = useData.getState();
   const label = (id: string | null) => (id ? (accounts.find((a) => a.id === id)?.label ?? 'deleted account') : null);
 
   return (
