@@ -245,6 +245,10 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   finding counted, including one a validator added after reading reviewers' comments or one made
   from a CI log, so text from outside could name `package.json` and let the fix repoint
   `npm test`. Those files are now let through only by a finding of the review itself.
+- **A turn's tools close with the turn**: Brian's tool server checked a request's token when the
+  request arrived. A request that arrived just before its turn ended, and whose body came after,
+  still ran its tool, with the ended turn's permissions. The server now checks again before it
+  calls anything.
 - **Your own Claude Code settings cannot widen where an agent writes**: Brian passes an agent
   run one Edit and Write rule per working folder, but your Claude Code settings load for the run
   as well and allow rules add up, so an `Edit` rule without a path there let an agent write

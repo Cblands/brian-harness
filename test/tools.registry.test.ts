@@ -193,6 +193,40 @@ describe("Brian's MCP server", () => {
     }
   }, 20_000);
 
+  it('a request let in before the turn ended calls no tool after it', async () => {
+    const { reg } = setup();
+    let ran = 0;
+    reg.register({
+      name: 'probe',
+      description: 'p',
+      inputSchema: z.object({}),
+      readOnly: true,
+      source: 'brian',
+      run: async () => `ran ${++ran}`,
+    });
+    const bridge = new McpBridge({ registry: reg, dir: join(mkdtempSync(join(tmpdir(), 'brian-mcp-')), 'tokens') });
+    const session = await bridge.session(chat, ['probe']);
+    const body = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"probe","arguments":{}}}';
+    const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${session.launch.token}` };
+    // The headers and half the body arrive while the turn runs; the rest after it ended.
+    const status = await new Promise<number>((done, fail) => {
+      const req = request(session.launch.url, { method: 'POST', headers: { ...headers, 'content-length': String(body.length) } }, (res) => {
+        res.resume();
+        done(res.statusCode ?? 0);
+      });
+      req.on('error', fail);
+      req.write(body.slice(0, 20), () =>
+        setTimeout(() => {
+          session.close();
+          req.end(body.slice(20));
+        }, 50),
+      );
+    });
+    expect(status).toBe(401);
+    expect(ran).toBe(0);
+    bridge.stop();
+  }, 20_000);
+
   it('answers only a local client that holds the turn’s token', async () => {
     const { bridge, session } = await open(['brain_search']);
     const { url, token } = session.launch;

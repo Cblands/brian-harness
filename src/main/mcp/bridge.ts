@@ -20,6 +20,8 @@ interface Session {
   /** Calls made so far, and how many the turn may make (null: no limit of the bridge's own). */
   calls: number;
   maxCalls: number | null;
+  /** Set when the turn ended. A request that was let in before that finds it here. */
+  closed: boolean;
 }
 
 /** The MCP SDK's server half is loaded by the first request, not when the app starts (docs/architecture.md, "Startup"). */
@@ -94,7 +96,10 @@ export class McpBridge {
   }
 
   stop(): void {
-    for (const s of this.sessions.values()) rmSync(s.file, { force: true });
+    for (const s of this.sessions.values()) {
+      s.closed = true;
+      rmSync(s.file, { force: true });
+    }
     this.sessions.clear();
     this.server?.close();
     this.server = null;
@@ -111,10 +116,12 @@ export class McpBridge {
     const url = `http://127.0.0.1:${this.port}/mcp`;
     const file = join(this.deps.dir, `${randomBytes(8).toString('hex')}.json`);
     writeFileSync(file, JSON.stringify({ mcpServers: { brian: { type: 'http', url, headers: { Authorization: `Bearer ${token}` } } } }), { mode: 0o600 });
-    this.sessions.set(token, { ctx, tools: new Set(tools), file, calls: 0, maxCalls });
+    const session: Session = { ctx, tools: new Set(tools), file, calls: 0, maxCalls, closed: false };
+    this.sessions.set(token, session);
     return {
       launch: { url, token, configFile: file, tools },
       close: () => {
+        session.closed = true;
         this.sessions.delete(token);
         rmSync(file, { force: true });
       },
@@ -145,6 +152,8 @@ export class McpBridge {
       return send(400, 'bad json');
     }
     const sdk = await loadSdk();
+    // The token was good when the request came in. The turn may have ended while its body was read.
+    if (session.closed) return send(401, 'unknown or expired token');
     const server = this.mcpServer(session, sdk);
     const transport = new sdk.StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on('close', () => void server.close());
@@ -162,11 +171,13 @@ export class McpBridge {
     }));
     server.setRequestHandler(sdk.CallToolRequestSchema, async (req) => {
       const { name } = req.params;
-      const r = !session.tools.has(name)
-        ? { output: `Tool ${name} is not enabled for this turn`, isError: true }
-        : session.maxCalls !== null && ++session.calls > session.maxCalls
-          ? { output: `Tool call limit (${session.maxCalls}) reached for this turn; answer with what you have.`, isError: true }
-          : await this.deps.registry.call(name, req.params.arguments ?? {}, session.ctx);
+      const r = session.closed
+        ? { output: 'This turn has ended; its tools are closed.', isError: true }
+        : !session.tools.has(name)
+          ? { output: `Tool ${name} is not enabled for this turn`, isError: true }
+          : session.maxCalls !== null && ++session.calls > session.maxCalls
+            ? { output: `Tool call limit (${session.maxCalls}) reached for this turn; answer with what you have.`, isError: true }
+            : await this.deps.registry.call(name, req.params.arguments ?? {}, session.ctx);
       return { content: [{ type: 'text' as const, text: r.output }], isError: r.isError };
     });
     return server;
