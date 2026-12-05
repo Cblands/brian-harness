@@ -1,5 +1,5 @@
 import { AUTONOMY_LABELS, autonomyRank } from '@shared/autonomy';
-import { HISTORY_DAYS_DEFAULT, historyLabel } from '@shared/retention';
+import { historyDays, historyLabel } from '@shared/retention';
 import type { InvokeChannel } from '@shared/ipc';
 import { oneLine } from '@shared/untrusted';
 import type { Repos } from '../db/repos/index';
@@ -183,8 +183,8 @@ export function ipcConfirmations(
       };
     },
     'retention:set': (r) => {
-      const stored = repos.settings.get('history_days');
-      const cur = stored === null || stored === '' ? HISTORY_DAYS_DEFAULT : Number(stored);
+      // Read the way the clean-up reads it: a stored value that makes no sense is a year there, and must be one here.
+      const cur = historyDays(repos.settings.get('history_days'));
       // Keeping more deletes nothing. 0 is "forever", the longest there is.
       if (r.days === 0 || (cur !== 0 && r.days >= cur)) return null;
       return {

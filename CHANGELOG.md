@@ -355,6 +355,9 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
 - **A wrong date on the Mac does not empty the history**: the daily clean-up deletes by age, so a
   clock set years ahead aged every record out at once. A clean-up that finds the clock more than
   a week past the previous one now waits a day and looks again.
+- **Shortening the history period always asks**: the dialog compared the new period with the
+  stored one as written, while the clean-up reads a stored value that makes no sense as a year.
+  With such a value, choosing 90 days deleted nine months of history without the question.
 
 ## [0.10.0] - 2026-11-10
 ### Added

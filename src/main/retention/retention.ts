@@ -1,4 +1,4 @@
-import { HISTORY_DAYS_DEFAULT, HISTORY_DAYS_MIN, type RetentionCounts, type RetentionInfo } from '@shared/retention';
+import { historyDays, type RetentionCounts, type RetentionInfo } from '@shared/retention';
 import type { Repos } from '../db/repos/index';
 import { periodStart } from '../usage/usage';
 
@@ -32,9 +32,7 @@ export class Retention {
 
   /** The period in days; 0 keeps everything. A stored value that makes no sense counts as the default. */
   days(): number {
-    const stored = this.repos.settings.get('history_days');
-    const days = stored === null || stored === '' ? HISTORY_DAYS_DEFAULT : Number(stored);
-    return Number.isInteger(days) && (days === 0 || days >= HISTORY_DAYS_MIN) ? days : HISTORY_DAYS_DEFAULT;
+    return historyDays(this.repos.settings.get('history_days'));
   }
 
   info(): RetentionInfo {

@@ -181,5 +181,9 @@ describe('history retention', () => {
     repos.settings.set('history_days', '0');
     expect(ask(730)?.message).toBe('Delete history older than 2 years?');
     expect(ask(730)?.detail).toContain('It is Forever now.');
+    // A stored value the clean-up reads as a year is a year here too: 90 days is shorter, though more than 3.
+    repos.settings.set('history_days', '3');
+    expect(ask(90)?.detail).toContain('It is 1 year now.');
+    expect(ask(365)).toBeNull();
   });
 });

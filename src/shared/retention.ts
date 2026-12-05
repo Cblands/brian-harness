@@ -5,6 +5,12 @@ export const HISTORY_DAYS_MIN = 30;
 /** The choices Settings › General offers (0: keep everything). */
 export const HISTORY_DAYS_OPTIONS = [90, 365, 730, 0] as const;
 
+/** The period a stored `history_days` value stands for. One that makes no sense counts as the default. */
+export function historyDays(stored: string | null): number {
+  const days = stored === null || stored === '' ? HISTORY_DAYS_DEFAULT : Number(stored);
+  return Number.isInteger(days) && (days === 0 || days >= HISTORY_DAYS_MIN) ? days : HISTORY_DAYS_DEFAULT;
+}
+
 /** What one clean-up deleted, in rows. */
 export interface RetentionCounts {
   events: number;
