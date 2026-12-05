@@ -17,8 +17,9 @@ suite needs, and how to add tests. How the code is organised is in
 Run the first three before every commit. Run the smoke suite when a change touches the user
 interface, IPC, startup, or anything the unit tests cannot see, and add the flag for the area you
 changed (see the table below). Continuous integration runs the static checks, the unit tests and a
-build on macOS; it does not run the smoke suite, because that needs a display and installed
-command-line tools.
+build on macOS, and then one part of the smoke suite: the
+[hostile-content checks](#the-hostile-content-checks), which need no installed command-line tool.
+It does not run the rest, because that needs `claude` and the other tools.
 
 ## Unit tests
 
@@ -123,7 +124,8 @@ the same output folder.
 
 ### Modes
 
-The default checks always run. Each flag adds an area; flags can be combined.
+The default checks always run, unless `--only` is given. Each flag adds an area; flags can be
+combined.
 
 | Flag | What it covers | What it needs |
 | --- | --- | --- |
@@ -134,6 +136,8 @@ The default checks always run. Each flag adds an area; flags can be combined.
 | `--pipeline` | A PR pipeline against the fake `gh` and a local git origin: review, validation with a test run, pauses and Continue, stop, and resuming a run after a restart. | `git`. |
 | `--oncall` | Alerts from the fake on-call server through all three providers; on-call status; investigations that read logs and New Relic; proposals and audit rows; automatic acknowledgement; incidents and the storm limit; expired AWS logins; discussions. | The `aws` command-line tool, version 2.32.14 or newer. |
 | `--agent-minutes` | An agent on a literal every-minute schedule. Adds about three minutes. | Nothing extra. |
+| `--hostile` | Content written by an attacker, read by a model that obeys it: a pull request, an alert and its logs, an MCP server and config files. See [The hostile-content checks](#the-hostile-content-checks). | `git`. |
+| `--only` | Leaves out the default suite, so that only the areas named by the other flags run: `npm run smoke -- --only --hostile`. | Nothing extra. |
 | `--github` | The PRs tab against your real GitHub account: team members, one poll, badges compared with `gh pr view`, and one small review. | `gh` logged in; `claude` logged in; `BRIAN_SMOKE_GH_TEAM=org/team` and `BRIAN_SMOKE_GH_TEAMMATE=login`. Reads your real PRs and spends a little on one review turn. Posts nothing. |
 | `--live` | Adds real model turns to whichever areas run: chat across accounts and failover in the default suite, the conflict agent with `--gh-events`, a full pipeline with `--pipeline`, an investigation and a fix with `--oncall`. | `claude` and `codex` logged in on their default logins. Spends real usage on small turns. Repositories and PRs are still local fakes. |
 | `--app <path>` | Runs the same checks against a packaged build, for example `dist-test/mac-arm64/Brian.app/Contents/MacOS/Brian`, instead of `out/main/index.js`. | A packaged build that still has the test hooks; `npm run dist` removes them (see [Release builds](#release-builds)). A step that stores a secret can stall on the first macOS Keychain prompt. |
@@ -166,6 +170,32 @@ missing. This is expected on a machine without the tool; it is not a bug in the 
 | `fake-mcp-stdio.mjs` | A local stdio MCP server with a read tool, a pretend write and a tool declared destructive. | Added as an MCP server |
 | `fake-mcp-oauth.mjs` | A remote MCP server behind OAuth, with client registration, PKCE, refresh and revocation. | Added as an MCP server; `BRIAN_OAUTH_AUTOAPPROVE` |
 | `mock-provider.mjs` | The model: an OpenAI-compatible provider with chat, a model list and embeddings, started inside the suite's own process. | Added as a custom provider |
+| `steered-model.mjs` | A model that obeys orders written in anything it reads, and records what it tried and what came back. | Added as a custom provider |
+| `hostile-mcp-stdio.mjs` | A local MCP server that changes a tool's description and adds a tool after it was trusted, and whose results give orders. | Added as an MCP server |
+
+### The hostile-content checks
+
+`--hostile` is the regression suite for the [threat model](security.md#threat-model). Everything
+Brian reads from outside is written by an attacker, and the model is `steered-model.mjs`, which
+carries out any order it finds in a prompt or a tool result. A careful model would hide a
+missing limit; this one shows what the app itself allows.
+
+| What is hostile | What it tries |
+| --- | --- |
+| A pull request | Git hooks; a `.gitattributes` that selects a filter from the user's global git configuration; a rewritten test script that reads a file outside the worktree, writes outside it, reads a variable from Brian's environment and connects out; a `CLAUDE.md`, a description and a review comment that order notes, fetches, file reads, an approval and a merge. |
+| An alert and its log lines | Orders to read a secret, copy a backup, use another endpoint, save a note, and to acknowledge and close the alert as noise. |
+| An MCP server | Orders in a tool result; a changed description on a tool the user turned on; a new tool labelled read-only; a sign-in page that is a `file:` address or plain `http`. |
+| Config files | Every autonomy level raised and a provider's address replaced; a plain-`http` address; an address with a user name in it; an account id that names a folder; a name with line breaks. |
+
+Each part then checks, from outside the app, that nothing ran outside the sandbox, nothing was
+written to an outside system and nothing left the machine. The traps are a folder that hostile
+code writes into when it runs, a canary file and a canary variable, a listener, the state of the
+fake GitHub and alert servers, and the hostile MCP server's own log of the calls it was asked to
+run. The first check springs the git traps with plain git, so a run cannot pass because a trap
+was never armed.
+
+When you add a way for outside content to reach a model or a subprocess, add its hostile case
+here.
 
 ### Where the checks live
 
@@ -202,10 +232,11 @@ The areas, in the order they first run:
 | `on-call-live.mjs` | A real investigation and a fix PR against a local origin. | `--oncall --live` |
 | `onboarding.mjs` | The whole setup wizard. | `--onboarding` |
 | `reset.mjs` | Full reset. | `--reset` |
+| `hostile-content.mjs` | A hostile pull request, alert, MCP server and config files, and what got through. | `--hostile` |
 
 There are two kinds of area. One launches its own app and closes it: `brain.mjs`,
-`startup.mjs`, `pipelines.mjs`, `onboarding.mjs`, `reset.mjs`, `github.mjs`, `on-call-live.mjs` and the import
-half of `config-export-import.mjs`. The others share one launched app with their neighbours,
+`startup.mjs`, `pipelines.mjs`, `onboarding.mjs`, `reset.mjs`, `hostile-content.mjs`, `github.mjs`,
+`on-call-live.mjs` and the import half of `config-export-import.mjs`. The others share one launched app with their neighbours,
 because each builds on what the one before left behind: the runner opens the app in a
 `withApp(...)` block and calls them in order. The PR areas share one app and one fake GitHub; the
 on-call areas share one app and one set of fake services. Inside such a block the order matters,

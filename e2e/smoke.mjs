@@ -8,8 +8,9 @@
 // --github is given. docs/testing.md describes the flags and what each one needs.
 //
 // The checks live in e2e/areas/, one file per feature. This file only decides the order: the
-// default areas first, then one block per flag. Areas inside a withApp() block share one launched
-// app, in the order written; what a later area needs from an earlier one is passed on by name.
+// default areas first (left out with --only), then one block per flag. Areas inside a withApp()
+// block share one launched app, in the order written; what a later area needs from an earlier
+// one is passed on by name.
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { agents } from './areas/agents.mjs';
@@ -20,6 +21,7 @@ import { conflicts } from './areas/conflicts.mjs';
 import { investigationDiscussion, prReviewDiscussion } from './areas/discussions.mjs';
 import { firstRun } from './areas/first-run.mjs';
 import { github } from './areas/github.mjs';
+import { hostileContent } from './areas/hostile-content.mjs';
 import { liveChat } from './areas/live.mjs';
 import { metrics } from './areas/metrics.mjs';
 import { modelCatalogue, writeTestPriceBundle } from './areas/model-catalogue.mjs';
@@ -70,6 +72,10 @@ const flags = {
   onboarding: has('--onboarding'),
   // Full reset in its own profile: the dialogs, the restart into an emptied folder, a foreign marker refused.
   reset: has('--reset'),
+  // Hostile content: a pull request, an alert, an MCP server and config files written by an attacker, read by a model that obeys them.
+  hostile: has('--hostile'),
+  // Skip the default suite and run only the areas the other flags name.
+  only: has('--only'),
 };
 // --app: run against a packaged app binary instead of out/main/index.js.
 const appArg = process.argv.indexOf('--app');
@@ -84,50 +90,52 @@ const profile = join(outDir, 'profile');
 const ctx = { outDir, flags, mock, launch, profile, exportPath: join(outDir, 'exported-config.json') };
 
 // ---- The default suite ----
-await withApp('first run and core UI', await launch(profile, { wipe: true, onboarding: true }), async (h) => {
-  const c = { ...ctx, ...h };
-  await firstRun(c);
-  await providersAndModels(c);
-  await settingsPages(c);
-  if (flags.live) await liveChat(c);
-  await configExport(c);
-  await popover(c);
-});
-await configImport(ctx);
-await withApp('metrics and usage sync', await launch(profile, { wipe: true }), async (h) => {
-  const c = { ...ctx, ...h };
-  await metrics(c);
-  await usageSync(c);
-});
-await brain(ctx);
-await expiredProposalAtStartup(ctx);
-{
-  // Chat tools, MCP servers, skills, the model catalogue and agents share one profile and one mock account.
-  const fakeOAuth = await startFakeOAuthMcp();
-  const fakeOpenAI = await startFakeOpenAI({ models: ['fake-listed', 'fake-new-model'] });
-  const env = { BRIAN_OAUTH_AUTOAPPROVE: '1', BRIAN_PRICES_BUNDLE: writeTestPriceBundle(outDir) };
-  await withApp('tools, skills and agents', await launch(join(outDir, 'profile-agents'), { wipe: true, env }), async (h) => {
-    await h.invoke('providers:create', { id: 'mockai', label: 'MockAI', family: 'openai', baseUrl: mock.base });
-    await h.invoke('models:create', {
-      provider: 'mockai',
-      id: 'mock-large',
-      displayName: 'Mock Large',
-      inPrice: 1,
-      outPrice: 1,
-      cacheReadPrice: null,
-      cacheWritePrice: null,
-      contextWindow: null,
-    });
-    const acct = await h.invoke('accounts:create', { provider: 'mockai', kind: 'api', label: 'Mock' });
-    const c = { ...ctx, ...h, acct };
-    await chatTools(c);
-    await mcpServers({ ...c, fakeOAuth });
-    await skills(c);
-    await modelCatalogue({ ...c, fakeOpenAI });
-    await agents(c);
+if (!flags.only) {
+  await withApp('first run and core UI', await launch(profile, { wipe: true, onboarding: true }), async (h) => {
+    const c = { ...ctx, ...h };
+    await firstRun(c);
+    await providersAndModels(c);
+    await settingsPages(c);
+    if (flags.live) await liveChat(c);
+    await configExport(c);
+    await popover(c);
   });
-  fakeOAuth.close();
-  fakeOpenAI.close();
+  await configImport(ctx);
+  await withApp('metrics and usage sync', await launch(profile, { wipe: true }), async (h) => {
+    const c = { ...ctx, ...h };
+    await metrics(c);
+    await usageSync(c);
+  });
+  await brain(ctx);
+  await expiredProposalAtStartup(ctx);
+  {
+    // Chat tools, MCP servers, skills, the model catalogue and agents share one profile and one mock account.
+    const fakeOAuth = await startFakeOAuthMcp();
+    const fakeOpenAI = await startFakeOpenAI({ models: ['fake-listed', 'fake-new-model'] });
+    const env = { BRIAN_OAUTH_AUTOAPPROVE: '1', BRIAN_PRICES_BUNDLE: writeTestPriceBundle(outDir) };
+    await withApp('tools, skills and agents', await launch(join(outDir, 'profile-agents'), { wipe: true, env }), async (h) => {
+      await h.invoke('providers:create', { id: 'mockai', label: 'MockAI', family: 'openai', baseUrl: mock.base });
+      await h.invoke('models:create', {
+        provider: 'mockai',
+        id: 'mock-large',
+        displayName: 'Mock Large',
+        inPrice: 1,
+        outPrice: 1,
+        cacheReadPrice: null,
+        cacheWritePrice: null,
+        contextWindow: null,
+      });
+      const acct = await h.invoke('accounts:create', { provider: 'mockai', kind: 'api', label: 'Mock' });
+      const c = { ...ctx, ...h, acct };
+      await chatTools(c);
+      await mcpServers({ ...c, fakeOAuth });
+      await skills(c);
+      await modelCatalogue({ ...c, fakeOpenAI });
+      await agents(c);
+    });
+    fakeOAuth.close();
+    fakeOpenAI.close();
+  }
 }
 
 // ---- Areas added by a flag ----
@@ -173,6 +181,7 @@ if (flags.oncall) {
 }
 if (flags.onboarding) await onboarding(ctx);
 if (flags.reset) await reset(ctx);
+if (flags.hostile) await hostileContent(ctx);
 mock.close();
 
 process.exit(summary(outDir));

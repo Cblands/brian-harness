@@ -158,6 +158,15 @@ Three things are not on this ladder:
 
 The full list, with the details, is in [Known gaps](known-gaps.md).
 
+### How it is checked
+
+Each limit has unit tests next to its code. On top of them, one end-to-end suite plays the whole
+model against the built app: a pull request, an alert, an MCP server and config files written by
+an attacker, read by a stand-in model that obeys every order it finds. It checks from the outside
+that nothing ran outside the sandbox, nothing was written to an outside system and nothing left
+the machine. It runs in continuous integration and is described in
+[Testing](testing.md#the-hostile-content-checks).
+
 ## What runs on your Mac
 
 Brian is a desktop app with no server of its own. Everything it stores is in one folder,

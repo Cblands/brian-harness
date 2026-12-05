@@ -38,5 +38,9 @@ jobs:
       - run: npm test
       - run: npm run knip
       - run: npm run build
+      # The built app against content written by an attacker and a model that obeys it (docs/testing.md).
+      - name: Hostile-content checks
+        run: node e2e/smoke.mjs out-smoke --only --hostile
+        timeout-minutes: 10
       # Fails on a known vulnerability in anything that ships in the app.
       - run: npm audit --omit=dev --audit-level=high
