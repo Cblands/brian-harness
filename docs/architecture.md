@@ -30,6 +30,10 @@ main  <-- MCP over HTTP on 127.0.0.1, one bearer token per turn ----  claude / c
 main  -- runs -->  gh, git, aws (short-lived commands)
 ```
 
+Only the renderer bundle is minified (about 0.6 MB instead of 1.3 MB): every window parses it
+when it opens. The main and preload bundles are left readable, because they load once and their
+stack traces are what a bug report quotes.
+
 The main window and the menu-bar popover load the same renderer bundle; the popover is the same
 page opened with `#popover` in its URL. Closing the main window hides it, and the app keeps running
 in the menu bar.

@@ -216,6 +216,9 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   statements and 36 ms to 8 and 1.3 ms. A PR poll writes its rows in one transaction. Three
   lookups that read a whole table now use an index: unfinished messages at startup, alerts
   closed in the last day, and the agent runs the Inbox shows.
+- **The window's script is minified**: it shipped as written, 1.29 MB. It is now 0.60 MB, and
+  the style sheet 22 kB instead of 28 kB. Time to a painted window did not change by more than
+  the variation between runs (546 ms before, 526 to 543 ms after).
 - **A closed window does no work**: closing Brian's window hides it, and the hidden window, like
   the menu-bar popover after it closes, went on loading every list again each time something
   changed. A hidden window is now sent nothing; when you open it, it loads what changed once.

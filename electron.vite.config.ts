@@ -37,6 +37,10 @@ export default defineConfig({
         '@renderer': resolve('src/renderer/src'),
       },
     },
+    // electron-vite leaves the page's script unminified unless asked. Minified it is under half the
+    // size, which the window parses on every launch. The main and preload bundles stay readable:
+    // they are loaded once, and their stack traces are what a bug report quotes.
+    build: { minify: 'esbuild' },
     plugins: [react()],
   },
 });
