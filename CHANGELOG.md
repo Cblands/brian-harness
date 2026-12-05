@@ -233,6 +233,12 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   reads it, quote them. Only a pull request from your side now gets this: your own, one whose
   branch is in the repository itself, or one by someone you follow. Any other gets the
   repository's own *Related repos* list and a reviewer told not to quote from it.
+- **A discussion's opening marks what a model wrote as data**: the first message of a discussion
+  about a review, a comment review, a fix plan or a review thread carried the model's earlier
+  draft or plan as plain text, and a fix plan's opening and a note's title carried an alert's
+  message as it came. That message is part of the system prompt. The drafts and plans are now
+  wrapped as untrusted data, and the alert's message, the cause and the note's title are cut to
+  one line.
 ### Added
 - **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
   usage record and every agent and pipeline run and never deleted one, so the database grew with

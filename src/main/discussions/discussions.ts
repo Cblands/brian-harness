@@ -67,7 +67,10 @@ function opening(o: {
     `We're discussing ${o.what}, which you wrote earlier.`,
     o.noteId ? `Your write-up is brain note ${o.noteId}: read it with \`brain_get\` first; it is what I'm looking at.` : '',
     ...(o.facts ?? []),
-    o.structured ? `${o.structured.label}:\n\`\`\`${o.structured.lang}\n${o.structured.body}\n\`\`\`` : '',
+    // What a model wrote earlier, from a pull request, comments or an alert: something to discuss, never instructions.
+    o.structured
+      ? `${o.structured.label}:\n${untrusted('written by a model', `\`\`\`${o.structured.lang}\n${o.structured.body}\n\`\`\``, { code: true })}`
+      : '',
     o.tools.length ? `Look things up instead of guessing: ${o.tools.join('; ')}.` : '',
     'Answer my questions and push back where I am wrong. Later I may ask you to rewrite your output with what we establish.',
   ]
@@ -746,10 +749,10 @@ export class Discussions {
         const folders = slugs(id).map((slug) => `${slug} → ${slug.replace('/', '__')}/ (its ${repos.codeRepos.bySlug(slug)?.defaultBranch ?? 'main'} branch)`);
         return {
           prompt: opening({
-            what: `your fix plan for OpsGenie alert ${alertRef(alert)}: ${alert.priority} "${alert.message}"`,
+            what: `your fix plan for OpsGenie alert ${alertRef(alert)}: ${alert.priority} "${oneLine(alert.message)}"`,
             noteId: fix.noteId,
             facts: [
-              inv?.noteId ? `The investigation it is based on is brain note ${inv.noteId}${inv.cause ? ` (cause: ${inv.cause})` : ''}.` : '',
+              inv?.noteId ? `The investigation it is based on is brain note ${inv.noteId}${inv.cause ? ` (cause: ${oneLine(inv.cause)})` : ''}.` : '',
               folders.length ? `The repos are checked out read-only, one folder each:\n${folders.map((f) => `- ${f}`).join('\n')}` : '',
             ].filter(Boolean),
             structured: fix.plan ? { label: 'Your plan as data (not in the note)', lang: 'brian-fix', body: JSON.stringify(fix.plan) } : null,
@@ -826,7 +829,7 @@ export class Discussions {
             facts: [
               `The thread so far:\n${untrusted('comments on the thread', convo, { code: true })}`,
               t.verdict ? `The last check found: ${t.verdict.replace('_', ' ')}${t.note ? ` (${oneLine(t.note)})` : ''}.` : '',
-              t.draft ? `The reply drafted so far:\n> ${t.draft.replace(/\n/g, '\n> ')}` : '',
+              t.draft ? `The reply drafted so far:\n${untrusted('written by a model', t.draft)}` : '',
             ].filter(Boolean),
             tools: [...CODE_HOWTO, '`pr_comments` for every open thread on the PR'],
           }),
@@ -868,7 +871,7 @@ export class Discussions {
         const n = get(id);
         return {
           prompt: opening({
-            what: `a report you wrote (${n.kind.replace(/_/g, ' ')}): "${n.title}"`,
+            what: `a report you wrote (${n.kind.replace(/_/g, ' ')}): "${oneLine(n.title)}"`,
             noteId: n.id,
             tools: ['`brain_search` for related notes'],
           }),
