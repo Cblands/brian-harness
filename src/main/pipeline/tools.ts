@@ -5,19 +5,25 @@ import type { ToolCtx, ToolRegistry } from '../tools/registry';
 import { git } from '../platform/git';
 import { numberDiff } from '../github/diff';
 
-/** Where a pipeline stage's tools act: its read-only checkout of the PR head. */
+/** Where a pipeline stage's tools act: its checkout of the PR head. */
 export interface StageCheckout {
   cwd: string;
   testCommand: string | null;
+  lintCommand?: string | null;
   /** What the PR's changes are measured from (its merge base, or origin/<base>); repo_diff needs it. */
   base?: string | null;
+  /** Aborted when the run that owns the checkout ends: a command still running there is stopped. */
+  signal?: AbortSignal;
 }
 
 export interface PipelineToolDeps {
   /** The checkout of the stage run calling the tool (ToolCtx.runId is the stage run id). */
   checkout(stageRunId: string): StageCheckout | null;
   shellPath(): Promise<string>;
+  /** Runs a repository command in the sandbox (WorktreeAgent.runCommand); throws while code.run is at Observe. */
   runCommand(cwd: string, command: string, opts: { timeoutMs: number; signal?: AbortSignal }): Promise<{ code: number; output: string; timedOut: boolean }>;
+  /** How long `run_tests` and `run_lint` wait before answering "still running" (default four minutes). */
+  answerWithinMs?: number;
 }
 
 export const PIPELINE_TOOLS = {
@@ -28,9 +34,33 @@ export const PIPELINE_TOOLS = {
   log: 'repo_log',
   show: 'repo_show',
   blame: 'repo_blame',
+  changes: 'repo_changes',
   tests: 'run_tests',
+  lint: 'run_lint',
 } as const;
+/** Brian's git tools for a Claude Code agent, which has no shell: each is one git command with fixed options. */
+export const AGENT_GIT_TOOLS = [PIPELINE_TOOLS.diff, PIPELINE_TOOLS.log, PIPELINE_TOOLS.show, PIPELINE_TOOLS.blame];
+
+/** The tools of a Claude Code agent that edits a checkout: git, its own changes, and the repository's commands that are set. */
+export function codingAgentTools(c: { base?: string | null; testCommand?: string | null; lintCommand?: string | null }): string[] {
+  return [
+    ...(c.base ? [PIPELINE_TOOLS.diff] : []),
+    PIPELINE_TOOLS.log,
+    PIPELINE_TOOLS.show,
+    PIPELINE_TOOLS.blame,
+    PIPELINE_TOOLS.changes,
+    ...(c.testCommand ? [PIPELINE_TOOLS.tests] : []),
+    ...(c.lintCommand ? [PIPELINE_TOOLS.lint] : []),
+  ];
+}
+
 const TEST_TIMEOUT_MS = 15 * 60_000;
+/**
+ * A test run can take longer than a client waits for one tool call (Claude Code's connection to Brian's
+ * server gives up after some minutes). So the tool answers within this time, with the result or with
+ * "still running", and the next call waits for the same run.
+ */
+const ANSWER_WITHIN_MS = 4 * 60_000;
 const MAX_LINES = 1500;
 const MAX_GIT_CHARS = 60_000;
 
@@ -209,18 +239,61 @@ export function registerPipelineTools(registry: Pick<ToolRegistry, 'register'>, 
     },
   });
   registry.register({
-    name: PIPELINE_TOOLS.tests,
-    description: "Run the repository's configured test command in the pull request checkout. Returns the exit code and the end of the output.",
-    inputSchema: z.object({}),
+    name: PIPELINE_TOOLS.changes,
+    description:
+      'The uncommitted changes in the checkout (yours, when you are editing it): the files changed, or with a path the change to that file against the last commit.',
+    inputSchema: z.object({ path: z.string().min(1).optional() }),
     readOnly: true,
     source: 'pipeline',
     hidden: true,
-    timeoutMs: TEST_TIMEOUT_MS + 30_000,
-    run: async (_i, ctx) => {
-      const { cwd, testCommand } = where(ctx);
-      if (!testCommand) return 'No test command is configured for this repository (Settings › Repos).';
-      const r = await d.runCommand(cwd, testCommand, { timeoutMs: TEST_TIMEOUT_MS, signal: ctx.signal });
-      return `$ ${testCommand}\n${r.timedOut ? 'Timed out' : `exit ${r.code}`}\n${r.output}`;
+    run: async (i, ctx) => {
+      const { cwd } = where(ctx);
+      const path = await d.shellPath();
+      if (!i.path) return (await git(cwd, ['status', '--porcelain', '--untracked-files=all'], { path })).stdout.trimEnd() || 'No uncommitted changes.';
+      await inside(cwd, i.path);
+      const out = (await git(cwd, ['diff', ...PLAIN, 'HEAD', '--', i.path], { path })).stdout.trimEnd();
+      return out ? cut(out, 'read the file instead') : `No uncommitted change to ${i.path} (a new file is not shown here; read it).`;
     },
   });
+
+  // One run per checkout and command: a second call while it runs waits for the same run.
+  const running = new Map<string, Promise<string>>();
+  const answerWithin = d.answerWithinMs ?? ANSWER_WITHIN_MS;
+  const runRepoCommand = async (checkout: StageCheckout, command: string): Promise<string> => {
+    const key = `${checkout.cwd}\n${command}`;
+    let run = running.get(key);
+    if (!run) {
+      run = d
+        .runCommand(checkout.cwd, command, { timeoutMs: TEST_TIMEOUT_MS, signal: checkout.signal })
+        .then(
+          (r) => `$ ${command}\n${r.timedOut ? 'Timed out' : `exit ${r.code}`}\n${r.output}`,
+          (e) => (e instanceof Error ? e.message : String(e)),
+        )
+        .finally(() => running.delete(key));
+      running.set(key, run);
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), answerWithin)));
+    const out = await Promise.race([run, late]);
+    clearTimeout(timer);
+    return out ?? `$ ${command}\nStill running after ${Math.round(answerWithin / 60_000)} minutes. Call this tool again to wait for the result.`;
+  };
+  const commandTool = (name: string, what: string, pick: (c: StageCheckout) => string | null | undefined) =>
+    registry.register({
+      name,
+      description: `Run the repository's configured ${what} command in the checkout, in a sandbox with no network and no home folder. Returns the exit code and the end of the output; a long run answers "still running", and calling again waits for it.`,
+      inputSchema: z.object({}),
+      readOnly: true,
+      source: 'pipeline',
+      hidden: true,
+      timeoutMs: answerWithin + 30_000,
+      run: async (_i, ctx) => {
+        const checkout = where(ctx);
+        const command = pick(checkout);
+        if (!command) return `No ${what} command is configured for this repository (Settings › Repos).`;
+        return runRepoCommand(checkout, command);
+      },
+    });
+  commandTool(PIPELINE_TOOLS.tests, 'test', (c) => c.testCommand);
+  commandTool(PIPELINE_TOOLS.lint, 'lint', (c) => c.lintCommand);
 }

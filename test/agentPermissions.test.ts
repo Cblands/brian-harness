@@ -1,23 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { folderRule, scopeAgentPermissions, secretDenyRules } from '../src/main/code/agentPermissions';
-import { PASS_ALLOWED } from '../src/main/pipeline/modelPass';
+import { EDIT_TOOLS, READ_TOOLS } from '../src/main/code/worktreeAgent';
+import { CONFLICT_GIT_TOOLS } from '../src/main/github/conflicts';
+import { AGENT_GIT_TOOLS, codingAgentTools } from '../src/main/pipeline/tools';
 
 describe('agent permissions', () => {
   it('turns bare Read / Edit / Write into rules scoped to the run folders and keeps the rest', () => {
     const s = scopeAgentPermissions({
-      allowedTools: ['Read', 'Edit', 'Glob', 'Bash(git diff:*)'],
+      allowedTools: ['Read', 'Edit', 'Glob'],
       dirs: ['/data dir/worktrees/w1', '/data dir/worktrees/other/'],
       dataDir: '/data dir',
-      extraAllow: ['Bash(npm test)'],
     });
-    expect(s.allowedTools).toEqual(['Glob', 'Bash(git diff:*)']);
+    expect(s.allowedTools).toEqual(['Glob']);
     expect(s.allow).toEqual([
       'Read(//data dir/worktrees/w1/**)',
       'Read(//data dir/worktrees/other/**)',
       'Edit(//data dir/worktrees/w1/**)',
       'Edit(//data dir/worktrees/other/**)',
-      'Bash(npm test)',
     ]);
+    // A checkout's link to its clone may be read, never rewritten: git would follow it to a folder with settings of its own.
+    expect(s.deny).toEqual(
+      expect.arrayContaining(['Edit(//data dir/worktrees/w1/.git)', 'Write(//data dir/worktrees/w1/.git/**)', 'Write(//data dir/worktrees/other/.git)']),
+    );
+    expect(s.deny.filter((r) => r.startsWith('Read(') && /\/\.git(\)|\/)/.test(r))).toEqual([]);
   });
 
   it('denies credentials under home and in the data folder, but never the worktrees', () => {
@@ -64,10 +69,21 @@ describe('agent permissions', () => {
     expect(s.deny.some((r) => r.includes('.env.example'))).toBe(false);
   });
 
-  // Claude Code runs cat, head and the like as read-only commands by itself, and keeps them inside the
-  // working folders. An allow rule for one would approve `cat ~/.aws/credentials` as well.
-  it('gives a pipeline pass no rule for a file-reading shell command', () => {
-    expect(PASS_ALLOWED.filter((r) => r.startsWith('Bash(') && !r.startsWith('Bash(git '))).toEqual([]);
-    expect(PASS_ALLOWED).toEqual(expect.arrayContaining(['Read', 'Glob', 'Grep', 'Bash(git diff:*)']));
+  // A shell rule such as `Bash(npm test:*)` matches any arguments, and an agent that can edit package.json
+  // decides what `npm test` runs. So no agent has a shell: git and the repository's commands are Brian's tools.
+  it('gives no agent a shell: file tools, git with fixed arguments, and the commands in the sandbox', () => {
+    expect(READ_TOOLS).toEqual(['Read', 'Glob', 'Grep']);
+    expect(EDIT_TOOLS).toEqual(['Read', 'Edit', 'Write', 'Glob', 'Grep']);
+    expect(AGENT_GIT_TOOLS).toEqual(['repo_diff', 'repo_log', 'repo_show', 'repo_blame']);
+    expect(CONFLICT_GIT_TOOLS).toEqual(['repo_changes', 'repo_log', 'repo_show', 'repo_blame']);
+    expect(codingAgentTools({ testCommand: 'npm test', lintCommand: null })).toEqual(['repo_log', 'repo_show', 'repo_blame', 'repo_changes', 'run_tests']);
+    expect(codingAgentTools({ base: 'origin/main', testCommand: null, lintCommand: 'npm run lint' })).toEqual([
+      'repo_diff',
+      'repo_log',
+      'repo_show',
+      'repo_blame',
+      'repo_changes',
+      'run_lint',
+    ]);
   });
 });

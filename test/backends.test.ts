@@ -218,12 +218,18 @@ describe('claude agent runs', () => {
   // Glob and Grep are allowed by bare name, and a bare rule covers every path; so do the read-only
   // shell commands Claude Code runs without asking. The setting keeps all of them in the run's folders.
   it('refuse reads outside the working folders, whatever rules the run has', () => {
-    for (const o of [opts, { ...opts, settingsAllow: [], settingsDeny: [], addDirs: [] }, { ...opts, tools: undefined, allowedTools: ['Bash(npm test)'] }]) {
+    for (const o of [opts, { ...opts, settingsAllow: [], settingsDeny: [], addDirs: [] }, { ...opts, tools: ['Read', 'Edit', 'Write'], allowedTools: [] }]) {
       const settings = JSON.parse(flag(claudeAgentArgs(o), '--settings')!) as { permissions: Record<string, unknown> };
       expect(settings.permissions.blockReadsOutsideWorkingDirectories).toBe(true);
     }
     // Related checkouts are working folders too, so the block leaves them readable.
     expect(claudeAgentArgs(opts)).toContain('--add-dir=/data/worktrees/o__lib-related/');
+  });
+
+  it('are never given a shell, as a tool or as a rule', () => {
+    expect(() => claudeAgentArgs({ ...opts, tools: [...opts.tools, 'Bash'] })).toThrow(/never given a shell/);
+    expect(() => claudeAgentArgs({ ...opts, allowedTools: ['Bash(git log:*)'] })).toThrow(/never given a shell/);
+    expect(() => claudeAgentArgs({ ...opts, settingsAllow: ['Bash(npm test)'] })).toThrow(/never given a shell/);
   });
 
   it('get Brian’s tools through its MCP server, each one allowed by name', () => {

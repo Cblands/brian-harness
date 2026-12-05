@@ -13,20 +13,22 @@ import { readGitHubSettings } from './monitor';
 import type { ExecCtx } from '../autonomy/proposals';
 import { effortArg } from './jobLog';
 import { startPrJob } from './prJob';
-import { WorktreeAgent } from '../code/worktreeAgent';
+import { EDIT_TOOLS, WorktreeAgent, type AgentToolSession } from '../code/worktreeAgent';
+import { PIPELINE_TOOLS } from '../pipeline/tools';
 
 const DEFAULT_MODEL = 'claude-sonnet-5';
 const AGENT_TIMEOUT_MS = 20 * 60_000;
 const MAX_REMERGE_CHARS = 60_000;
 
-/** Read-only git commands the agent may run; everything else (and any network) is refused. */
-export const AGENT_ALLOWED_TOOLS = ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash(git status:*)', 'Bash(git diff:*)', 'Bash(git log:*)', 'Bash(git show:*)'];
+/** Git for the conflict agent: Brian's tools, each one git command with fixed options. The agent has no shell. */
+export const CONFLICT_GIT_TOOLS = [PIPELINE_TOOLS.changes, PIPELINE_TOOLS.log, PIPELINE_TOOLS.show, PIPELINE_TOOLS.blame];
 
 const AGENT_SYSTEM = [
   'You are resolving git merge conflicts in a worktree. The base branch has been merged into the PR branch and some files have conflict markers.',
   'For each conflicted file: understand what each side intended (read the surrounding code, the PR branch changes, and the base branch changes), then edit the file so both intents are preserved and the code is correct.',
   'Remove every conflict marker. Do not make unrelated changes, do not reformat, do not add features, do not commit, do not run builds or installs.',
   'If a conflict cannot be resolved safely, resolve it as conservatively as possible and say so clearly in your summary.',
+  'There is no shell. Read and edit the files with your file tools. For git use `repo_changes` (the files still in conflict; with a path, that file against the PR branch), `repo_log`, `repo_show` and `repo_blame` (the PR branch’s history).',
 ].join('\n');
 
 export function conflictPrompt(pr: Pick<PrRow, 'repo' | 'number' | 'title'>, baseRef: string, headRef: string, files: string[]): string {
@@ -68,6 +70,7 @@ export class ConflictResolver {
       repos: Repos;
       gh: GhClient;
       claude: Pick<ClaudeCliBackend, 'agent'>;
+      agentTools?: AgentToolSession;
       userDataDir: string;
       shellPath(): Promise<string>;
       notifier: Notifier;
@@ -214,7 +217,8 @@ export class ConflictResolver {
         prompt: conflictPrompt(pr, run.baseRef, run.headRef, files),
         model: modelId,
         system: AGENT_SYSTEM,
-        allowedTools: AGENT_ALLOWED_TOOLS,
+        tools: EDIT_TOOLS,
+        repoTools: { names: CONFLICT_GIT_TOOLS, base: null },
         effort: effortArg(readGitHubSettings(this.deps.repos).reviewEffort),
         writable: true,
         timeoutMs: AGENT_TIMEOUT_MS,

@@ -61,7 +61,7 @@ Code is grouped by feature. The path alias `@shared` points at `src/shared` in a
 | `src/main/mcp/` | Brian's MCP server, the bridge it talks to, the client for external servers, OAuth. |
 | `src/main/skills/` | Custom skills and their sync to each account kind. |
 | `src/main/github/` | The `gh` client, the PR monitor, reviews, comment reviews, review follow-up, conflict resolution, PR writes. |
-| `src/main/code/` | Worktree agents, agent permission rules, repository discovery and commands. |
+| `src/main/code/` | Worktree agents, agent permission rules, the sandbox for repository commands, repository discovery. |
 | `src/main/pipeline/` | The PR pipeline engine, its prompts and parsers, model choice, repository tools. |
 | `src/main/oncall/` | The alert monitor, investigations, fixes, runbooks, automatic acknowledgement; `providers/` for OpsGenie, JSM and Rootly; `logs/` for the AWS CLI, CloudWatch, New Relic and alert logs. |
 | `src/main/discussions/` | "Discuss" chats with the agent behind a review, investigation or plan. |
@@ -258,8 +258,10 @@ change between versions. Things to know:
   JSON. A bare `Read`, `Edit` or `Write` rule allows every path on the machine, so
   `src/main/code/agentPermissions.ts` rewrites them into one rule per working folder and denies
   credential folders outright. Every agent run also sets `blockReadsOutsideWorkingDirectories`,
-  because a bare `Glob` or `Grep` rule, and the read-only commands Claude Code runs without a
-  rule, would otherwise reach any path. `--add-dir` is variadic and would swallow a following prompt, so it
+  because a bare `Glob` or `Grep` rule would otherwise reach any path. An agent run never lists
+  `Bash`: `claudeAgentArgs` throws if one does. What an agent needs from git or from the
+  repository's commands it gets from Brian's tools over the MCP bridge (`wireAgentTools` in
+  `src/main/app/mcp.ts` binds a session to the run's checkout). `--add-dir` is variadic and would swallow a following prompt, so it
   is passed as `--add-dir=<dir>`.
 - Codex runs with `--ignore-user-config`. Because that flag also skips its configuration file,
   Brian's MCP server is passed as `-c` overrides, and MCP calls are pre-approved
@@ -413,7 +415,7 @@ engine from recording the cancelled stages as stopped. Keep that order.
 | Agent run | `src/main/agents/runner.ts` | One orchestrator turn that ends with a fenced `brian-agent` JSON block, or a call that starts an existing job (review, investigation, consolidation, brief). |
 | Investigation | `src/main/oncall/investigator.ts` | One turn with log-source tools under call, time and cost limits; the report is a brain note. |
 | Fix | `src/main/oncall/fixer.ts` | A read-only planning run, then a coding agent per repository, then a `github.open_pr` proposal. |
-| Coding agent | `src/main/code/worktreeAgent.ts` | A worktree per job under the data folder, a Claude Code or Codex run, verification commands, a local commit. Never touches the user's checkout. |
+| Coding agent | `src/main/code/worktreeAgent.ts` | A worktree per job under the data folder, a Claude Code or Codex run, verification commands, a local commit. Never touches the user's checkout. `runCommand` is the only place a repository's command is started: it refuses while `code.run` is at Observe and wraps the command with `src/main/code/sandbox.ts`. |
 
 Models return structured results as fenced JSON blocks (`brian-review`, `brian-agent`,
 `brian-investigation` and others). Parse them with `lastFencedJson` (`src/main/lib/fencedJson.ts`),

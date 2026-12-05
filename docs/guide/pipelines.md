@@ -17,6 +17,11 @@ Pipelines run only on your own pull requests. Other people's pull requests get a
   [**Settings › Repos**](pull-requests.md#repositories). Validators may run the tests, and a fix
   is committed only when the tests pass. If no test command is set, nothing is run before the
   commit and the fix report says so.
+- **Permission to run them.** Brian runs those commands only when the task kind `code.run` is
+  above Observe in **Settings › Autonomy**, and then in a
+  [sandbox](../security.md#code-from-a-repository-runs-in-a-sandbox): no home folder, and no
+  network except for the setup command. While `code.run` is at Observe, validators do not run
+  tests and the fix stage pauses for a repository that has commands.
 - **Autonomy.** A pipeline's writes are proposals. With `github.push` at Observe a fix is
   prepared but cannot be pushed, and the run pauses to tell you. See
   [What a pipeline may write](#what-a-pipeline-may-write).
@@ -56,10 +61,11 @@ How a pass runs depends on the account:
 
 | Account | How the pass runs |
 | --- | --- |
-| Claude Code subscription | As an agent in a checkout of the pull request's head, with file reading, search, read-only git and the repository's test command allowed. No edit tools. |
-| Codex subscription | As an agent in the same kind of checkout. Codex has no per-command rules, so when the repository has a test command its commands may write the checkout and read the toolchains on your `PATH`, so that it can run the tests; otherwise they only read the checkout. Either way they have no network and cannot read the rest of your home folder. |
-| API key | As a model turn with Brian's `repo_read`, `repo_grep`, `repo_list` and `repo_diff` tools, plus `run_tests` when a test command is set, all bound to that checkout. |
+| Claude Code subscription | As an agent in a checkout of the pull request's head, with file reading and search, Brian's git tools (diff, log, show, blame) and `run_tests`, which runs the repository's test command in the sandbox. No shell and no edit tools. |
+| Codex subscription | As an agent in the same kind of checkout. Codex works by running commands in its own sandbox. When the tests may be run, its commands may write the checkout and read the toolchains on your `PATH`, so that it can run the tests; otherwise they only read the checkout. Either way they have no network and cannot read the rest of your home folder. |
+| API key | As a model turn with Brian's `repo_read`, `repo_grep`, `repo_list` and `repo_diff` tools, plus `run_tests` when the tests may be run, all bound to that checkout. |
 
+The tests may be run when the repository has a test command and `code.run` is above Observe.
 A reviewer or validator pass is stopped after 30 minutes.
 
 ### Apply fixes
@@ -67,13 +73,14 @@ A reviewer or validator pass is stopped after 30 minutes.
 A coding agent (a Claude Code or Codex subscription account) fixes the confirmed findings in a
 worktree of the pull request's branch.
 
-1. Brian runs the repository's setup command, if one is set. A failing setup command fails the
-   stage.
+1. Brian runs the repository's setup command, if one is set, in the sandbox with outbound
+   network so that it can download dependencies. A failing setup command fails the stage.
 2. The agent makes the changes and may run the repository's test and lint commands. It is told
-   never to commit or push. On Claude Code its allowed commands are file tools, read-only git and
-   those two commands; on Codex its commands write the worktree only and have no network.
-3. Brian runs the lint command and the test command. The lint result is recorded in the report. A
-   failing test command means nothing is committed.
+   never to commit or push. On Claude Code it has no shell: it gets file tools, Brian's git
+   tools, and `run_tests` and `run_lint`, which run the two commands in the sandbox. On Codex its
+   commands write the worktree only and have no network.
+3. Brian runs the lint command and the test command in the sandbox, with no network. The lint
+   result is recorded in the report. A failing test command means nothing is committed.
 4. A fix that edits test files no finding is about is never committed, so the test gate cannot be
    passed by rewriting the tests. The same holds for the files that decide what the test command
    runs: `package.json`, test-runner settings such as `vitest.config.ts`, `jest.config.js` or
@@ -84,6 +91,10 @@ worktree of the pull request's branch.
 
 Skipped findings and test failures go back as context for the next round. The agent is stopped
 after 30 minutes; lint and test commands after 15 minutes each, and the setup command after 20.
+
+If the repository has commands and `code.run` is at Observe, the stage pauses before it starts
+and says so. Raise `code.run` and press **Resume**. Brian does not commit a fix it was not
+allowed to test.
 
 ### Watch CI
 

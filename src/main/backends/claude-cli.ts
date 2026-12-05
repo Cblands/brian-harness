@@ -162,15 +162,15 @@ export interface ClaudeAgentOptions {
   model: string | null;
   appendSystem: string;
   allowedTools: string[];
-  /** Tools offered at all (default: file edit tools plus Bash). */
-  tools?: string[];
-  /** Allow rules that may contain spaces (e.g. `Bash(npm test)`), passed in --settings. */
+  /** Claude Code's own tools offered at all: file tools. Brian's agents are never given Bash (see worktreeAgent.ts). */
+  tools: string[];
+  /** Allow rules for paths, which may contain spaces, passed in --settings. */
   settingsAllow?: string[];
   /** Deny rules (credentials), passed in --settings; deny wins over allow. */
   settingsDeny?: string[];
   /** More folders the agent may work in besides `cwd` (--add-dir). */
   addDirs?: string[];
-  /** Brian's MCP server with the tools this run may call (its fixed-argument git tools). */
+  /** Brian's MCP server with the tools this run may call: git with fixed arguments, and the repository's commands in the sandbox. */
   mcp?: McpLaunch | null;
   effort?: string | null;
 }
@@ -184,11 +184,16 @@ export interface ClaudeAgentOptions {
  * - hooks are off for the run, whichever settings file defines them;
  * - memory files under the run's folders (CLAUDE.md, CLAUDE.local.md) are excluded, so the
  *   checkout cannot add instructions;
- * - Read, Grep, Glob and read-only shell commands are refused outside the working folder and the
- *   added folders (`blockReadsOutsideWorkingDirectories`, Claude Code 2.1.257 or later; an older
- *   version ignores it and is left with the allow and deny rules).
+ * - Read, Grep and Glob are refused outside the working folder and the added folders
+ *   (`blockReadsOutsideWorkingDirectories`, Claude Code 2.1.257 or later; an older version ignores
+ *   it and is left with the allow and deny rules);
+ * - there is no shell: `--tools` lists file tools only, and a Bash rule is refused here.
  */
 export function claudeAgentArgs(opts: ClaudeAgentOptions): string[] {
+  // An agent works on text it did not write. A shell rule matches any arguments, so no agent run has one:
+  // git and the repository's commands are Brian's own tools.
+  if ([...opts.tools, ...opts.allowedTools, ...(opts.settingsAllow ?? [])].some((t) => /^Bash\b/.test(t)))
+    throw new Error('Agent runs are never given a shell');
   const mcpTools = (opts.mcp?.tools ?? []).map((t) => `${BRIAN_MCP_PREFIX}${t}`);
   const allowed = [...opts.allowedTools, ...mcpTools];
   const settings = {
@@ -213,7 +218,7 @@ export function claudeAgentArgs(opts: ClaudeAgentOptions): string[] {
     '--setting-sources',
     'user',
     '--tools',
-    (opts.tools ?? ['Read', 'Edit', 'Write', 'Glob', 'Grep', 'Bash']).join(','),
+    opts.tools.join(','),
     ...(allowed.length ? ['--allowedTools', allowed.join(',')] : []),
     '--settings',
     JSON.stringify(settings),

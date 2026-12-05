@@ -165,6 +165,19 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
     must be a known view.
   - Search text is no longer stored in the activity log; only the length of the query is.
 
+- **Repository commands run in a sandbox, and agents have no shell**: a repository's setup, test
+  and lint commands ran as you, with your home folder and the network, and a Claude Code fix
+  agent could run the test and lint commands with any arguments after editing what they run.
+  Those commands now run under the macOS sandbox: they read the system, your toolchains and the
+  worktree, write only the worktree and a home folder made for it, and reach only `localhost`.
+  The setup command alone also has outbound network, to download dependencies. Claude Code
+  agents (pipeline passes, fixes, conflict resolution) no longer get a shell: they use file
+  tools, Brian's git tools and `run_tests` and `run_lint`. A worktree's `.git` entry cannot be
+  rewritten by a run, and Brian checks it before it commits or pushes there.
+  **You need to turn this on:** the new task kind `code.run` starts at Observe, and until you
+  raise it in **Settings › Autonomy** Brian runs no repository command. A pipeline's fix stage
+  pauses, and an on-call fix fails, for a repository that has commands. A setup command that
+  needs a credential (a private registry) no longer works.
 ### Changed
 - **A fix pull request waits for approval after the agent has prepared it**: at Act with approval,
   **Open PR** used to push and open the pull request as soon as the agent finished, on the

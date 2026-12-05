@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
-import { mkdir, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, mkdir, readFile, realpath, rm } from 'node:fs/promises';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import type { Account, StreamEvent, UsageReport } from '@shared/types';
 import { UNTRUSTED_RULE } from '@shared/untrusted';
 import type { ClaudeCliBackend } from '../backends/claude-cli';
@@ -10,11 +10,28 @@ import type { Repos } from '../db/repos/index';
 import { git } from '../platform/git';
 import type { ExecCtx } from '../autonomy/proposals';
 import { JobCancelled, type JobHandle } from '../jobs/jobs';
-import { cliBaseEnv, withoutCredentials } from '../platform/shellEnv';
+import { cliBaseEnv } from '../platform/shellEnv';
 import { ensureRepoClone } from '../github/workspace';
 import { toolSummary } from '../github/jobLog';
 import type { GhClient } from '../github/client';
 import { scopeAgentPermissions } from './agentPermissions';
+import { removeSandboxDirs, sandboxedCommand } from './sandbox';
+
+/** The task kind that switches repository commands on: at Observe Brian runs none. */
+export const CODE_RUN = 'code.run';
+export const CODE_RUN_OFF = `${CODE_RUN} is set to Observe, so Brian runs no setup, test or lint command. Raise it in Settings › Autonomy.`;
+
+/** What an agent's repository tools act on: its checkout, and the commands `run_tests` and `run_lint` run there. */
+export interface AgentCheckout {
+  cwd: string;
+  /** What the pull request's changes are measured from (repo_diff needs it). */
+  base: string | null;
+  testCommand?: string | null;
+  lintCommand?: string | null;
+}
+
+/** Brian's tools for one Claude Code run, bound to its checkout; close() ends the session. */
+export type AgentToolSession = (checkout: AgentCheckout, tools: string[]) => Promise<{ launch: McpLaunch; close(): void }>;
 
 export interface WorktreeAgentDeps {
   repos: Repos;
@@ -22,6 +39,8 @@ export interface WorktreeAgentDeps {
   userDataDir: string;
   shellPath(): Promise<string>;
   claude: Pick<ClaudeCliBackend, 'agent'>;
+  /** Opens Brian's repository tools for a Claude Code run, which has no shell of its own (see wireAgentTools). */
+  agentTools?: AgentToolSession;
   /** Codex as a coding agent; without it only Claude Code accounts can run. */
   codex?: Pick<CodexCliBackend, 'agent'> | null;
   /** Records the run's usage against the account; returns its cost when known. */
@@ -43,16 +62,15 @@ export interface AgentRunOptions {
   model: string | null;
   /** Appended to the CLI's own system prompt (Claude Code) / developer instructions (Codex). */
   system: string;
-  /** Claude Code permission rules passed as --allowedTools (no spaces inside paths). */
-  allowedTools: string[];
-  /** Claude Code tools offered at all (default: file edit tools plus Bash). */
-  tools?: string[];
-  /** Extra Claude Code allow rules that may contain spaces (passed in --settings). */
-  settingsAllow?: string[];
+  /** Claude Code's own tools for this run: file tools only, never a shell. Each is also allowed, scoped to the run's folders. */
+  tools: string[];
   /** Folders besides `cwd` the agent may read (and, with Edit/Write, change): other repos' checkouts. */
   addDirs?: string[];
-  /** Claude Code: Brian's MCP server with the tools this run may call (Codex runs ignore it). */
-  mcp?: McpLaunch | null;
+  /**
+   * Claude Code: Brian's tools for this run, by name (git with fixed arguments, `run_tests`, `run_lint`),
+   * bound to `cwd`. Codex runs ignore it: Codex runs commands itself, inside its own sandbox.
+   */
+  repoTools?: { names: string[] } & Omit<AgentCheckout, 'cwd'>;
   effort?: string | null;
   /** Codex: its commands may write `cwd` and read the toolchains on PATH; otherwise they only read the run's folders. */
   writable: boolean;
@@ -78,6 +96,14 @@ export type AgentRunResult =
     }
   | { ok: false; error: string; retryable: boolean; costUsd: number };
 
+/** Claude Code's own tools for an agent that reads a checkout, and for one that edits it. Never a shell. */
+export const READ_TOOLS = ['Read', 'Glob', 'Grep'];
+export const EDIT_TOOLS = ['Read', 'Edit', 'Write', 'Glob', 'Grep'];
+
+/** How an agent reaches git and the repository's commands: Brian's tools (Claude Code), or its own sandboxed shell (Codex). */
+export type AgentVia = 'tools' | 'shell';
+export const agentVia = (account: Pick<Account, 'kind' | 'family'>): AgentVia => (agentKind(account) === 'codex' ? 'shell' : 'tools');
+
 /** Which CLI agent an account runs (Claude Code or Codex), or null when it can't run one. */
 export function agentKind(account: Pick<Account, 'kind' | 'family'>): 'claude' | 'codex' | null {
   if (account.kind !== 'cli') return null;
@@ -90,6 +116,11 @@ export function agentKind(account: Pick<Account, 'kind' | 'family'>): 'claude' |
  * user's checkout is never touched), a Claude Code or Codex run with tools in it, verification
  * commands, a local commit by Brian, and a plain push that only a `github.push` proposal
  * executor calls. Used by conflict resolution and the pipeline's apply/CI stages.
+ *
+ * Code from the checkout runs in two places only, both sandboxed: `runCommand` (the repository's
+ * setup, lint and test commands, see sandbox.ts) and a Codex agent's own commands (Codex's sandbox).
+ * A Claude Code agent has no shell. Brian's own git calls here run outside a sandbox, so they check
+ * first that the checkout's link to its clone is the one git made (`gitLink`).
  */
 export class WorktreeAgent {
   constructor(private readonly deps: WorktreeAgentDeps) {}
@@ -138,6 +169,7 @@ export class WorktreeAgent {
 
   /** The commit a worktree is at. */
   async headOf(cwd: string): Promise<string> {
+    await this.gitLink(cwd);
     return (await git(cwd, ['rev-parse', 'HEAD'], { path: await this.deps.shellPath() })).stdout.trim();
   }
 
@@ -177,21 +209,48 @@ export class WorktreeAgent {
     const path = await this.deps.shellPath();
     if (repoPath) await git(repoPath, ['worktree', 'remove', '--force', worktree], { path, allowFail: true });
     await rm(worktree, { recursive: true, force: true });
+    await removeSandboxDirs(worktree).catch(() => {});
+  }
+
+  /** The clone's git folder when `dir` is a worktree of it (git in a worktree reads it), else null. */
+  private async cloneGitDir(dir: string): Promise<string | null> {
+    const path = await this.deps.shellPath();
+    const r = await git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'], { path, allowFail: true }).catch(() => null);
+    const gitDir = r?.code === 0 ? r.stdout.trim() : '';
+    return gitDir && !gitDir.startsWith(`${dir}/`) ? gitDir : null;
+  }
+
+  /** What a Codex run reads besides its working folder: the added folders, and for each worktree its clone's git folder. */
+  private async codexReadDirs(opts: Pick<AgentRunOptions, 'cwd' | 'addDirs'>): Promise<string[]> {
+    const dirs = new Set(opts.addDirs ?? []);
+    for (const dir of [opts.cwd, ...(opts.addDirs ?? [])]) {
+      const gitDir = await this.cloneGitDir(dir);
+      if (gitDir) dirs.add(gitDir);
+    }
+    return [...dirs];
   }
 
   /**
-   * What a Codex run reads besides its working folder: the added folders, and for each worktree the
-   * clone it belongs to, because git in a worktree reads the clone's `.git` folder.
+   * A worktree's `.git` is a one-line file that names its folder inside the clone. Whatever wrote to
+   * the checkout (an agent, a test run) must not be able to point git somewhere else: a folder of its
+   * own could hold settings, such as a filter or an ssh command, that Brian's next `git add` or
+   * `git push` would run outside any sandbox. So the link must still be a plain file, and name a
+   * `worktrees/<name>` folder that is outside everything a run can write.
    */
-  private async codexReadDirs(opts: Pick<AgentRunOptions, 'cwd' | 'addDirs'>): Promise<string[]> {
-    const path = await this.deps.shellPath();
-    const dirs = new Set(opts.addDirs ?? []);
-    for (const dir of [opts.cwd, ...(opts.addDirs ?? [])]) {
-      const r = await git(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir'], { path, allowFail: true }).catch(() => null);
-      const gitDir = r?.code === 0 ? r.stdout.trim() : '';
-      if (gitDir && !gitDir.startsWith(`${dir}/`)) dirs.add(gitDir);
-    }
-    return [...dirs];
+  private async gitLink(cwd: string): Promise<void> {
+    const refuse = () => new Error(`${cwd} is not a worktree Brian made any more (its .git entry was changed), so git is not run in it`);
+    const link = join(cwd, '.git');
+    const st = await lstat(link).catch(() => null);
+    if (!st?.isFile()) throw refuse();
+    const named = /^gitdir: (.+?)\n?$/.exec(await readFile(link, 'utf8'))?.[1];
+    const dir = named ? await realpath(resolve(cwd, named)).catch(() => null) : null;
+    if (!dir || basename(dirname(dir)) !== 'worktrees') throw refuse();
+    const writable = [
+      await realpath(join(this.deps.userDataDir, 'worktrees')).catch(() => join(this.deps.userDataDir, 'worktrees')),
+      '/private/tmp',
+      await realpath(cwd),
+    ];
+    if (writable.some((w) => dir === w || dir.startsWith(w + sep))) throw refuse();
   }
 
   /** Runs one agent (Claude Code or Codex, by account) in `opts.cwd`, logging to the job. */
@@ -215,12 +274,12 @@ export class WorktreeAgent {
       pending = '';
     };
     // Read/Edit/Write only inside the run's folders; credentials denied (agentPermissions.ts).
-    const scope = scopeAgentPermissions({
-      allowedTools: opts.allowedTools,
-      dirs: [opts.cwd, ...(opts.addDirs ?? [])],
-      dataDir: this.deps.userDataDir,
-      extraAllow: opts.settingsAllow,
-    });
+    const scope = scopeAgentPermissions({ allowedTools: opts.tools, dirs: [opts.cwd, ...(opts.addDirs ?? [])], dataDir: this.deps.userDataDir });
+    // Claude Code has no shell here: git, the tests and the linter are Brian's tools, bound to this checkout.
+    const { names = [], ...checkout } = (kind === 'claude' && opts.repoTools) || { base: null };
+    if (names.length && !this.deps.agentTools)
+      return { ok: false, error: "Brian's repository tools are not available for agents here", retryable: false, costUsd: 0 };
+    const session = names.length ? await this.deps.agentTools!({ ...checkout, cwd: opts.cwd }, names) : null;
     // Every agent run reads files, diffs and tool output it did not write: the rule for those goes with every system prompt.
     const system = `${opts.system}\n\n${UNTRUSTED_RULE}`;
     const events: AsyncIterable<StreamEvent> =
@@ -237,7 +296,7 @@ export class WorktreeAgent {
               settingsAllow: scope.allow,
               settingsDeny: scope.deny,
               ...(opts.addDirs?.length ? { addDirs: opts.addDirs } : {}),
-              ...(opts.mcp ? { mcp: opts.mcp } : {}),
+              ...(session ? { mcp: session.launch } : {}),
               effort: opts.effort ?? null,
             },
             signal,
@@ -292,28 +351,39 @@ export class WorktreeAgent {
       flush();
       if (job.signal.aborted) throw new JobCancelled();
       throw e;
+    } finally {
+      session?.close();
     }
     flush();
     job.log(`Agent finished after ${tools} tool call${tools === 1 ? '' : 's'}`);
     return { ok: true, text, final: final.trim(), servedModel: served, toolCalls: tools, toolUses, costUsd };
   }
 
+  /** Whether Brian may run a repository's commands at all (the `code.run` task kind is above Observe). */
+  canRunCode(): boolean {
+    return this.deps.repos.autonomy.atLeast(CODE_RUN, 'propose');
+  }
+
   /**
-   * Runs a repo command (test, lint, setup) in the worktree through the login shell's PATH.
+   * Runs a repository command (setup, lint, test) in the worktree, in the sandbox (sandbox.ts): no
+   * home folder, no credentials, and no network beyond this Mac unless `network` is set, which only
+   * setup does. Refused while `code.run` is at Observe.
    * Output is capped (the tail is kept: that's where test runners put failures).
    */
   async runCommand(
     cwd: string,
     command: string,
-    opts: { timeoutMs: number; signal?: AbortSignal; maxChars?: number },
+    opts: { timeoutMs: number; signal?: AbortSignal; maxChars?: number; network?: boolean },
   ): Promise<{ code: number; output: string; timedOut: boolean }> {
+    if (!this.canRunCode()) throw new Error(CODE_RUN_OFF);
     const path = await this.deps.shellPath();
     const max = opts.maxChars ?? 30_000;
+    const boxed = sandboxedCommand({ cwd, command, base: cliBaseEnv(path), network: opts.network, gitDir: await this.cloneGitDir(cwd) });
     return new Promise((resolve) => {
       const child = execFile(
-        '/bin/sh',
-        ['-c', command],
-        { cwd, env: { ...withoutCredentials(cliBaseEnv(path)), CI: '1' }, timeout: opts.timeoutMs, maxBuffer: 64 * 1024 * 1024, signal: opts.signal },
+        boxed.file,
+        boxed.args,
+        { cwd, env: boxed.env, timeout: opts.timeoutMs, maxBuffer: 64 * 1024 * 1024, signal: opts.signal },
         (err, stdout, stderr) => {
           const all = `${stdout}${stderr ? `\n${stderr}` : ''}`.trim();
           const output = all.length > max ? `… (${all.length - max} earlier characters)\n${all.slice(-max)}` : all;
@@ -326,8 +396,17 @@ export class WorktreeAgent {
     });
   }
 
+  /** The last commit of a worktree as text: its file list, or its patch (capped). */
+  async showHead(cwd: string, what: 'stat' | 'patch', maxChars = 30_000): Promise<string> {
+    await this.gitLink(cwd);
+    const args = ['show', '--no-color', '--no-ext-diff', '--no-textconv', ...(what === 'stat' ? ['--stat'] : []), '--format=', 'HEAD'];
+    const out = (await git(cwd, args, { path: await this.deps.shellPath() })).stdout.trim();
+    return out.length > maxChars ? `${out.slice(0, maxChars)}\n… (${out.length - maxChars} more characters)` : out;
+  }
+
   /** Paths with uncommitted changes in the worktree (tracked and untracked). */
   async changedFiles(cwd: string): Promise<string[]> {
+    await this.gitLink(cwd);
     const path = await this.deps.shellPath();
     const out = (await git(cwd, ['status', '--porcelain', '--untracked-files=all'], { path })).stdout;
     return out
@@ -341,6 +420,7 @@ export class WorktreeAgent {
    * was nothing to commit.
    */
   async commitAll(cwd: string, message: string[]): Promise<string | null> {
+    await this.gitLink(cwd);
     const path = await this.deps.shellPath();
     await git(cwd, ['add', '-A'], { path });
     const staged = await git(cwd, ['diff', '--cached', '--quiet'], { path, allowFail: true });
@@ -351,6 +431,7 @@ export class WorktreeAgent {
 
   /** Commits only an in-progress merge (conflict resolution), keeping the user's git identity. */
   async commitMerge(cwd: string, message: string[]): Promise<void> {
+    await this.gitLink(cwd);
     const path = await this.deps.shellPath();
     await git(cwd, ['add', '-A'], { path });
     await git(cwd, ['commit', '--no-verify', ...message.flatMap((m) => ['-m', m])], { path });

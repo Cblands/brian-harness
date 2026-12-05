@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Pipeline, RepoDiscoveryInfo, RepoInfo } from '@shared/pipelines';
 import type { InvokeResponse } from '@shared/ipc';
 import { api, formatRelative } from '../api';
-import { useData } from '../stores/data';
+import { levelOf, useData } from '../stores/data';
 import { HowTo } from '../components/HowTo';
 
 /** Settings › Repos: repositories Brian works in, their commands and pipeline. */
 export function ReposPanel() {
-  const { showError, notify } = useData();
+  const { showError, notify, taskTypes } = useData();
+  const codeRunOff = levelOf(taskTypes, 'code.run') === 'observe';
   const [repos, setRepos] = useState<RepoInfo[] | null>(null);
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const [slug, setSlug] = useState('');
@@ -48,11 +49,20 @@ export function ReposPanel() {
             starts.
           </li>
           <li>
-            <b>Pipeline</b>: which pipeline Start uses on this repo’s PRs (Settings › Pipelines). Commands run on your Mac with your login shell’s PATH; only
-            add commands you would run yourself.
+            <b>Pipeline</b>: which pipeline Start uses on this repo’s PRs (Settings › Pipelines).
+          </li>
+          <li>
+            Commands run on your Mac in a <b>sandbox</b>: they see the checkout and the tools on your login shell’s PATH, not your home folder, your credentials
+            or the keychain. Setup may use the network to download dependencies; tests and lint reach only this Mac (<code>localhost</code>). They run only
+            while <code>code.run</code> is above Observe in Settings › Autonomy.
           </li>
         </ul>
       </HowTo>
+      {codeRunOff && repos?.some((r) => r.testCommand || r.lintCommand || r.setupCommand) && (
+        <div className="chip danger" data-testid="code-run-off">
+          Commands are off: code.run is set to Observe (Settings › Autonomy), so pipelines and on-call fixes for these repos stop before running them.
+        </div>
+      )}
       <AutoRepos onChanged={load} />
       <div className="row">
         <input aria-label="Repository" placeholder="owner/repo" value={slug} onChange={(e) => setSlug(e.target.value)} style={{ width: 260 }} />

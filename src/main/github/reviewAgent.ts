@@ -1,8 +1,7 @@
 import { join } from 'node:path';
 import type { Account, GitHubSettings, PrRow, UsageReport } from '@shared/types';
 import type { ClaudeCliBackend } from '../backends/claude-cli';
-import type { McpLaunch } from '../backends/types';
-import { agentKind, WorktreeAgent } from '../code/worktreeAgent';
+import { WorktreeAgent, type AgentToolSession } from '../code/worktreeAgent';
 import type { Repos } from '../db/repos/index';
 import type { JobHandle } from '../jobs/jobs';
 import type { GhClient, GhPrDetails } from './client';
@@ -30,8 +29,8 @@ export interface ReviewAgentDeps {
   userDataDir: string;
   shellPath(): Promise<string>;
   recordUsage(account: Account, modelId: string | null, servedModel: string | undefined, usage: UsageReport): number | void;
-  /** Brian's git tools for one Claude Code run, bound to its checkout; close() ends the session. */
-  gitTools(checkout: { cwd: string; base: string | null }, tools: string[]): Promise<{ launch: McpLaunch; close(): void }>;
+  /** Opens Brian's git tools for one Claude Code run, bound to its checkout. */
+  agentTools: AgentToolSession;
 }
 
 /** What an agent review needs besides its own deps: the database and gh (clones, default branches). */
@@ -105,32 +104,25 @@ export async function reviewAgentTurn(
   base: string | null,
   addDirs: string[] = [],
 ): Promise<{ ok: true; text: string; servedModel?: string; toolUses: { name: string; input: unknown }[] } | { ok: false; error: string; retryable: boolean }> {
-  // Codex runs git in its own sandbox, which reads the checkout only; Claude Code gets Brian's git tools and no shell.
-  const git = agentKind(account) === 'claude' ? await agent.gitTools({ cwd, base }, REVIEW_GIT_TOOLS) : null;
-  let r;
-  try {
-    r = await new WorktreeAgent({ ...agent, repos: host.repos, gh: host.gh }).run(
-      account,
-      {
-        cwd,
-        prompt,
-        model: modelId,
-        system: `${persona}\n\n${REVIEW_AGENT_SYSTEM}`,
-        tools: REVIEW_AGENT_TOOLS,
-        allowedTools: REVIEW_AGENT_TOOLS,
-        effort: effortArg(settings.reviewEffort),
-        writable: false,
-        ...(addDirs.length ? { addDirs } : {}),
-        ...(git ? { mcp: git.launch } : {}),
-        timeoutMs: REVIEW_AGENT_TIMEOUT_MS,
-        label: 'review agent',
-        progress: 'Agent reviewing',
-      },
-      job,
-    );
-  } finally {
-    git?.close();
-  }
+  const r = await new WorktreeAgent({ ...agent, repos: host.repos, gh: host.gh }).run(
+    account,
+    {
+      cwd,
+      prompt,
+      model: modelId,
+      system: `${persona}\n\n${REVIEW_AGENT_SYSTEM}`,
+      tools: REVIEW_AGENT_TOOLS,
+      // Codex runs git in its own sandbox, which reads the checkout only; Claude Code gets Brian's git tools and no shell.
+      repoTools: { names: REVIEW_GIT_TOOLS, base },
+      effort: effortArg(settings.reviewEffort),
+      writable: false,
+      ...(addDirs.length ? { addDirs } : {}),
+      timeoutMs: REVIEW_AGENT_TIMEOUT_MS,
+      label: 'review agent',
+      progress: 'Agent reviewing',
+    },
+    job,
+  );
   if (!r.ok) return r;
   if (!r.final) return { ok: false, error: 'The review agent finished without writing a review', retryable: false };
   return { ok: true, text: r.final, servedModel: r.servedModel, toolUses: r.toolUses };

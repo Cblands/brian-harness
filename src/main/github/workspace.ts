@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PrRow } from '@shared/types';
+import { removeSandboxDirs } from '../code/sandbox';
 import type { Repos } from '../db/repos/index';
 import { git } from '../platform/git';
 import type { GhClient } from './client';
@@ -69,4 +70,6 @@ export async function removeWorktree(d: Pick<WorkspaceDeps, 'shellPath'>, repoPa
   const path = await d.shellPath();
   if (repoPath) await git(repoPath, ['worktree', 'remove', '--force', worktree], { path, allowFail: true });
   await rm(worktree, { recursive: true, force: true });
+  // The home and temporary folders of the commands that ran in it (code/sandbox.ts).
+  await removeSandboxDirs(worktree).catch(() => {});
 }

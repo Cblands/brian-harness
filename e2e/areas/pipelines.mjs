@@ -142,6 +142,16 @@ export async function pipelines({ outDir, flags, launch, mock }) {
       repo.defaultBranch === 'main' && repo.localPath === checkout && repo.testCommand === 'sh test.sh' && (await card.textContent()).includes(checkout),
       JSON.stringify({ branch: repo.defaultBranch, clone: repo.localPath === checkout, test: repo.testCommand }),
     );
+    // Running a repository's commands is a switch of its own (code.run), off until raised; the tab says so.
+    const offNotice = await g.page.getByTestId('code-run-off').count();
+    await g.invoke('autonomy:set', { kind: 'code.run', level: 'act_with_approval' });
+    await sleep(600);
+    const stillOff = await g.page.getByTestId('code-run-off').count();
+    check(
+      'Settings › Repos says commands are off while code.run is at Observe, and stops saying so once it is raised',
+      offNotice === 1 && stillOff === 0,
+      `notice before ${offNotice}, after ${stillOff}`,
+    );
 
     // ---- Start only on my PRs ----
     await g.invoke('prs:refresh');
@@ -276,6 +286,7 @@ async function pipelineLive({ g, world, save, reload, url, sha, iso, T, prNode, 
   const mockB = (await invoke('accounts:list')).find((a) => a.provider === 'mockb');
   await invoke('autonomy:set', { kind: 'github.push', level: 'act_with_approval' });
   await invoke('autonomy:set', { kind: 'github.comment_actions', level: 'act_with_approval' });
+  await invoke('autonomy:set', { kind: 'code.run', level: 'act_with_approval' });
   const onClaude = { providerId: 'anthropic', accountId: claude.id, modelId: 'claude-sonnet-5' };
   const base = (await invoke('pipelines:list')).find((p) => p.isDefault).stages;
   // Claude everywhere except comments (the mock answers comment reviews deterministically); no pauses, so the run flows.

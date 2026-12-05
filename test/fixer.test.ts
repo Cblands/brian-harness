@@ -15,6 +15,8 @@ import { readOnCallSettings } from '../src/main/oncall/monitor';
 import type { AlertInput } from '../src/main/db/repos/oncall';
 import { testDb } from './helpers/db';
 import { yes } from './helpers/confirm';
+import { recordingAgentTools } from './helpers/agentTools';
+import { CODE_RUN_OFF } from '../src/main/code/worktreeAgent';
 
 const tmp = mkdtempSync(join(tmpdir(), 'brian-fix-'));
 afterAll(() => execFileSync('rm', ['-rf', tmp]));
@@ -65,22 +67,33 @@ const PLAN = (repo = 'acme/orders') =>
     '```',
   ].join('\n');
 
-function setup(name: string, opts: { applyValue?: string } = {}) {
+function setup(name: string, opts: { applyValue?: string; codeRun?: boolean } = {}) {
   const { db, repos, tracker } = testDb();
   // Ships at Observe; the Open PR button needs Act with approval (its click and confirm are the approval).
   repos.autonomy.set('github.open_pr', 'act_with_approval');
+  // Running the repository's commands is a switch of its own, off until raised.
+  if (opts.codeRun !== false) repos.autonomy.set('code.run', 'act_with_approval');
   const { origin, checkout } = makeOrders(name);
   repos.codeRepos.create({ slug: 'acme/orders', localPath: checkout, defaultBranch: 'main', testCommand: 'sh test.sh' });
   const account = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Claude', config: {} }) as Account;
-  const agentCalls: { cwd: string; model: string | null; writable: boolean; prompt: string }[] = [];
+  const agentCalls: { cwd: string; model: string | null; writable: boolean; prompt: string; tools: string[]; brianTools: string[] }[] = [];
+  const agentTools = recordingAgentTools();
   const claude = {
     async *agent(
       _a: Account,
-      o: { cwd: string; prompt: string; model: string | null; allowedTools: string[]; settingsAllow?: string[] },
+      o: {
+        cwd: string;
+        prompt: string;
+        model: string | null;
+        tools: string[];
+        allowedTools: string[];
+        settingsAllow?: string[];
+        mcp?: { tools: string[] } | null;
+      },
     ): AsyncIterable<StreamEvent> {
       // Edit is only ever allowed scoped to the run's folder (agentPermissions.ts).
       const writable = (o.settingsAllow ?? []).includes(`Edit(/${o.cwd}/**)`);
-      agentCalls.push({ cwd: o.cwd, model: o.model, writable, prompt: o.prompt });
+      agentCalls.push({ cwd: o.cwd, model: o.model, writable, prompt: o.prompt, tools: o.tools, brianTools: o.mcp?.tools ?? [] });
       if (!writable) {
         // The planner sees every candidate repo as a folder of cwd.
         expect(existsSync(join(o.cwd, 'acme__orders', 'pool.conf'))).toBe(true);
@@ -101,6 +114,7 @@ function setup(name: string, opts: { applyValue?: string } = {}) {
     userDataDir: join(tmp, name, 'data'),
     shellPath: async () => process.env.PATH ?? '',
     claude,
+    agentTools: agentTools.open,
     recordUsage: () => 0.2,
   });
   const prs: { repo: string; base: string; head: string; title: string; body: string; draft: boolean }[] = [];
@@ -164,7 +178,7 @@ function setup(name: string, opts: { applyValue?: string } = {}) {
     finishedAt: Date.now(),
   });
   repos.incidents.setInvestigation(repos.alerts.get('A1')!.incidentId!, inv.id);
-  return { db, repos, origin, checkout, account, agentCalls, prs, fixer, proposals };
+  return { db, repos, origin, checkout, account, agentCalls, agentTools, prs, fixer, proposals };
 }
 
 const branches = (origin: string) =>
@@ -224,7 +238,7 @@ describe('fix plans', () => {
 
 describe('fixer (real git, scripted coding agent)', () => {
   it('plans read-only with the fix model, then Open PR implements, tests, commits as me, pushes a new branch and opens a draft PR', async () => {
-    const { repos, origin, agentCalls, prs, fixer, proposals } = setup('happy');
+    const { repos, origin, agentCalls, agentTools, prs, fixer, proposals } = setup('happy');
     const planned = await fixer.plan('A1', 'manual').done;
     expect(planned).toMatchObject({ status: 'planned', modelId: 'claude-fable-5-1', plan: { fixable: true, repos: [{ repo: 'acme/orders' }] } });
     expect(agentCalls[0]).toMatchObject({ writable: false, model: 'claude-fable-5-1' });
@@ -242,7 +256,19 @@ describe('fixer (real git, scripted coding agent)', () => {
     const done = repos.alertFixes.get(planned.id)!;
     expect(done.status).toBe('opened');
     expect(done.prs[0]).toMatchObject({ repo: 'acme/orders', status: 'opened', url: 'https://github.com/acme/orders/pull/7' });
-    expect(agentCalls[1]).toMatchObject({ writable: true });
+    // The fix agent edits files and has no shell: git and the repository's tests are Brian's tools, bound to
+    // its worktree for the length of the run. The planner only reads.
+    expect(agentCalls[0]).toMatchObject({ tools: ['Read', 'Glob', 'Grep'], brianTools: [] });
+    expect(agentCalls[1]).toMatchObject({
+      writable: true,
+      tools: ['Read', 'Edit', 'Write', 'Glob', 'Grep'],
+      brianTools: ['repo_log', 'repo_show', 'repo_blame', 'repo_changes', 'run_tests'],
+    });
+    expect(agentCalls[1]!.prompt).toContain("Run the repo's tests with the `run_tests` tool before you finish. They run with no network.");
+    expect(agentCalls[1]!.prompt).toContain('There is no shell');
+    expect(agentTools.sessions).toEqual([
+      { checkout: { cwd: agentCalls[1]!.cwd, base: null, testCommand: 'sh test.sh', lintCommand: null }, tools: agentCalls[1]!.brianTools, open: false },
+    ]);
     const branch = done.prs[0]!.branch!;
     expect(branch).toMatch(/^fix\/raise-the-orders-db-pool-to-20-/);
     expect(branches(origin)).toContain(branch);
@@ -277,6 +303,18 @@ describe('fixer (real git, scripted coding agent)', () => {
     expect(done.prs[0]).toMatchObject({ status: 'failed', error: 'Tests fail with the change (exit 1)' });
     expect(branches(origin)).toEqual(['main']);
     expect(prs).toEqual([]);
+  });
+
+  it('while code.run is at Observe nothing from the repository runs, and the repository is not changed', async () => {
+    const { repos, origin, agentCalls, prs, fixer } = setup('switched-off', { codeRun: false });
+    const planned = await fixer.plan('A1', 'manual').done;
+    const done = await fixer.openPrs(planned.id, null).done;
+    expect(done.prs[0]).toMatchObject({ repo: 'acme/orders', status: 'failed', error: CODE_RUN_OFF });
+    // Only the planner ran; no fix agent started, so nothing untested could be committed.
+    expect(agentCalls).toHaveLength(1);
+    expect(repos.proposals.list({}).filter((p) => p.taskKind === 'github.open_pr')).toEqual([]);
+    expect(prs).toEqual([]);
+    expect(branches(origin)).toEqual(['main']);
   });
 
   it('a waiting PR proposal is for one commit: after the fix is prepared again it opens nothing', async () => {

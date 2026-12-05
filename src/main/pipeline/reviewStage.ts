@@ -1,6 +1,7 @@
 import type { Finding, PipelineRun } from '@shared/pipelines';
 import { oneLine } from '@shared/untrusted';
 import type { PrRow } from '@shared/types';
+import type { AgentVia } from '../code/worktreeAgent';
 import { JobCancelled } from '../jobs/jobs';
 import type { GhClient } from '../github/client';
 import { diffLineMap } from '../github/diff';
@@ -8,7 +9,7 @@ import { readGitHubSettings } from '../github/monitor';
 import { buildReviewPrompt, parseReviewDraft } from '../github/reviewPrompt';
 import { REVIEW_PERSONA_KEY } from '../github/reviews';
 import { checkoutPrHead, removeWorktree, type PrCheckout } from '../github/workspace';
-import { buildValidatorPrompt, confirmedOf, findingsFromDraft, findingsTable, parseValidation } from './findings';
+import { buildValidatorPrompt, confirmedOf, findingsFromDraft, findingsTable, parseValidation, runHow } from './findings';
 import { chooseFor, modelPass, passMode, personaText, type PassMode } from './modelPass';
 import { applyIndex, loopBack, stageRunsOf } from './runState';
 import { beginStageRun, endStageRun } from './stageRuns';
@@ -28,7 +29,8 @@ export async function reviewStage(deps: PipelineEngineDeps, checkouts: Map<strin
   const p = stage.params;
   const validatorOnly = !!p.validatorOnly;
   const maxPasses = Math.max(1, p.maxPasses ?? (p.passes?.length || (validatorOnly ? 1 : 2)));
-  const testCommand = repos.codeRepos.bySlug(pr.repo)?.testCommand ?? null;
+  // Tests are offered to a pass only while Brian may run repository commands (code.run above Observe).
+  const testCommand = deps.worktree.canRunCode() ? (repos.codeRepos.bySlug(pr.repo)?.testCommand ?? null) : null;
   const settings = readGitHubSettings(repos);
   // Passes of this stage already done in this cycle (after a restart, continue after them).
   const prior = stageRunsOf(deps, run, index).filter((s) => s.status === 'done');
@@ -66,29 +68,33 @@ export async function reviewStage(deps: PipelineEngineDeps, checkouts: Map<strin
         repos.stageRuns.update(sr.id, { repoPath: checkout.repoPath, worktreePath: checkout.worktree });
         const base = checkout.mergeBase ?? `origin/${pr.baseRef ?? 'main'}`;
         checkouts.set(sr.id, { cwd: checkout.worktree, testCommand, base });
-        // A large diff is read per file: git in the agent's checkout, repo_diff for model turns.
-        const fetch = {
-          how:
-            mode.mode === 'agent'
-              ? `\`git diff ${base} HEAD -- <path>\``
-              : 'the `repo_diff` tool with {"path": "<path>"} (a list of paths reads several at once)',
-          inlineMax: settings.inlineDiffChars,
-        };
         const persona = personaText(deps, cfg?.personaId ?? stage.personaId, reviewer ? REVIEW_PERSONA_KEY : VALIDATOR_PERSONA_KEY);
         const toValidate = findings.filter((f) => f.verdict !== 'dismissed');
-        const prompt = reviewer
-          ? reviewerPrompt(pr, details, diff, settings.maxDiffChars, mode, checkout, testCommand, run, fetch)
-          : buildValidatorPrompt({
-              pr,
-              findings: toValidate,
-              diff,
-              maxDiffChars: settings.maxDiffChars,
-              final: validatorOnly,
-              testCommand,
-              access: mode.mode === 'agent' ? 'agent' : 'tools',
-              skipped: run.state.skipped,
-              fetch,
-            });
+        const prCheckout = checkout;
+        const prompt = (via: AgentVia) => {
+          // A large diff is read per file: repo_diff, or git in a Codex agent's own shell.
+          const fetch = {
+            how:
+              mode.mode === 'agent' && via === 'shell'
+                ? `\`git diff ${base} HEAD -- <path>\``
+                : 'the `repo_diff` tool with {"path": "<path>"} (a list of paths reads several at once)',
+            inlineMax: settings.inlineDiffChars,
+          };
+          return reviewer
+            ? reviewerPrompt(pr, details, diff, settings.maxDiffChars, mode, prCheckout, testCommand, run, fetch, via)
+            : buildValidatorPrompt({
+                pr,
+                findings: toValidate,
+                diff,
+                maxDiffChars: settings.maxDiffChars,
+                final: validatorOnly,
+                testCommand,
+                access: mode.mode === 'agent' ? 'agent' : 'tools',
+                via,
+                skipped: run.state.skipped,
+                fetch,
+              });
+        };
         const r = await modelPass(deps, c, sr, job, { mode, choice, prompt, persona, checkout, testCommand, label });
         repos.stageRuns.update(sr.id, { accountId: r.accountId, providerId: r.providerId, modelId: r.modelId });
         let doc: string;
@@ -194,10 +200,10 @@ function reviewerPrompt(
   testCommand: string | null,
   run: PipelineRun,
   fetch: { how: string; inlineMax: number },
+  via: AgentVia,
 ): string {
   const { prompt } = buildReviewPrompt(pr, details, diff, maxChars, {
-    // Pipeline passes keep a shell (my own pull requests only), so they read git there.
-    ...(mode.mode === 'agent' ? { agent: { baseRef: pr.baseRef ?? 'main', mergeBase: checkout.mergeBase, git: 'shell' as const } } : {}),
+    ...(mode.mode === 'agent' ? { agent: { baseRef: pr.baseRef ?? 'main', mergeBase: checkout.mergeBase, git: via } } : {}),
     fetch,
   });
   const intro = [
@@ -205,7 +211,7 @@ function reviewerPrompt(
     mode.mode === 'turn'
       ? `Read the PR head with the tools \`repo_read\`, \`repo_grep\`, \`repo_list\` and \`repo_diff\`${testCommand ? ', and run the tests with `run_tests`' : ''} to confirm every finding before reporting it.`
       : testCommand
-        ? `You may run the repository's tests with \`${testCommand}\` when a result settles a finding.`
+        ? `You may run the repository's tests with ${runHow('run_tests', testCommand, via)} when a result settles a finding.`
         : '',
     run.state.skipped.length ? `A previous fix attempt skipped: ${run.state.skipped.map((s) => `${s.id} (${oneLine(s.reason, 500)})`).join('; ')}.` : '',
   ]

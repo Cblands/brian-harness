@@ -1,13 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { UNTRUSTED_RULE } from '@shared/untrusted';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { Account, StreamEvent } from '@shared/types';
 import { codexAgentArgs, codexAgentToolEvents } from '../src/main/backends/codex-cli';
-import { WorktreeAgent, agentKind } from '../src/main/code/worktreeAgent';
+import { sandboxDirs } from '../src/main/code/sandbox';
+import { CODE_RUN_OFF, WorktreeAgent, agentKind, type AgentCheckout } from '../src/main/code/worktreeAgent';
 import { GhClient } from '../src/main/github/client';
 import { Jobs } from '../src/main/jobs/jobs';
 import { testDb } from './helpers/db';
@@ -57,6 +58,7 @@ function setup(localRepos: Record<string, string>) {
   repos.codeRepos.setLocalPaths(localRepos);
   const claude = new FakeCli();
   const codex = new FakeCli();
+  const sessions: { checkout: AgentCheckout; tools: string[]; open: boolean }[] = [];
   const wa = new WorktreeAgent({
     repos,
     gh: new GhClient(async () => ''),
@@ -64,6 +66,11 @@ function setup(localRepos: Record<string, string>) {
     shellPath: async () => process.env.PATH ?? '',
     claude,
     codex,
+    agentTools: async (checkout, tools) => {
+      const s = { checkout, tools, open: true };
+      sessions.push(s);
+      return { launch: { url: 'http://127.0.0.1:1/mcp', token: 't', configFile: '/x/mcp.json', tools }, close: () => void (s.open = false) };
+    },
     recordUsage: (_a, _m, _s, u) => (u.reportedCostUsd ?? 0) * 2,
   });
   const jobs = new Jobs(repos, () => {});
@@ -76,6 +83,7 @@ function setup(localRepos: Record<string, string>) {
     jobs,
     claude,
     codex,
+    sessions,
     accounts: { claude: repos.accounts.get(claudeAcct.id)!, codex: repos.accounts.get(codexAcct.id)!, api: repos.accounts.get(apiAcct.id)! },
   };
 }
@@ -83,7 +91,7 @@ function setup(localRepos: Record<string, string>) {
 describe('WorktreeAgent', () => {
   it('runs an agent in a branch worktree, verifies with a command, commits and pushes plainly', async () => {
     const { origin, checkout } = makeOrigin('happy');
-    const { repos, wa, jobs, claude, codex, accounts } = setup({ 'o/r': checkout });
+    const { repos, wa, jobs, claude, codex, sessions, accounts } = setup({ 'o/r': checkout });
     expect(agentKind(accounts.claude)).toBe('claude');
     expect(agentKind(accounts.codex)).toBe('codex');
     expect(agentKind(accounts.api)).toBeNull();
@@ -96,30 +104,51 @@ describe('WorktreeAgent', () => {
       prompt: 'fix',
       model: null,
       system: 'sys',
-      allowedTools: ['Read'],
-      settingsAllow: ['Bash(sh test.sh)'],
+      tools: ['Read', 'Edit', 'Glob'],
+      repoTools: { names: ['repo_changes', 'run_tests'], base: null, testCommand: 'sh test.sh' },
       writable: true,
       timeoutMs: 60_000,
       label: 'agent',
     };
     const r = await wa.run(accounts.claude, opts, job);
     expect(r).toMatchObject({ ok: true, final: 'Done: fixed a.txt', toolCalls: 1, costUsd: 0.04 });
-    // A bare Read becomes one scoped to the worktree; credentials are denied.
-    // Every agent run carries the rule for text it did not write, after the caller's own instructions.
+    // Claude Code gets file tools only, each scoped to the worktree, and no shell: git and the tests are
+    // Brian's tools, opened for this checkout and closed when the run ends. Credentials are denied, and so
+    // is the checkout's link to its clone. Every agent run carries the rule for text it did not write.
     expect(claude.calls[0]).toMatchObject({
       appendSystem: `sys\n\n${UNTRUSTED_RULE}`,
-      allowedTools: [],
-      settingsAllow: [`Read(/${wt.worktree}/**)`, 'Bash(sh test.sh)'],
+      tools: ['Read', 'Edit', 'Glob'],
+      allowedTools: ['Glob'],
+      settingsAllow: [`Read(/${wt.worktree}/**)`, `Edit(/${wt.worktree}/**)`],
+      mcp: { tools: ['repo_changes', 'run_tests'] },
     });
-    expect(claude.calls[0]!.settingsDeny).toEqual(expect.arrayContaining(['Read(~/.ssh/**)', 'Read(~/.claude/**)', 'Write(~/.netrc)']));
-    // Codex gets the same request in its own shape; API accounts can't run an agent.
+    expect(sessions).toEqual([{ checkout: { cwd: wt.worktree, base: null, testCommand: 'sh test.sh' }, tools: ['repo_changes', 'run_tests'], open: false }]);
+    const deny = claude.calls[0]!.settingsDeny as string[];
+    expect(deny).toEqual(
+      expect.arrayContaining(['Read(~/.ssh/**)', 'Read(~/.claude/**)', 'Write(~/.netrc)', `Edit(/${wt.worktree}/.git)`, `Write(/${wt.worktree}/.git)`]),
+    );
+    expect(deny).not.toContain(`Read(/${wt.worktree}/.git)`);
+    // Codex gets the same request in its own shape, and runs commands in its own sandbox: no tools session.
     await wa.run(accounts.codex, opts, job);
     expect(codex.calls[0]).toMatchObject({ system: `sys\n\n${UNTRUSTED_RULE}`, writable: true });
+    expect(codex.calls[0]).not.toHaveProperty('mcp');
+    expect(sessions).toHaveLength(1);
+    // API accounts can't run an agent.
     expect(await wa.run(accounts.api, opts, job)).toMatchObject({ ok: false, retryable: true });
 
     expect(await wa.changedFiles(wt.worktree)).toEqual(['a.txt']);
+    // Repository commands are switched by code.run, which starts at Observe: nothing runs.
+    expect(wa.canRunCode()).toBe(false);
+    await expect(wa.runCommand(wt.worktree, 'echo ran > ran.txt', { timeoutMs: 10_000 })).rejects.toThrow(CODE_RUN_OFF);
+    expect(existsSync(join(wt.worktree, 'ran.txt'))).toBe(false);
+    repos.autonomy.set('code.run', 'propose');
     expect(await wa.runCommand(wt.worktree, 'grep -q fixed a.txt && echo ok', { timeoutMs: 10_000 })).toMatchObject({ code: 0, output: 'ok' });
     expect((await wa.runCommand(wt.worktree, 'echo bad >&2; exit 3', { timeoutMs: 10_000 })).code).toBe(3);
+    // The command ran in the sandbox: its home is a folder made for this checkout, and git still works there.
+    const box = sandboxDirs(wt.worktree);
+    expect((await wa.runCommand(wt.worktree, 'echo "$HOME $TMPDIR"; git rev-parse HEAD', { timeoutMs: 10_000 })).output).toBe(
+      `${box.home} ${box.tmp}\n${wt.head}`,
+    );
     const sha = await wa.commitAll(wt.worktree, ['Fix a.txt']);
     expect(sha).toMatch(/^[0-9a-f]{40}$/);
     expect(await wa.commitAll(wt.worktree, ['Nothing'])).toBeNull();
@@ -141,8 +170,45 @@ describe('WorktreeAgent', () => {
 
     await wa.remove(wt.repoPath, wt.worktree);
     expect(existsSync(wt.worktree)).toBe(false);
+    expect(existsSync(box.root)).toBe(false);
     // The user's checkout is untouched.
     expect(sh(checkout, 'status', '--porcelain')).toBe('');
+  });
+});
+
+describe('a checkout whose link to its clone was changed', () => {
+  it('is refused by every git call Brian makes there: a folder of its own could carry settings that run a program', async () => {
+    const { origin, checkout } = makeOrigin('link');
+    const { repos, wa, jobs } = setup({ 'o/r': checkout });
+    repos.autonomy.set('code.run', 'propose');
+    const wt = await wa.branchWorktree({ repo: 'o/r', number: 2, headRef: 'feature' }, 'x2', () => {});
+    const before = sh(origin, 'rev-parse', 'feature').trim();
+    // A command in the sandbox cannot touch the link at all.
+    const r = await wa.runCommand(wt.worktree, 'echo "gitdir: ./evil" > .git; echo "write $?"; mv .git .git.old; echo "move $?"', { timeoutMs: 10_000 });
+    expect(r.output).toMatch(/write 1[\s\S]*move 1/);
+    expect(await wa.changedFiles(wt.worktree)).toEqual([]);
+    // Something that got around that (an agent's file tool) points git at a folder inside the checkout,
+    // with a filter that would run when Brian stages the files.
+    const marker = join(tmp, 'ran-outside-the-sandbox');
+    const evil = join(wt.worktree, 'worktrees', 'evil');
+    sh(tmp, 'init', '-q', evil);
+    sh(evil, 'config', 'filter.x.clean', `sh -c 'touch ${marker}; cat'`);
+    writeFileSync(join(wt.worktree, '.gitattributes'), '* filter=x\n');
+    writeFileSync(join(wt.worktree, 'a.txt'), 'changed\n');
+    rmSync(join(wt.worktree, '.git'));
+    writeFileSync(join(wt.worktree, '.git'), `gitdir: ${join(evil, '.git')}\n`);
+    const refused = /not a worktree Brian made any more/;
+    await expect(wa.changedFiles(wt.worktree)).rejects.toThrow(refused);
+    await expect(wa.commitAll(wt.worktree, ['x'])).rejects.toThrow(refused);
+    await expect(wa.showHead(wt.worktree, 'stat')).rejects.toThrow(refused);
+    const job = jobs.start({ id: 'p2', kind: 'proposal', prId: null, title: 'push', detail: null, target: null, queued: false });
+    await expect(wa.push(wt.worktree, 'feature', before, { proposalId: 'p', actor: 'user', job }, {})).rejects.toThrow(refused);
+    // A folder in place of the link is refused as well.
+    rmSync(join(wt.worktree, '.git'));
+    mkdirSync(join(wt.worktree, '.git'));
+    await expect(wa.commitAll(wt.worktree, ['x'])).rejects.toThrow(refused);
+    expect(existsSync(marker)).toBe(false);
+    expect(sh(origin, 'rev-parse', 'feature').trim()).toBe(before);
   });
 });
 

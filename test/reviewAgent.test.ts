@@ -198,7 +198,7 @@ function setup(opts: { withAgent?: boolean } = {}) {
             userDataDir,
             shellPath: async () => process.env.PATH ?? '',
             recordUsage: (_a, _m, _s, u) => usage.push(u.reportedCostUsd ?? 0),
-            gitTools: async (checkout, tools) => {
+            agentTools: async (checkout, tools) => {
               const session = { ...checkout, tools, closed: false };
               gitSessions.push(session);
               return {

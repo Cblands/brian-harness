@@ -370,6 +370,31 @@ was planned but not built is in [roadmap.md](roadmap.md).
   run is dispatched outside the concurrency limit so it cannot deadlock the queue while its review
   waits for a slot.
 - **Example agents are seeded disabled.** (2026-09-28)
+- **A repository's commands run in Brian's own sandbox.** Setup, lint and test commands are code
+  from a branch, and after a fix agent has worked they are code a model wrote from text it was
+  given. They run under `sandbox-exec` with a profile Brian builds: no home folder, no
+  credentials, no network beyond this Mac. Brian's own sandbox was chosen over Claude Code's
+  sandbox setting and over a container because it is one mechanism for every caller, it can be
+  tested without a model, and it needs nothing installed. Without `sandbox-exec` the command is
+  not run. (2026-12-04)
+- **`localhost` stays open in the sandbox, and setup has the network.** Test suites start
+  servers and talk to them, so a sandbox without loopback would fail most of them. Setup
+  downloads dependencies; it runs first, on the branch as pushed, with nothing of the user's to
+  read but the code. The cost of both is in Known gaps. (2026-12-04)
+- **No Claude Code agent has a shell.** A rule that allows `npm test` allows every argument of
+  it, and an agent that edits `package.json` decides what it runs. Agents get file tools,
+  Brian's fixed-argument git tools, and `run_tests` and `run_lint`, which take no input. The
+  backend refuses a run that lists a shell, so a new caller cannot add one by mistake. Codex
+  keeps its commands, inside its own sandbox. (2026-12-04)
+- **`code.run` is a switch on the dial, and a fix waits for it.** Running a repository's code on
+  the user's Mac is a decision like any write, so it starts at Observe. It is on or off, as
+  `skills.use` is: a proposal per test run would stop every pipeline. At Observe a fix stage
+  pauses and an on-call fix fails for a repository with commands, because committing a change
+  nothing tested is worse than waiting. (2026-12-04)
+- **Brian checks a worktree's `.git` entry before it runs git there.** The entry names the
+  folder git reads its settings from, and settings can start programs. The sandbox and Claude
+  Code's rules keep a run from changing it; the check is there in case either fails.
+  (2026-12-04)
 
 ## Tools, MCP and skills
 

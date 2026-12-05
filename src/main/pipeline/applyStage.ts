@@ -1,12 +1,13 @@
 import { JobCancelled } from '../jobs/jobs';
-import { AGENT_ALLOWED_TOOLS } from '../github/conflicts';
+import { agentVia, CODE_RUN_OFF, EDIT_TOOLS } from '../code/worktreeAgent';
 import { effortArg } from '../github/jobLog';
 import { readGitHubSettings } from '../github/monitor';
 import { APPLY_SYSTEM, buildApplyPrompt, findingsTable, parseApply } from './findings';
-import { AGENT_TIMEOUT_MS, commandRules } from './helpers';
+import { AGENT_TIMEOUT_MS } from './helpers';
 import { chooseFor, personaText } from './modelPass';
 import { proposePush, resumePush } from './push';
 import { gatedChanges } from './testGate';
+import { codingAgentTools } from './tools';
 import { loopBack, stageRunsOf } from './runState';
 import { addCost, beginStageRun, endStageRun } from './stageRuns';
 import type { Outcome, PipelineEngineDeps, StageCtx } from './types';
@@ -19,6 +20,10 @@ const MAX_REPORT_DIFF = 60_000;
  * Apply: a coding agent fixes the pending findings in a worktree of the PR branch; the change is
  * committed only when it leaves unrelated tests alone and the repository's tests pass (the test
  * gate), and the commit then waits for its push.
+ *
+ * The repository's commands run in the sandbox (worktreeAgent.runCommand): setup first, with the
+ * network, on the branch as pushed; lint and tests after the agent, with none. A repository with
+ * commands is not fixed while `code.run` is at Observe: the fix would be committed untested.
  */
 export async function applyStage(deps: PipelineEngineDeps, c: StageCtx): Promise<Outcome> {
   const { repos, worktree } = deps;
@@ -37,6 +42,8 @@ export async function applyStage(deps: PipelineEngineDeps, c: StageCtx): Promise
   if (!choice || !account)
     return { type: 'pause', reason: 'Apply needs a Claude Code or Codex subscription account (Settings › Accounts), or the stage’s account is not one.' };
   const codeRepo = repos.codeRepos.bySlug(pr.repo);
+  if ((codeRepo?.setupCommand || codeRepo?.testCommand || codeRepo?.lintCommand) && !worktree.canRunCode())
+    return { type: 'pause', reason: `Apply runs this repository's setup, lint and test commands before it commits a fix, and ${CODE_RUN_OFF}` };
   const { sr, job } = beginStageRun(deps, c, { choice, queued: true, label: findings.some((f) => f.source === 'ci') ? 'Fix CI' : 'Apply fixes' });
   let wt: { repoPath: string; worktree: string; head: string } | null = null;
   let keep = false;
@@ -49,7 +56,8 @@ export async function applyStage(deps: PipelineEngineDeps, c: StageCtx): Promise
     job.log(`Worktree: ${wt.worktree} at origin/${pr.headRef} (${wt.head.slice(0, 12)})`);
     if (codeRepo?.setupCommand) {
       job.progress(`Setup: ${codeRepo.setupCommand}`);
-      const s = await worktree.runCommand(wt.worktree, codeRepo.setupCommand, { timeoutMs: SETUP_TIMEOUT_MS, signal: job.signal });
+      // Setup downloads dependencies, so it alone has the network; nothing has changed the branch yet.
+      const s = await worktree.runCommand(wt.worktree, codeRepo.setupCommand, { timeoutMs: SETUP_TIMEOUT_MS, signal: job.signal, network: true });
       job.check();
       if (s.code !== 0) throw new Error(`The setup command failed (exit ${s.code}): ${s.output.slice(-1500)}`);
     }
@@ -57,7 +65,8 @@ export async function applyStage(deps: PipelineEngineDeps, c: StageCtx): Promise
     const context = run.state.skipped.length
       ? run.state.skipped.map((s) => `- ${s.id}: ${s.body.split('\n')[0]}\n  ${s.reason.split('\n').join('\n  ')}`).join('\n')
       : null;
-    const prompt = buildApplyPrompt({ pr, findings, testCommand: codeRepo?.testCommand ?? null, lintCommand: codeRepo?.lintCommand ?? null, context });
+    const commands = { testCommand: codeRepo?.testCommand ?? null, lintCommand: codeRepo?.lintCommand ?? null };
+    const prompt = buildApplyPrompt({ pr, findings, ...commands, context, via: agentVia(account) });
     const r = await worktree.run(
       account,
       {
@@ -65,8 +74,8 @@ export async function applyStage(deps: PipelineEngineDeps, c: StageCtx): Promise
         prompt,
         model: choice.modelId,
         system: `${persona.text ? `${persona.text}\n\n` : ''}${APPLY_SYSTEM}`,
-        allowedTools: AGENT_ALLOWED_TOOLS,
-        settingsAllow: commandRules(codeRepo?.testCommand, codeRepo?.lintCommand),
+        tools: EDIT_TOOLS,
+        repoTools: { names: codingAgentTools(commands), base: null, ...commands },
         effort: effortArg(readGitHubSettings(repos).reviewEffort),
         writable: true,
         timeoutMs: AGENT_TIMEOUT_MS,
@@ -158,8 +167,8 @@ export async function applyStage(deps: PipelineEngineDeps, c: StageCtx): Promise
       (fixed.length ? fixed : findings).map((f) => `- ${f.id}: ${f.body.split('\n')[0]!.slice(0, 120)}`).join('\n'),
       `Prepared by Brian's PR pipeline (${choice.modelId ?? account.label}).`,
     ]);
-    const stat = sha ? (await worktree.runCommand(wt.worktree, 'git show --stat --format= HEAD', { timeoutMs: 60_000 })).output : '';
-    const patch = sha ? (await worktree.runCommand(wt.worktree, 'git show --format= HEAD', { timeoutMs: 60_000, maxChars: MAX_REPORT_DIFF })).output : '';
+    const stat = sha ? await worktree.showHead(wt.worktree, 'stat') : '';
+    const patch = sha ? await worktree.showHead(wt.worktree, 'patch', MAX_REPORT_DIFF) : '';
     const note = report(`${checks}\n\n## Commit ${sha?.slice(0, 12) ?? ''} (not pushed yet)\n\`\`\`\n${stat}\n\`\`\`\n\n\`\`\`diff\n${patch}\n\`\`\``);
     const summary = `${fixed.length} fixed, ${skipped.length} skipped; commit ${sha?.slice(0, 7)} waiting to be pushed`;
     repos.stageRuns.update(sr.id, { headSha: sha, noteId: note.id, summary });

@@ -48,6 +48,13 @@ export const TASK_KINDS = [
   { kind: 'github.close', integration: 'github', label: 'Close my PR', def: 'observe' },
   { kind: 'github.push', integration: 'github', label: 'Push a local commit (conflict resolution, pipeline fixes) to my PR branch', def: 'observe' },
   { kind: 'github.open_pr', integration: 'github', label: 'Open a draft PR with a fix for an alert (pushes a new branch)', def: 'observe' },
+  {
+    kind: 'code.run',
+    integration: 'code',
+    label:
+      'Run a repository’s setup, test and lint commands on this Mac (in a sandbox: no home folder, no network after setup; off at Observe, on at any other level)',
+    def: 'observe',
+  },
   { kind: 'brain.write', integration: 'brain', label: 'Save a note to the brain (local only)', def: 'observe' },
   {
     kind: 'skills.use',

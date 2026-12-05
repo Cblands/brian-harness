@@ -53,6 +53,8 @@ export function secretDenyRules(dataDir: string | null, dirs: string[] = []): st
     for (const d of SECRET_HOME_DIRS) rules.push(`${tool}(~/${d}/**)`);
     for (const f of SECRET_HOME_FILES) rules.push(`${tool}(~/${f})`);
     for (const d of dirs) for (const f of ENV_FILES) rules.push(`${tool}(/${d.replace(/\/+$/, '')}/**/${f})`);
+    // A checkout's link to its clone: an agent that rewrote it could point Brian's git at settings of its own.
+    if (tool !== 'Read') for (const d of dirs) rules.push(`${tool}(/${d.replace(/\/+$/, '')}/.git)`, `${tool}(/${d.replace(/\/+$/, '')}/.git/**)`);
     if (dataDir) {
       for (const d of SECRET_DATA_DIRS) rules.push(folderRule(tool, join(dataDir, d)));
       for (const f of SECRET_DATA_FILES) rules.push(`${tool}(/${join(dataDir, f)})`);
@@ -65,13 +67,13 @@ export function secretDenyRules(dataDir: string | null, dirs: string[] = []): st
  * Splits a run's rules: bare Read/Edit/Write leave `--allowedTools` and come back scoped to `dirs`
  * (the working folder and any added folders) in the settings allow list, next to `extraAllow`.
  */
-export function scopeAgentPermissions(input: { allowedTools: string[]; dirs: string[]; dataDir: string | null; extraAllow?: string[] }): {
+export function scopeAgentPermissions(input: { allowedTools: string[]; dirs: string[]; dataDir: string | null }): {
   allowedTools: string[];
   allow: string[];
   deny: string[];
 } {
   const bare = new Set<string>(PATH_TOOLS);
   const scoped = input.allowedTools.filter((t) => bare.has(t));
-  const allow = [...scoped.flatMap((tool) => input.dirs.map((d) => folderRule(tool, d))), ...(input.extraAllow ?? [])];
+  const allow = scoped.flatMap((tool) => input.dirs.map((d) => folderRule(tool, d)));
   return { allowedTools: input.allowedTools.filter((t) => !bare.has(t)), allow, deny: secretDenyRules(input.dataDir, input.dirs) };
 }

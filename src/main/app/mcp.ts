@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { testEnv } from '../platform/testMode';
 import { ulid } from 'ulid';
-import type { ReviewAgentDeps } from '../github/reviewAgent';
+import type { AgentToolSession } from '../code/worktreeAgent';
 import type { Inbox } from '../inbox/inbox';
 import type { NotificationCenter } from '../inbox/notifications';
 import { McpBridge } from '../mcp/bridge';
@@ -23,25 +23,38 @@ export function wireMcpBridge(d: { core: Core; tools: ToolRegistry }): McpBridge
 }
 
 /**
- * Brian's git tools for Claude Code agent runs. A run gets a bridge session whose run id points at
- * its checkout, so the repo tools act there and nowhere else; closing it forgets both.
+ * Brian's repository tools for Claude Code agent runs, which have no shell: git with fixed arguments,
+ * and the repository's test and lint commands in the sandbox. A run gets a bridge session whose run
+ * id points at its checkout, so the tools act there and nowhere else; closing it forgets both and
+ * stops a command still running there.
  */
-export function wireAgentGitTools(d: { mcpBridge: McpBridge }) {
+export function wireAgentTools(d: { mcpBridge: McpBridge }) {
   const checkouts = new Map<string, StageCheckout>();
-  const open: ReviewAgentDeps['gitTools'] = async (checkout, tools) => {
+  const open: AgentToolSession = async (checkout, tools) => {
     const id = ulid();
-    checkouts.set(id, { cwd: checkout.cwd, testCommand: null, base: checkout.base });
+    const ended = new AbortController();
+    const forget = () => {
+      ended.abort();
+      checkouts.delete(id);
+    };
+    checkouts.set(id, {
+      cwd: checkout.cwd,
+      testCommand: checkout.testCommand ?? null,
+      lintCommand: checkout.lintCommand ?? null,
+      base: checkout.base,
+      signal: ended.signal,
+    });
     try {
       const session = await d.mcpBridge.session({ source: 'agent', conversationId: null, runId: `agent:${id}`, trusted: false }, tools);
       return {
         launch: session.launch,
         close: () => {
           session.close();
-          checkouts.delete(id);
+          forget();
         },
       };
     } catch (e) {
-      checkouts.delete(id);
+      forget();
       throw e;
     }
   };

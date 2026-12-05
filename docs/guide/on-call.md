@@ -317,7 +317,10 @@ stopped after 20 minutes. The alert's row shows "fix ready".
 starts the work. For each repository:
 
 1. A coding agent implements the plan in a fresh checkout. It is stopped after 30 minutes.
-2. Brian runs the repository's lint and test commands. A failing test is never committed.
+2. Brian runs the repository's lint and test commands in a
+   [sandbox](../security.md#code-from-a-repository-runs-in-a-sandbox). A failing test is never
+   committed. For a repository that has commands, the task kind `code.run` must be above Observe;
+   otherwise the fix fails for that repository and says which setting to raise.
 3. Brian commits as you and prepares a **draft** pull request describing the alert, cause,
    evidence, change and checks. Nothing has been pushed yet.
 4. The pull request waits on the alert's page with its commit and full description. **Approve**

@@ -9,6 +9,7 @@ import { useData } from '../stores/data';
 const INTEGRATION_LABELS: Record<string, string> = {
   github: 'GitHub',
   brain: 'Brain (local)',
+  code: 'Code on this Mac',
   slack: 'Slack',
   gmail: 'Gmail',
   opsgenie: 'OpsGenie',
@@ -56,6 +57,10 @@ export function AutonomyPanel() {
           </li>
           <li>
             <code>skills.use</code> is the one switch for skills in chats and agents.
+          </li>
+          <li>
+            <code>code.run</code> is the one switch for running a repository&apos;s setup, test and lint commands (Settings › Repos). They run in a sandbox with
+            no home folder and, after setup, no network. At Observe nothing runs, and a pipeline or on-call fix that needs them stops and says so.
           </li>
           <li>Every write is recorded in the audit log.</li>
         </ul>

@@ -2,38 +2,19 @@ import type { PipelineRun, StageRun } from '@shared/pipelines';
 import type { Account } from '@shared/types';
 import { messageBodyText } from '../db/repos';
 import type { JobHandle } from '../jobs/jobs';
-import { agentKind } from '../code/worktreeAgent';
+import { agentKind, agentVia, READ_TOOLS, type AgentVia } from '../code/worktreeAgent';
 import { effortArg } from '../github/jobLog';
 import { readGitHubSettings } from '../github/monitor';
 import type { PrCheckout } from '../github/workspace';
 import { chooseModel, type ModelChoice } from './choose';
-import { AGENT_TIMEOUT_MS, commandRules } from './helpers';
+import { AGENT_TIMEOUT_MS } from './helpers';
 import { addCost } from './stageRuns';
-import { PIPELINE_TOOLS } from './tools';
+import { AGENT_GIT_TOOLS, PIPELINE_TOOLS } from './tools';
 import type { PipelineEngineDeps, StageCtx } from './types';
-
-/**
- * Claude Code rules for a pipeline pass: file reading plus read-only git. Claude Code runs `cat`, `ls` and
- * its other read-only commands without a rule, inside the working folders only.
- * Passes run only on my own pull requests and may run the repository's tests there, so they keep
- * a shell; reviews of other people's pull requests have none (see reviewAgent.ts).
- */
-export const PASS_ALLOWED = [
-  'Read',
-  'Glob',
-  'Grep',
-  'Bash(git log:*)',
-  'Bash(git show:*)',
-  'Bash(git diff:*)',
-  'Bash(git blame:*)',
-  'Bash(git grep:*)',
-  'Bash(git ls-files:*)',
-  'Bash(git status:*)',
-];
 
 const READONLY_SYSTEM = [
   'You are working in a checkout of a pull request head as part of an automated review pipeline. Investigate with your tools, then answer exactly in the format the user message asks for, ending with its fenced JSON block.',
-  'Never modify files. Do not run installs, builds or network commands; run only the repository test command when the message allows it.',
+  'Never modify files. Do not run installs, builds or network commands; run the repository’s tests only the way the message allows.',
 ].join('\n');
 
 /** How a model pass runs: a CLI agent in the checkout (accounts tried in order), or an orchestrated turn with Brian's repo tools. */
@@ -107,7 +88,8 @@ export async function modelPass(
   o: {
     mode: PassMode;
     choice: ModelChoice;
-    prompt: string;
+    /** The prompt for an agent that reaches git and the tests through Brian's tools (Claude Code) or its own shell (Codex). */
+    prompt(via: AgentVia): string;
     persona: { id: string | null; text: string };
     checkout: PrCheckout;
     testCommand: string | null;
@@ -117,6 +99,7 @@ export async function modelPass(
   const { repos, orchestrator, worktree } = deps;
   const effort = effortArg(readGitHubSettings(repos).reviewEffort);
   if (o.mode.mode === 'agent') {
+    const base = o.checkout.mergeBase ?? `origin/${c.pr.baseRef ?? 'main'}`;
     let last = 'no account tried';
     for (const account of o.mode.accounts) {
       job.check();
@@ -128,14 +111,14 @@ export async function modelPass(
         account,
         {
           cwd: o.checkout.worktree,
-          prompt: o.prompt,
+          prompt: o.prompt(agentVia(account)),
           model: o.choice.modelId,
           system: `${o.persona.text}\n\n${READONLY_SYSTEM}`.trim(),
-          tools: ['Read', 'Glob', 'Grep', 'Bash'],
-          allowedTools: PASS_ALLOWED,
-          settingsAllow: commandRules(o.testCommand),
+          // Claude Code: file tools, Brian's git tools and, when there are tests, `run_tests` in the sandbox. No shell.
+          tools: READ_TOOLS,
+          repoTools: { names: [...AGENT_GIT_TOOLS, ...(o.testCommand ? [PIPELINE_TOOLS.tests] : [])], base, testCommand: o.testCommand },
           effort,
-          // Codex has no per-command rules: a writable sandbox lets it run the tests in this throwaway checkout.
+          // Codex has no per-command rules: a writable sandbox of its own lets it run the tests in this throwaway checkout.
           writable: !!o.testCommand,
           timeoutMs: AGENT_TIMEOUT_MS,
           label: o.label.toLowerCase(),
@@ -166,7 +149,7 @@ export async function modelPass(
   ];
   const turn = orchestrator.send({
     conversationId: conv.id,
-    text: o.prompt,
+    text: o.prompt('tools'),
     accountId: o.mode.accountId,
     providerId: o.mode.providerId,
     modelId: o.choice.modelId,

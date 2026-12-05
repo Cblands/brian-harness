@@ -67,6 +67,7 @@ export async function oncallLive({ outDir, launch, og, aws, nr, awsHome }) {
     await h2.harnessTest('pickNext', [ordersCheckout]);
     await invoke('repos:pickCheckout', { id: ordersRepo.id });
     await invoke('repos:update', { id: ordersRepo.id, patch: { testCommand: 'sh test.sh' } });
+    await invoke('autonomy:set', { kind: 'code.run', level: 'act_with_approval' });
     await invoke('runbooks:update', { id: rb.id, patch: { repos: ['acme/orders'] } });
     // ---- Live: a real Claude Code turn investigates, reaching the log tools through Brian's MCP server ----
     const claude = await invoke('accounts:create', { provider: 'anthropic', kind: 'cli', label: 'Claude (default login)', configDir: null });

@@ -255,8 +255,9 @@ resolution needs a Claude subscription account.
 
 1. Brian fetches the branches and merges the base branch into the pull request's branch in a
    separate git worktree under its data folder.
-2. Claude Code runs there with file tools and read-only git (`status`, `diff`, `log`, `show`). It
-   has no network access and cannot commit. It is stopped after 20 minutes.
+2. Claude Code runs there with file tools and Brian's read-only git tools (what changed, `log`,
+   `show`, `blame`). It has no shell, so it cannot run a command or commit. It is stopped after
+   20 minutes.
 3. Brian checks that no conflict markers remain and commits the merge locally, using your git
    identity and skipping hooks.
 4. Brian writes a report: the agent's summary per file, plus `git show --remerge-diff`, which
@@ -294,7 +295,9 @@ For each repository you can set:
   its working tree. Without one, Brian makes a partial clone in its data folder the first time it
   needs the code.
 - **Test command**, **lint command** and **setup command**: run by pipelines and fixes in their
-  temporary checkouts.
+  temporary checkouts, in a [sandbox](../security.md#code-from-a-repository-runs-in-a-sandbox)
+  with no home folder and, after setup, no network. They run only when the task kind `code.run`
+  is above Observe; until then the page shows a notice.
 - **Related repos**: repositories that an agent review of this one always reads.
 - **Pipeline**: which [pipeline](pipelines.md) the repository uses.
 

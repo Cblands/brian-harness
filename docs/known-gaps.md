@@ -97,30 +97,60 @@ limits you may run into. Each entry was checked against the code. Planned featur
   and a local git remote, not on a real GitHub pull request.
 - **Stage skills and extra tools reach only passes on API-key accounts.** Passes on Claude Code
   and Codex ignore them.
+- **The budget is checked between stages,** so one stage can overshoot it.
+- **An answer that cannot be parsed pauses the run.** This applies to reviewer and validator
+  passes. **Resume** tries again.
+- **A fix is committed untested when the repository has no test command.** The lint command's
+  result is logged but does not block the commit.
+- **Files a test or lint run leaves in the worktree are committed with the fix,** unless the
+  repository's `.gitignore` covers them.
+
+## Agents and sandboxing
+
+What the sandbox is and why is in [Security](security.md#code-from-a-repository-runs-in-a-sandbox).
+
+- **A repository command can reach anything that listens on this Mac.** Test suites start
+  servers on `localhost`, so the sandbox leaves it open, and its rules cannot close single
+  ports there. A test can therefore talk to a local database, a development server, or a proxy
+  that runs on this Mac, and through such a proxy to the internet. Brian removes the proxy
+  settings from the command's environment; it cannot stop a command that guesses the port.
+- **The setup command has outbound network.** It runs code from the branch (install scripts, for
+  example) before any agent has worked. It has no home folder and no credentials, but it can
+  send out what it can read: the repository's code.
+- **Private package registries do not work.** A repository command gets no credentials from
+  your environment and cannot read `~/.npmrc`, a credential helper or your ssh agent. A setup
+  command that needs a token to download dependencies fails, and there is no setting that hands
+  it one.
+- **Every worktree starts with empty caches.** The sandbox's home folder is made for one
+  worktree and deleted with it, so each run downloads its dependencies again.
+- **Some tools do not run in the sandbox.** Docker, the keychain and a path written as `/tmp`
+  rather than taken from `TMPDIR` are closed. A browser that starts a sandbox of its own was not
+  tried.
+- **Only nvm was run here.** For rustup, pyenv, rbenv, asdf and Volta Brian opens the manager's
+  folder for reading and names it in the manager's own variable, since `HOME` has moved. None of
+  the five was installed where this was built.
+- **A Claude Code agent can run the test and lint commands and nothing else.** It cannot run one
+  test file, a build, a code generator or a formatter. Codex can, inside its own sandbox.
+- **`code.run` does not cover the commands a Codex agent runs itself.** Those are held by
+  Codex's sandbox, at every level. At Observe Brian gives Codex a read-only sandbox for review
+  passes, and does not start a fix for a repository that has commands.
+- **A command stopped at its time limit can leave processes behind.** Brian stops the command
+  it started; a process that command started may keep running until it exits.
+- **Commands Brian runs are not in the audit log yet.** They appear in the stage's log and
+  report.
+- **Apple marks `sandbox-exec` as deprecated.** It still ships with macOS. If a later release
+  removes it, Brian stops running repository commands instead of running them unconfined.
 - **The block on reads outside an agent's folders needs Claude Code 2.1.257 or later.** An older
-  version ignores the setting, and then Glob, Grep and read-only shell commands can read outside
-  the run's folders, apart from the credential paths on the deny list. Brian does not check the
-  version. The setting itself was not run here: Claude Code was not installed where it was added.
-- **Shell commands an agent is allowed are not confined by path.** On your own pull requests a
-  pipeline pass may run git with any arguments and the repository's test command, and either can
-  read files anywhere. Reviews of other people's pull requests have no shell.
+  version ignores the setting, and then Glob and Grep can read outside the run's folders, apart
+  from the credential paths on the deny list. Brian does not check the version. The setting
+  itself was not run here: Claude Code was not installed where it was added.
 - **The Codex sandbox was tested without a Codex login.** The limits on what Codex's commands
   read were checked by running commands under Codex's own sandbox (`codex sandbox`, CLI 0.174) on
   macOS, not in a turn with a model. Codex marks permission profiles as beta. Whether Codex's own
   file tools follow the profile the way its commands do was not checked.
 - **A Codex run that edits code reads only the toolchains named on `PATH`.** A tool that needs
   another folder under the home folder, such as a version manager's settings file or a package
-  cache in `~/.npm`, fails there with "Operation not permitted". Brian's own test and lint run
-  after the agent is not affected.
-- **The budget is checked between stages,** so one stage can overshoot it.
-- **Repository commands and agents get no credentials from your environment.** A setup or test
-  command that needs a token from an environment variable, such as `NPM_TOKEN` for a private
-  registry, fails. Put the credential where the tool reads it from a file (`~/.npmrc`, a
-  credential helper). Git over ssh inside such a run does not reach your ssh agent either.
-- **An answer that cannot be parsed pauses the run.** This applies to reviewer and validator
-  passes. **Resume** tries again.
-- **A fix is committed untested when the repository has no test command.** The lint command's
-  result is logged but does not block the commit.
+  cache in `~/.npm`, fails there with "Operation not permitted".
 
 ## On-call
 

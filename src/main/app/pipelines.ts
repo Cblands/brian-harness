@@ -6,7 +6,7 @@ import type { CodexCliBackend } from '../backends/codex-cli';
 import type { Episodes } from '../brain/episodes';
 import { episodeOfPipelineRun } from '../brain/episodeSources';
 import type { Orchestrator } from '../chat/orchestrator';
-import { WorktreeAgent } from '../code/worktreeAgent';
+import { WorktreeAgent, type AgentToolSession } from '../code/worktreeAgent';
 import type { Discussions } from '../discussions/discussions';
 import type { GhClient } from '../github/client';
 import type { CommentReviewer } from '../github/commentReviews';
@@ -22,7 +22,7 @@ import type { ToolRegistry } from '../tools/registry';
 import type { Core, Ref } from './context';
 
 /** The coding agent that works in git worktrees (pipeline stages, alert fixes, discussions). */
-export function wireWorktreeAgent(d: { core: Core; gh: GhClient; orchestrator: Orchestrator }): WorktreeAgent {
+export function wireWorktreeAgent(d: { core: Core; gh: GhClient; orchestrator: Orchestrator; agentTools: AgentToolSession }): WorktreeAgent {
   const { repos, userDataDir, registry } = d.core;
   const { gh, orchestrator } = d;
 
@@ -32,6 +32,7 @@ export function wireWorktreeAgent(d: { core: Core; gh: GhClient; orchestrator: O
     userDataDir,
     shellPath: resolveShellPath,
     claude: registry.get('claude-cli') as ClaudeCliBackend,
+    agentTools: d.agentTools,
     codex: registry.get('codex-cli') as CodexCliBackend,
     recordUsage: (account, modelId, servedModel, usage) => orchestrator.recordAgentUsage(account, modelId, servedModel, usage),
     recordWindow: (account, w) =>
@@ -54,7 +55,7 @@ export function wirePipelineTools(d: {
   worktreeAgent: WorktreeAgent;
   /** Checkouts of review follow-up checks (see wireReviewThreads). */
   threadCheckouts: Map<string, StageCheckout>;
-  /** Checkouts of Claude Code agent runs that use the git tools (see wireAgentGitTools). */
+  /** Checkouts of Claude Code agent runs, which use the repo tools in place of a shell (see wireAgentTools). */
   agentCheckouts: Map<string, StageCheckout>;
   discussionsRef: Ref<Discussions>;
   pipelineRef: Ref<PipelineEngine>;

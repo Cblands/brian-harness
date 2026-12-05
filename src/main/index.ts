@@ -27,7 +27,7 @@ import { wireInbox } from './app/inbox';
 import { wireIpc } from './app/ipc';
 import { wireJobs } from './app/jobs';
 import { wireShutdown } from './app/lifecycle';
-import { wireAgentGitTools, wireMcpBridge, wireMcpClients } from './app/mcp';
+import { wireAgentTools, wireMcpBridge, wireMcpClients } from './app/mcp';
 import { wireOnCall } from './app/oncall';
 import { wirePipelineTools, wirePipelines, wireWorktreeAgent } from './app/pipelines';
 import { wireReviewThreads } from './app/reviewThreads';
@@ -93,7 +93,7 @@ app.whenReady().then(() => {
   const { accounts, usageSync } = wireAccounts({ core });
   const tools = wireToolRegistry({ core });
   const mcpBridge = wireMcpBridge({ core, tools });
-  const agentGit = wireAgentGitTools({ mcpBridge });
+  const agentTools = wireAgentTools({ mcpBridge });
   const skills = wireSkills({ core });
   // The brain needs the jobs queue, made after the orchestrator; turns reach it through this ref.
   const brainRef: Ref<Brain> = { current: null };
@@ -107,16 +107,16 @@ app.whenReady().then(() => {
   const bus = new EventBus();
   // Review follow-up is created after the proposals it writes through; the reviewer reaches it by ref.
   const threadsRef: Ref<ReviewThreads> = { current: null };
-  const prs = wireGitHub({ core, gh, bus, notifier, exemplars, orchestrator, jobs, pipelineRef, threadsRef, agentGitTools: agentGit.open });
+  const prs = wireGitHub({ core, gh, bus, notifier, exemplars, orchestrator, jobs, pipelineRef, threadsRef, agentTools: agentTools.open });
   const proposals = wireProposals({ core, jobs, notifier, inbox, proposalsRef, pipelineRef, confirm: confirms.confirm });
   const { reviewThreads, threadCheckouts } = wireReviewThreads({ core, gh, proposals, jobs, orchestrator, exemplars, episodes, inbox, threadsRef });
   const githubWrites = wireGitHubWrites({ core, prs, proposals, reviewThreads, pipelineRef });
   wireBuiltinTools({ core, tools, proposals, gh, brain });
   const { digests, digestTimer, digestFirst } = wireDigests({ core, cheap, jobs, brainBackground });
-  const worktreeAgent = wireWorktreeAgent({ core, gh, orchestrator });
+  const worktreeAgent = wireWorktreeAgent({ core, gh, orchestrator, agentTools: agentTools.open });
   // The repo tools are registered before discussions exist; they find a discussion's checkout by ref.
   const discussionsRef: Ref<Discussions> = { current: null };
-  wirePipelineTools({ tools, worktreeAgent, threadCheckouts, agentCheckouts: agentGit.checkouts, discussionsRef, pipelineRef });
+  wirePipelineTools({ tools, worktreeAgent, threadCheckouts, agentCheckouts: agentTools.checkouts, discussionsRef, pipelineRef });
   const mcp = wireMcpClients({ core, tools, notifier, inbox });
   const expiryTimer = scheduleProposalExpiry({ proposals });
 

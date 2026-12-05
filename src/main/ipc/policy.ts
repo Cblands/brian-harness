@@ -111,7 +111,9 @@ export function ipcConfirmations(
       if (!changed.length) return null;
       return {
         message: `Let Brian run ${changed.length === 1 ? 'this command' : 'these commands'} for ${cur.slug}?`,
-        detail: `${changed.map((k) => `${k.replace('Command', '')}: ${r.patch[k]}`).join('\n')}\n\nBrian runs them in a shell, in its worktrees of ${cur.slug}, during pipelines and on-call fixes.`,
+        detail: `${changed.map((k) => `${k.replace('Command', '')}: ${r.patch[k]}`).join('\n')}\n\nBrian runs them in its worktrees of ${cur.slug}, during pipelines and on-call fixes, in a sandbox: no home folder, and no network except for setup.${
+          repos.autonomy.atLeast('code.run', 'propose') ? '' : '\n\nNothing runs yet: code.run is set to Observe (Settings › Autonomy).'
+        }`,
         action: 'Save',
       };
     },

@@ -17,7 +17,6 @@ import type { Outcome, PipelineEngineDeps, StageCtx } from './types';
 // The engine's pieces live next to this file: run-state transitions (runState), stage runs and
 // their jobs (stageRuns), model choice and the read-only model pass (modelPass), and one file per
 // stage (reviewStage, applyStage with push, ciWatchStage, commentsStage, gateStage).
-export { commandRules } from './helpers';
 export type { PipelineEngineDeps } from './types';
 
 /**

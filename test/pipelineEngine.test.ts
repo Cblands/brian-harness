@@ -18,6 +18,7 @@ import { parseApply, parseValidation } from '../src/main/pipeline/findings';
 import { eventCount, prRow, testDb } from './helpers/db';
 import { testOrchestrator } from './helpers/orchestrator';
 import { yes } from './helpers/confirm';
+import { recordingAgentTools } from './helpers/agentTools';
 
 const tmp = mkdtempSync(join(tmpdir(), 'brian-pipe-'));
 /** The head commit of the test PR as Brian last saw it. */
@@ -70,17 +71,33 @@ const reviewText = [
 
 /** Stands in for Claude Code: answers as reviewer, validator or fixer from the prompt. */
 class FakeClaude {
-  calls: { role: string; cwd: string; settingsAllow?: string[]; model: string | null }[] = [];
+  calls: { role: string; cwd: string; prompt: string; tools: string[]; settingsAllow?: string[]; brianTools: string[]; model: string | null }[] = [];
   /** 'fix' replaces - with +; 'noop' changes nothing; 'hang' waits for abort. */
   applyMode: 'fix' | 'noop' | 'hang' | 'cheat' = 'fix';
   reviewMode: 'normal' | 'hang' = 'normal';
   async *agent(
     _a: Account,
-    opts: { cwd: string; prompt: string; appendSystem: string; settingsAllow?: string[]; model: string | null },
+    opts: {
+      cwd: string;
+      prompt: string;
+      appendSystem: string;
+      tools: string[];
+      settingsAllow?: string[];
+      mcp?: { tools: string[] } | null;
+      model: string | null;
+    },
     signal: AbortSignal,
   ): AsyncIterable<StreamEvent> {
     const role = opts.appendSystem.includes('fixing confirmed review findings') ? 'apply' : opts.prompt.includes('brian-validation') ? 'validator' : 'reviewer';
-    this.calls.push({ role, cwd: opts.cwd, settingsAllow: opts.settingsAllow, model: opts.model });
+    this.calls.push({
+      role,
+      cwd: opts.cwd,
+      prompt: opts.prompt,
+      tools: opts.tools,
+      settingsAllow: opts.settingsAllow,
+      brianTools: opts.mcp?.tools ?? [],
+      model: opts.model,
+    });
     const hang = (role === 'apply' && this.applyMode === 'hang') || (role === 'reviewer' && this.reviewMode === 'hang');
     if (hang) {
       await new Promise<void>((r) => (signal.aborted ? r() : signal.addEventListener('abort', () => r())));
@@ -161,9 +178,11 @@ function stages(over: Partial<PipelineStage> = {}): PipelineStage[] {
   return defaultStages().map((s) => ({ ...s, pause: false, ...over }));
 }
 
-function setup(name: string, opts: { test?: string; maxFixCycles?: number; stages?: PipelineStage[]; mergeable?: boolean } = {}) {
+function setup(name: string, opts: { test?: string; maxFixCycles?: number; stages?: PipelineStage[]; mergeable?: boolean; codeRun?: boolean } = {}) {
   const { origin, checkout, diff } = makeOrigin(name, opts.test);
   const { db, repos, tracker } = testDb();
+  // Running the repository's commands is a switch of its own, off until raised.
+  if (opts.codeRun !== false) repos.autonomy.set('code.run', 'act_with_approval');
   repos.codeRepos.create({ slug: 'o/r', localPath: checkout, testCommand: 'sh test.sh' });
   const acct = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max', config: { configDir: null } });
   const base = {
@@ -187,7 +206,16 @@ function setup(name: string, opts: { test?: string; maxFixCycles?: number; stage
   const userDataDir = join(tmp, `ud-${name}`);
   const shellPath = async () => process.env.PATH ?? '';
   const orchestrator = testOrchestrator({ repos, tracker });
-  const worktree = new WorktreeAgent({ repos, gh, userDataDir, shellPath, claude, recordUsage: (_a, _m, _s, u) => u.reportedCostUsd ?? 0 });
+  const agentTools = recordingAgentTools();
+  const worktree = new WorktreeAgent({
+    repos,
+    gh,
+    userDataDir,
+    shellPath,
+    claude,
+    agentTools: agentTools.open,
+    recordUsage: (_a, _m, _s, u) => u.reportedCostUsd ?? 0,
+  });
   const jobs = new Jobs(repos, () => {});
   const ref: { engine: PipelineEngine | null } = { engine: null };
   const proposals = new Proposals({ confirm: yes, repos, jobs, tracker, onChanged: () => {}, onDecided: (x) => ref.engine?.onProposalDecided(x) });
@@ -240,7 +268,7 @@ function setup(name: string, opts: { test?: string; maxFixCycles?: number; stage
       ciPollMs: 10,
     });
   ref.engine = make();
-  return { db, repos, origin, checkout, claude, gh, proposals, jobs, acct, ref, make, merged, mergedAt, events: (k: string) => eventCount(db, k) };
+  return { db, repos, origin, checkout, claude, gh, agentTools, proposals, jobs, acct, ref, make, merged, mergedAt, events: (k: string) => eventCount(db, k) };
 }
 
 const status = (repos: Repos, id: string) => repos.pipelineRuns.get(id)!.status;
@@ -268,8 +296,20 @@ describe('PipelineEngine', { timeout: 30_000 }, () => {
       ['F2', 'dismissed'],
     ]);
     expect(srs[1]!.choice).toMatch(/diversity/);
+    // No agent has a shell. A pass reads files, and gets git and the tests as Brian's tools; the fix agent
+    // edits files, and gets its own changes, the history and the tests the same way.
     const validator = s.claude.calls.find((c) => c.role === 'validator')!;
-    expect(validator.settingsAllow).toEqual([`Read(/${validator.cwd}/**)`, 'Bash(sh test.sh)', 'Bash(sh test.sh:*)']);
+    expect(validator.tools).toEqual(['Read', 'Glob', 'Grep']);
+    expect(validator.settingsAllow).toEqual([`Read(/${validator.cwd}/**)`]);
+    expect(validator.brianTools).toEqual(['repo_diff', 'repo_log', 'repo_show', 'repo_blame', 'run_tests']);
+    expect(validator.prompt).toContain("You may run the repository's tests with the `run_tests` tool");
+    expect(validator.prompt).toContain('There is no shell.');
+    const fixer = s.claude.calls.find((c) => c.role === 'apply')!;
+    expect(fixer.tools).toEqual(['Read', 'Edit', 'Write', 'Glob', 'Grep']);
+    expect(fixer.brianTools).toEqual(['repo_log', 'repo_show', 'repo_blame', 'repo_changes', 'run_tests']);
+    expect(fixer.prompt).toContain('Run the tests with the `run_tests` tool. They run with no network.');
+    expect(s.agentTools.sessions.every((x) => !x.open)).toBe(true);
+    expect(s.agentTools.sessions.at(-1)!.checkout).toEqual({ cwd: fixer.cwd, base: null, testCommand: 'sh test.sh', lintCommand: null });
     expect(repos.brainNotes.get(srs[0]!.noteId!)!.kind).toBe('review');
     expect(repos.brainNotes.get(srs[1]!.noteId!)!.kind).toBe('validation');
     const report = repos.brainNotes.get(srs[2]!.noteId!)!;
@@ -316,6 +356,30 @@ describe('PipelineEngine', { timeout: 30_000 }, () => {
     expect(s.events('pipeline_converged')).toBe(1);
     expect(s.events('pipeline_stage')).toBe(6); // the skipped comments stage ran no job
     expect(s.events('fix_cycle')).toBe(0);
+  });
+
+  it('while code.run is at Observe a pass is not offered the tests, and Apply pauses before anything runs or changes', async () => {
+    const s = setup('switched-off', { codeRun: false });
+    const { repos, origin } = s;
+    const before = sh(origin, 'rev-parse', 'feature').trim();
+    const run = s.ref.engine!.startRun('o/r#7', null);
+    await poll(() => status(repos, run.id), 'paused');
+    expect(repos.pipelineRuns.get(run.id)).toMatchObject({ currentStage: 1 });
+    expect(repos.pipelineRuns.get(run.id)!.waitReason).toMatch(
+      /^Apply runs this repository's setup, lint and test commands before it commits a fix, and code\.run is set to Observe/,
+    );
+    const validator = s.claude.calls.find((c) => c.role === 'validator')!;
+    expect(validator.brianTools).toEqual(['repo_diff', 'repo_log', 'repo_show', 'repo_blame']);
+    expect(validator.prompt).toContain('No tests can be run here');
+    expect(s.claude.calls.some((c) => c.role === 'apply')).toBe(false);
+    expect(repos.stageRuns.forRun(run.id).map((x) => x.stageKind)).toEqual(['review', 'review']);
+    expect(sh(origin, 'rev-parse', 'feature').trim()).toBe(before);
+    // Raised, a Resume carries on from the same stage.
+    repos.autonomy.set('code.run', 'propose');
+    repos.autonomy.set('github.push', 'act_with_approval');
+    s.ref.engine!.resume(run.id);
+    await poll(() => status(repos, run.id), 'waiting_approval');
+    expect(repos.stageRuns.forRun(run.id).at(-1)).toMatchObject({ stageKind: 'apply', status: 'waiting' });
   });
 
   it('pauses with the non-convergence message when the fix cannot pass the tests', async () => {

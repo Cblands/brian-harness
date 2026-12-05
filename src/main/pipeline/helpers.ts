@@ -6,8 +6,3 @@ export const sleep = (ms: number, signal: AbortSignal) =>
     const t = setTimeout(resolve, ms);
     signal.addEventListener('abort', () => (clearTimeout(t), resolve()), { once: true });
   });
-
-/** Claude Code allow rules for a repo command (exact, and with arguments). */
-export function commandRules(...commands: (string | null | undefined)[]): string[] {
-  return commands.filter((c): c is string => !!c?.trim()).flatMap((c) => [`Bash(${c.trim()})`, `Bash(${c.trim()}:*)`]);
-}

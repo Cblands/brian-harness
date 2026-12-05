@@ -8,7 +8,7 @@ import type { Account, StreamEvent } from '@shared/types';
 import { mergeBadge } from '@shared/mergeBadge';
 import { hasConflictMarkers } from '../src/main/platform/git';
 import { GhClient } from '../src/main/github/client';
-import { AGENT_ALLOWED_TOOLS, ConflictResolver } from '../src/main/github/conflicts';
+import { CONFLICT_GIT_TOOLS, ConflictResolver } from '../src/main/github/conflicts';
 import { PrActions } from '../src/main/github/prActions';
 import { PrReviewer } from '../src/main/github/reviews';
 import { FakeBackend } from './helpers/backends';
@@ -52,15 +52,21 @@ function makeOrigin(name: string, conflict = true): { origin: string; checkout: 
   return { origin, checkout };
 }
 
+interface AgentCall {
+  cwd: string;
+  prompt: string;
+  tools: string[];
+  allowedTools: string[];
+  settingsAllow?: string[];
+  settingsDeny?: string[];
+  mcp?: { tools: string[] } | null;
+}
+
 /** Stands in for Claude Code: keeps both sides of every conflict hunk. */
 class FakeAgent {
-  calls: { cwd: string; prompt: string; allowedTools: string[]; settingsAllow?: string[]; settingsDeny?: string[] }[] = [];
+  calls: AgentCall[] = [];
   mode: 'resolve' | 'leave' | 'hang' = 'resolve';
-  async *agent(
-    _a: Account,
-    opts: { cwd: string; prompt: string; allowedTools: string[]; settingsAllow?: string[]; settingsDeny?: string[] },
-    signal: AbortSignal,
-  ): AsyncIterable<StreamEvent> {
+  async *agent(_a: Account, opts: AgentCall, signal: AbortSignal): AsyncIterable<StreamEvent> {
     this.calls.push(opts);
     if (this.mode === 'hang') {
       await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
@@ -107,10 +113,16 @@ function setup(localRepos: Record<string, string> = {}) {
   const usage: number[] = [];
   const acct = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max', config: { configDir: null } });
   repos.codeRepos.setLocalPaths(localRepos);
+  const toolSessions: { cwd: string; tools: string[]; open: boolean }[] = [];
   const resolver = new ConflictResolver({
     repos,
     gh,
     claude: agent,
+    agentTools: async (checkout, tools) => {
+      const session = { cwd: checkout.cwd, tools, open: true };
+      toolSessions.push(session);
+      return { launch: { url: 'http://127.0.0.1:1/mcp', token: 't', configFile: '/data/mcp-tokens/a.json', tools }, close: () => void (session.open = false) };
+    },
     userDataDir: join(tmp, `ud-${Math.random().toString(36).slice(2)}`),
     shellPath: async () => process.env.PATH ?? '',
     notifier: {
@@ -138,7 +150,7 @@ function setup(localRepos: Record<string, string> = {}) {
   };
   repos.prs.upsert(prRow({ ...base, number: 9, isMine: true }), Date.now());
   repos.prs.upsert(prRow({ ...base, number: 10, isMine: false, authorLogin: 'bob' }), Date.now());
-  return { db, repos, tracker, gh, agent, jobs, resolver, acct, notes, usage };
+  return { db, repos, tracker, gh, agent, jobs, resolver, acct, notes, usage, toolSessions };
 }
 
 describe('merge badge', () => {
@@ -160,14 +172,18 @@ describe('merge badge', () => {
 describe('ConflictResolver', () => {
   it('resolves in a worktree, commits locally, reports, and pushes only when allowed (plain push)', async () => {
     const { origin, checkout } = makeOrigin('happy');
-    const { repos, agent, resolver, notes, usage, db } = setup({ 'o/r': checkout });
+    const { repos, agent, resolver, notes, usage, db, toolSessions } = setup({ 'o/r': checkout });
     const originHead = sh(origin, 'rev-parse', 'feature').trim();
     expect(() => resolver.start('o/r#10', { accountId: null, modelId: null })).toThrow(/your own PRs/);
 
     const r = await resolver.start('o/r#9', { accountId: null, modelId: null }).done;
     expect(r).toMatchObject({ status: 'ready', files: ['a.txt'], modelId: 'claude-sonnet-5', errorText: null });
-    // Read/Edit/Write leave --allowedTools and come back scoped to the worktree (agentPermissions.ts).
-    expect(agent.calls[0]!.allowedTools).toEqual(AGENT_ALLOWED_TOOLS.filter((t) => !['Read', 'Edit', 'Write'].includes(t)));
+    // File tools only, and no shell: Read/Edit/Write leave --allowedTools and come back scoped to the worktree
+    // (agentPermissions.ts); git is Brian's tools, opened for this worktree and closed after the run.
+    expect(agent.calls[0]!.tools).toEqual(['Read', 'Edit', 'Write', 'Glob', 'Grep']);
+    expect(agent.calls[0]!.allowedTools).toEqual(['Glob', 'Grep']);
+    expect(agent.calls[0]!.mcp?.tools).toEqual(CONFLICT_GIT_TOOLS);
+    expect(toolSessions).toEqual([{ cwd: r.worktreePath, tools: CONFLICT_GIT_TOOLS, open: false }]);
     expect(agent.calls[0]!.settingsAllow).toEqual(['Read', 'Edit', 'Write'].map((t) => `${t}(/${r.worktreePath}/**)`));
     expect(agent.calls[0]!.settingsDeny).toEqual(expect.arrayContaining(['Read(~/.ssh/**)', 'Edit(~/.aws/**)']));
     expect(agent.calls[0]!.prompt).toContain('- a.txt');

@@ -36,7 +36,7 @@ Brian starts these programs as subprocesses, with your user's permissions:
 | `gh` | Every GitHub read and write |
 | `git` | Clones and worktrees. Git authenticates through `gh`. |
 | `aws` | The `aws_cli` log tool |
-| Your repository's setup, test and lint commands | Pipelines and on-call fixes, run through a shell in the worktree |
+| Your repository's setup, test and lint commands | Pipelines and on-call fixes, in a [sandbox](#code-from-a-repository-runs-in-a-sandbox) in the worktree |
 | Local MCP servers you add | Their tools |
 
 Git hooks never run in anything Brian starts. Every subprocess gets git settings that point
@@ -210,11 +210,11 @@ in any of these runs becomes a proposal, as described above.
 | Chat on a Codex subscription whose account has skills | The same | Codex reads a skill's files with its command tool, so that tool stays on, in a sandbox that reads the account's skills folder and the scratch folder, writes nothing and has no network. |
 | Prompt agent | A chat turn started by a schedule or an event | The tools chosen in the agent's editor |
 | On-call investigation | A chat turn | Read-only log tools and brain search, within the limits on tool calls, time and cost |
-| Discussion | A chat turn | The original run's read-only tools. For code, file-reading tools over a read-only checkout. On your own pull requests also `run_tests`, which runs the repository's test command; never on someone else's. |
+| Discussion | A chat turn | The original run's read-only tools. For code, file-reading tools over a read-only checkout. On your own pull requests also `run_tests`, which runs the repository's test command in the sandbox; never on someone else's. |
 | Pull request review (agent mode) | `claude` in a checkout of the pull request | Read, Glob and Grep, and Brian's git tools `repo_diff`, `repo_log`, `repo_show` and `repo_blame`, each of which runs one git command with fixed options. No shell and no edits. 30-minute limit. |
-| Pipeline review or validation pass (your own pull requests) | `claude` or `codex` in a worktree | On Claude: Read, Glob, Grep, a shell limited to read-only git commands (`log`, `show`, `diff`, `blame`, `grep`, `ls-files`, `status`), the commands Claude Code itself treats as read-only (such as `cat` and `ls`), and the repository's test command. On Codex, commands in a sandbox that reads the worktree, or also writes it when the repository has a test command. |
-| Pipeline fix, on-call fix | `claude` or `codex` in a worktree | On Claude: Read, Edit, Write, Glob, Grep, `git status`, `diff`, `log`, `show`, and the repository's test and lint commands. On Codex: commands in a sandbox that writes the worktree only. Brian, not the agent, commits and pushes, and the push is a write under `github.push`. |
-| Conflict resolution | `claude` in a worktree | Read, Edit, Write, Glob, Grep, `git status`, `diff`, `log`, `show`. 20-minute limit. The push is a separate, gated step. |
+| Pipeline review or validation pass (your own pull requests) | `claude` or `codex` in a worktree | On Claude: Read, Glob, Grep, Brian's git tools (`repo_diff`, `repo_log`, `repo_show`, `repo_blame`) and, when tests may be run, `run_tests`. No shell and no edits. On Codex, commands in Codex's sandbox, which reads the worktree, or also writes it when tests may be run. |
+| Pipeline fix, on-call fix | `claude` or `codex` in a worktree | On Claude: Read, Edit, Write, Glob, Grep, Brian's git tools (`repo_changes`, `repo_log`, `repo_show`, `repo_blame`), and `run_tests` and `run_lint`. No shell. On Codex: commands in Codex's sandbox, which writes the worktree only. Brian, not the agent, commits and pushes, and the push is a write under `github.push`. |
+| Conflict resolution | `claude` in a worktree | Read, Edit, Write, Glob, Grep, and Brian's git tools `repo_changes`, `repo_log`, `repo_show` and `repo_blame`. No shell. 20-minute limit. The push is a separate, gated step. |
 | Fix planning | `claude` or `codex` over the mapped checkouts | Read, Glob and Grep only on Claude; commands in a sandbox that reads those checkouts on Codex. 20-minute limit. |
 
 An agent run in a checkout or worktree, and every setup, test and lint command of a repository,
@@ -227,14 +227,60 @@ Brian's own `gh`, `git` and `aws` calls keep the full environment.
 A write tool given to a pipeline stage is held to that stage's autonomy limit, like the stage's
 own writes. One agent has at most 20 runs started or waiting; events past that are not queued.
 
+### Code from a repository runs in a sandbox
+
+A repository's setup, test and lint commands are code from a branch. After a fix agent has
+worked, they are code a model wrote from text it was given: review comments, CI logs, alert
+text. Brian runs them in one place, under the macOS sandbox (`sandbox-exec`), with a profile
+that denies everything and then opens only this:
+
+- **Reads:** the system folders, the toolchains on your `PATH` that sit in the home folder (a
+  Node installed by nvm, `~/.cargo` without its credentials file), the worktree, and the `.git`
+  folder of the clone it belongs to.
+- **Writes:** the worktree, except its `.git` entry, and a home folder and a temporary folder
+  made for that worktree under `/private/tmp`. `HOME` and `TMPDIR` point at them, and they are
+  deleted with the worktree.
+- **Network:** this Mac only (`localhost`), because test suites start servers there. The setup
+  command alone also gets outbound network, to download dependencies. It runs first, on the
+  branch as it was pushed, before an agent has changed anything.
+- **Not reachable:** the rest of your home folder, `/tmp`, the keychain, and the credentials and
+  proxy settings in Brian's environment.
+
+If the sandbox tool is missing, the command is not run.
+
+One task kind, `code.run`, switches these commands, and it starts at Observe like every other
+kind. At Observe Brian runs none of them. A pipeline's Apply stage then pauses, and an on-call
+fix fails, for a repository that has commands: both say which switch to raise, and neither
+commits a change that nothing tested. At any other level the commands run in the sandbox.
+
+**A Claude Code agent has no shell.** A rule such as "allow `npm test`" matches any arguments,
+and an agent that can edit `package.json` decides what `npm test` runs. So the agent gets file
+tools for its worktree and Brian's own tools:
+
+- git through `repo_diff`, `repo_log`, `repo_show`, `repo_blame` and `repo_changes`, each of
+  which runs one git command with fixed options;
+- the repository's commands through `run_tests` and `run_lint`. They take no input and run the
+  configured command in the sandbox.
+
+Brian refuses to start an agent run that lists a shell. Codex works by running commands, and
+keeps doing so inside its own sandbox, described below.
+
+**What a run leaves behind cannot run outside the sandbox.** A worktree's `.git` entry is a
+one-line file that names its folder in the clone. A run that pointed it at a folder of its own
+could give git settings that start a program the next time Brian stages or pushes. So the
+sandbox and Claude Code's file tools may not write that entry, and Brian checks it before each
+of its own git calls in a worktree. A changed entry stops the commit and the push.
+
+The limits of this sandbox are in [Known gaps](known-gaps.md#agents-and-sandboxing).
+
 For every Claude Code agent run in a checkout or worktree, Brian also passes path rules:
 
-- Read, Edit and Write are allowed only inside the run's own folders.
-- Every read outside the run's own folders is refused by Claude Code itself: its Read, Grep and
-  Glob tools, and the read-only shell commands it runs without asking (`cat`, `head` and the
-  like). Brian turns this on with Claude Code's `blockReadsOutsideWorkingDirectories` setting,
-  which needs Claude Code 2.1.257 or later; an older version ignores it and is left with the
-  rules in this list.
+- Read, Edit and Write are allowed only inside the run's own folders. Edit and Write are denied
+  for a worktree's `.git` entry.
+- Every read outside the run's own folders is refused by Claude Code itself, in its Read, Grep
+  and Glob tools. Brian turns this on with Claude Code's `blockReadsOutsideWorkingDirectories`
+  setting, which needs Claude Code 2.1.257 or later; an older version ignores it and is left
+  with the rules in this list.
 - Reads are denied for `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.config/gcloud`, `~/.azure`,
   `~/.terraform.d`, `~/.claude`, `~/.codex`, `~/.gnupg`, `~/.docker`, `~/.kube` and
   `~/.zsh_sessions`, and for `~/.netrc`, `~/.npmrc`, `~/.git-credentials`, `~/.pgpass`,
@@ -253,7 +299,7 @@ For every Claude Code agent run in a checkout or worktree, Brian also passes pat
   servers in your Claude Code configuration are connected.
 
 A shell rule such as "allow `git log`" matches any arguments, and git's arguments can write files
-or start programs. That is why a review, which reads someone else's branch, gets no shell.
+or start programs. That is why no agent run gets a shell.
 
 Codex has no per-tool rules: it works by running commands, inside its own sandbox. Its `read-only`
 and `workspace-write` sandbox modes stop writes but let a command read every file you can read,

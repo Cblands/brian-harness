@@ -59,6 +59,9 @@ test/, e2e/            unit tests (helpers/, fixtures/); smoke suite and fakes/
 - **Every write to an outside system goes through a task kind and the proposals queue.** Register
   an executor and call `Proposals.propose`; never call a write method directly from a handler,
   tool or agent. New task kinds default to Observe.
+- **A repository's command runs only through `WorktreeAgent.runCommand`,** which sandboxes it
+  and honours `code.run`. Never spawn one directly, and never give an agent run a shell: agents
+  get file tools and Brian's own tools (`src/main/pipeline/tools.ts`).
 - **No secrets, personal paths, user names or real organisation names** in code, tests or docs
   (`test/portability.test.ts` enforces part of this). Use invented names such as `acme/web`.
   Secrets are stored only through the secrets store.

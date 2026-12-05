@@ -12,7 +12,8 @@ import { CommentReviewer } from '../github/commentReviews';
 import { ConflictResolver } from '../github/conflicts';
 import { GitHubPrMonitor, readGitHubSettings } from '../github/monitor';
 import { PrActions } from '../github/prActions';
-import { PrReviewer, type ReviewAgentDeps } from '../github/reviews';
+import type { AgentToolSession } from '../code/worktreeAgent';
+import { PrReviewer } from '../github/reviews';
 import type { ReviewThreads } from '../github/reviewThreads';
 import type { NotificationCenter } from '../inbox/notifications';
 import type { Jobs } from '../jobs/jobs';
@@ -78,10 +79,10 @@ function wireReviews(d: {
   jobs: Jobs;
   /** Review follow-up is created after the proposals it writes through; the reviewer reaches it by ref. */
   threadsRef: Ref<ReviewThreads>;
-  agentGitTools: ReviewAgentDeps['gitTools'];
+  agentTools: AgentToolSession;
 }) {
   const { repos, tracker, registry, userDataDir, changed } = d.core;
-  const { gh, github, exemplars, orchestrator, notifier, jobs, threadsRef, agentGitTools } = d;
+  const { gh, github, exemplars, orchestrator, notifier, jobs, threadsRef, agentTools } = d;
 
   const reviewer = new PrReviewer({
     exemplars,
@@ -101,7 +102,7 @@ function wireReviews(d: {
       userDataDir,
       shellPath: resolveShellPath,
       recordUsage: (account, modelId, servedModel, usage) => orchestrator.recordAgentUsage(account, modelId, servedModel, usage),
-      gitTools: agentGitTools,
+      agentTools,
     },
   });
   repos.commentReviews.recoverInterrupted();
@@ -128,14 +129,16 @@ function wireConflictResolver(d: {
   orchestrator: Orchestrator;
   notifier: NotificationCenter;
   jobs: Jobs;
+  agentTools: AgentToolSession;
 }): ConflictResolver {
   const { repos, registry, userDataDir, tracker, changed } = d.core;
-  const { gh, github, orchestrator, notifier, jobs } = d;
+  const { gh, github, orchestrator, notifier, jobs, agentTools } = d;
 
   const conflictResolver = new ConflictResolver({
     repos,
     gh,
     claude: registry.get('claude-cli') as ClaudeCliBackend,
+    agentTools,
     userDataDir,
     shellPath: resolveShellPath,
     notifier,
@@ -180,8 +183,8 @@ export function wireGitHub(d: {
   jobs: Jobs;
   pipelineRef: Ref<PipelineEngine>;
   threadsRef: Ref<ReviewThreads>;
-  /** Brian's git tools for a Claude Code review run (see wireAgentGitTools). */
-  agentGitTools: ReviewAgentDeps['gitTools'];
+  /** Brian's repository tools for Claude Code agent runs (see wireAgentTools). */
+  agentTools: AgentToolSession;
 }) {
   const { repoDiscovery, github } = wirePrMonitor(d);
   const { reviewer, commentReviewer } = wireReviews({ ...d, github });

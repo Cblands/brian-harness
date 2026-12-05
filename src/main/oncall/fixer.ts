@@ -9,10 +9,10 @@ import { JobCancelled, type JobHandle, type Jobs } from '../jobs/jobs';
 import type { Tracker } from '../metrics/metrics';
 import type { Proposals } from '../autonomy/proposals';
 import type { GhClient } from '../github/client';
-import { agentKind, type WorktreeAgent } from '../code/worktreeAgent';
-import { AGENT_ALLOWED_TOOLS } from '../github/conflicts';
+import { agentKind, agentVia, CODE_RUN_OFF, EDIT_TOOLS, READ_TOOLS, type AgentVia, type WorktreeAgent } from '../code/worktreeAgent';
 import { fileTier } from '../github/reviews';
-import { commandRules } from '../pipeline/engine';
+import { codingAgentTools } from '../pipeline/tools';
+import { runHow } from '../pipeline/findings';
 import type { Runbooks } from './runbooks';
 import { lastFencedJson } from '../lib/fencedJson';
 import fixPlanner from '../personas/fix-planner.md?raw';
@@ -121,6 +121,8 @@ export function buildFixApplyPrompt(o: {
   cause: string | null;
   testCommand: string | null;
   lintCommand: string | null;
+  /** How the agent runs them: Brian's tools (Claude Code, which has no shell), or its own sandboxed shell (Codex). */
+  via?: AgentVia;
 }): string {
   return [
     `Implement this fix in ${o.part.repo} for the alert "${oneLine(o.alert.message)}" (${o.alert.priority}).`,
@@ -137,9 +139,12 @@ export function buildFixApplyPrompt(o: {
           .join(', ')}.`
       : '',
     '',
+    o.via === 'shell'
+      ? ''
+      : 'There is no shell: read and edit files with your file tools, and use `repo_changes` (your uncommitted changes), `repo_log`, `repo_show` and `repo_blame` for git.',
     o.testCommand
-      ? `The repo's tests run with \`${o.testCommand}\`${o.lintCommand ? ` and lint with \`${o.lintCommand}\`` : ''}; run them before you finish.`
-      : 'No test command is configured; check your change carefully.',
+      ? `Run the repo's tests with ${runHow('run_tests', o.testCommand, o.via)}${o.lintCommand ? ` and the linter with ${runHow('run_lint', o.lintCommand, o.via)}` : ''} before you finish. They run with no network.`
+      : 'No tests can be run here; check your change carefully.',
     'When done, say in two or three sentences what you changed and how you checked it.',
   ]
     .filter((l) => l !== '')
@@ -158,7 +163,10 @@ export function fixBranchName(title: string, fixId: string): string {
 
 export interface FixerDeps {
   repos: Repos;
-  worktree: Pick<WorktreeAgent, 'run' | 'detachedWorktree' | 'remove' | 'runCommand' | 'changedFiles' | 'commitAll' | 'pushNewBranch'>;
+  worktree: Pick<
+    WorktreeAgent,
+    'run' | 'detachedWorktree' | 'remove' | 'runCommand' | 'canRunCode' | 'showHead' | 'changedFiles' | 'commitAll' | 'pushNewBranch'
+  >;
   gh: Pick<GhClient, 'createPr' | 'defaultBranch'>;
   jobs: Pick<Jobs, 'start'>;
   proposals: Proposals;
@@ -322,8 +330,7 @@ export class Fixer {
           prompt: buildFixPlanPrompt({ alert, alertCount: inc?.alertCount ?? 1, report, repos: checked }),
           model: modelId,
           system: FIX_PLAN_SYSTEM,
-          tools: ['Read', 'Glob', 'Grep'],
-          allowedTools: ['Read', 'Glob', 'Grep'],
+          tools: READ_TOOLS,
           effort: 'high',
           writable: false,
           timeoutMs: PLAN_TIMEOUT_MS,
@@ -453,6 +460,13 @@ export class Fixer {
   ): Promise<void> {
     const { repos, worktree } = this.deps;
     const code = repos.codeRepos.bySlug(part.repo);
+    // A repository with commands is not changed while Brian may not run them: the fix would go out untested.
+    if ((code?.setupCommand || code?.testCommand || code?.lintCommand) && !worktree.canRunCode()) {
+      this.setPr(fix.id, part.repo, { status: 'failed', error: CODE_RUN_OFF });
+      job.log(`${part.repo}: ${CODE_RUN_OFF}`, 'error');
+      return;
+    }
+    const commands = { testCommand: code?.testCommand ?? null, lintCommand: code?.lintCommand ?? null };
     const branch = code?.defaultBranch ?? (await this.deps.gh.defaultBranch(part.repo).catch(() => null)) ?? 'main';
     const dest = join(this.deps.userDataDir, 'worktrees', `fix-${fix.id.slice(-8).toLowerCase()}`, `${dirName(part.repo)}-${Date.now().toString(36)}`);
     const wt = await worktree.detachedWorktree(part.repo, branch, dest, (t) => job.progress(t));
@@ -467,7 +481,8 @@ export class Fixer {
     try {
       if (code?.setupCommand) {
         job.progress(`Setup: ${code.setupCommand}`);
-        const s = await worktree.runCommand(wt.worktree, code.setupCommand, { timeoutMs: TEST_TIMEOUT_MS, signal: job.signal });
+        // Setup downloads dependencies, so it alone has the network; the checkout is still the default branch as pushed.
+        const s = await worktree.runCommand(wt.worktree, code.setupCommand, { timeoutMs: TEST_TIMEOUT_MS, signal: job.signal, network: true });
         if (s.code !== 0) throw new Error(`The setup command failed (exit ${s.code}): ${s.output.slice(-1500)}`);
       }
       const r = await worktree.run(
@@ -479,13 +494,13 @@ export class Fixer {
             plan: fix.plan!,
             part,
             cause: inv?.cause ?? null,
-            testCommand: code?.testCommand ?? null,
-            lintCommand: code?.lintCommand ?? null,
+            ...commands,
+            via: agentVia(account),
           }),
           model: modelId,
           system: FIX_APPLY_SYSTEM,
-          allowedTools: AGENT_ALLOWED_TOOLS,
-          settingsAllow: commandRules(code?.testCommand, code?.lintCommand),
+          tools: EDIT_TOOLS,
+          repoTools: { names: codingAgentTools(commands), base: null, ...commands },
           effort: 'high',
           writable: true,
           timeoutMs: APPLY_TIMEOUT_MS,
@@ -521,7 +536,7 @@ export class Fixer {
       const touchedTests = changed.filter((f) => fileTier(f) === 1);
       const sha = await worktree.commitAll(wt.worktree, [part.title, `${part.description.slice(0, 2000)}`]);
       if (!sha) throw new Error('Nothing was committed, so there is no PR to open');
-      const diff = (await worktree.runCommand(wt.worktree, 'git show --stat --format= HEAD', { timeoutMs: 60_000 })).output;
+      const diff = await worktree.showHead(wt.worktree, 'stat');
       const note = report(
         'Fix',
         `\n\n## What the agent did\n${r.final}${checks}\n\n## Commit ${sha.slice(0, 12)}${touchedTests.length ? ` (tests changed: ${touchedTests.join(', ')})` : ''}\n\`\`\`\n${diff}\n\`\`\``,
