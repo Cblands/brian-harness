@@ -27,7 +27,7 @@ export function GitHubPanel() {
       .then(setMyTeams)
       .catch((e: unknown) => setTeamsError(e instanceof Error ? e.message : String(e)));
   }, [showError]);
-  const { data: status, setData: setStatus } = useIpcQuery('github:status', { on: 'prs:changed', onError: showError });
+  const { data: status, setData: setStatus } = useIpcQuery('github:status', { on: ['prs:changed', 'prs:polled'], onError: showError });
   if (!g) return null;
 
   return (

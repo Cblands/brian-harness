@@ -99,6 +99,7 @@ function wireOnCallAlerts(d: {
       oncall.sweepProposals();
     },
     onChanged: oncallChanged,
+    onPolled: () => push.send('oncall:polled', undefined),
   });
   const rescheduleOnCall = (runNow = true) => {
     const s = onCallMonitor.settings();

@@ -190,6 +190,8 @@ export interface OnCallMonitorDeps {
   afterPoll?(): void;
   /** Alerts or their Inbox rows changed. */
   onChanged(): void;
+  /** A poll ended and no alert changed: only `status()` is new. */
+  onPolled?(): void;
   now?(): number;
 }
 
@@ -252,9 +254,30 @@ export class OnCallMonitor implements Monitor {
       .finally(() => {
         this.current = null;
         this.state = { ...this.state, polling: false };
-        this.deps.onChanged();
+        this.announce();
       });
     return this.current;
+  }
+
+  private lastShown: string | null = null;
+  /** Counts what a poll wrote outside the alert rows: details, notes, logs, incidents, events. */
+  private wrote = 0;
+
+  /**
+   * Tells the windows a poll ended. Most polls find the alerts as they were, and the windows
+   * answer `onChanged` by loading the alerts, the Inbox and the metrics again, so that is sent
+   * only when what a poll stored differs from what was last announced. Otherwise `onPolled` says
+   * that only the status moved (when the last poll was, and how it went).
+   */
+  private announce(): void {
+    const alerts = this.deps.repos.alerts.listRecent(this.now()).map((a) => ({ ...a, lastSeenAt: 0 }));
+    const shown = JSON.stringify([alerts, this.onCall.onCall, this.wrote]);
+    if (shown === this.lastShown) {
+      this.deps.onPolled?.();
+      return;
+    }
+    this.lastShown = shown;
+    this.deps.onChanged();
   }
 
   private async pollOnce(force: boolean): Promise<void> {
@@ -365,7 +388,7 @@ export class OnCallMonitor implements Monitor {
       }
     }
 
-    repos.incidents.resolveClosed(now);
+    this.wrote += repos.incidents.resolveClosed(now) + events.length;
     if (!baselineAt) repos.settings.set('opsgenie_baseline_at', String(now));
     this.state = {
       ...this.state,
@@ -386,6 +409,7 @@ export class OnCallMonitor implements Monitor {
     repos.alerts.setDetail(id, { description: d.description, details: d.details, entity: d.entity, acknowledgedBy: d.acknowledgedBy }, this.now());
     repos.alertNotes.replace(id, await provider.getNotes(id));
     repos.alertLogs.replace(id, await provider.getLogs(id));
+    this.wrote++;
   }
 
   /** Re-reads one alert now (after a write from Brian): state, notes, logs, and its events. */

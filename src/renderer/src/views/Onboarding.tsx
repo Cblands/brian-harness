@@ -34,6 +34,7 @@ export function OnboardingView() {
       api.on('accounts:changed', () => void reload()),
       api.on('autonomy:changed', () => void reload()),
       api.on('oncall:changed', () => void reload()),
+      api.on('oncall:polled', () => void reload()),
     ];
     return () => offs.forEach((off) => off());
   }, [reload, showError]);

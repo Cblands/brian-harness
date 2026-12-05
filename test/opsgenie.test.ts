@@ -45,6 +45,8 @@ function setup() {
   const events: BrianEvent[] = [];
   const banners: { title: string; bypassQuiet: boolean }[] = [];
   const clients = new Map<string, OpsGenieClient>();
+  /** What the monitor told the windows: that alerts changed, or only that a poll ended. */
+  const told = { changed: 0, polled: 0 };
   const monitor = new OnCallMonitor({
     repos,
     secrets,
@@ -56,10 +58,11 @@ function setup() {
     tracker,
     banner: (n) => banners.push({ title: n.title, bypassQuiet: n.bypassQuiet }),
     onEvent: (e) => events.push(e),
-    onChanged: () => {},
+    onChanged: () => told.changed++,
+    onPolled: () => told.polled++,
   });
   const count = (k: string) => eventCount(db, k);
-  return { db, repos, monitor, events, banners, secrets, tracker, count };
+  return { db, repos, monitor, events, banners, secrets, tracker, count, told };
 }
 
 /** My open alerts as the On-call view lists them (alerts are not Inbox rows). */
@@ -155,6 +158,36 @@ describe('OpsGenie monitor', () => {
     expect(events.at(-1)!.name).toBe('alert.closed');
     expect(mineOpen(repos).some((x) => x.id === a.id)).toBe(false);
     expect(repos.alerts.get(a.id)!.status).toBe('closed');
+  });
+
+  // The windows answer "changed" by loading the alerts, the Inbox and the metrics again, and a
+  // poll runs every few seconds on call: a poll that found nothing new must not send it.
+  it('tells the windows that alerts changed only when a poll changed one', async () => {
+    const { monitor, told } = setup();
+    const a = fake.addAlert({ message: 'DB CPU high', owner: ME, priority: 'P2' });
+    await monitor.poll();
+    expect(told).toEqual({ changed: 1, polled: 0 });
+
+    await monitor.poll();
+    await monitor.poll();
+    expect(told).toEqual({ changed: 1, polled: 2 }); // the same alert, as it was
+
+    fake.ack(a.id, 'other@example.com');
+    await monitor.poll();
+    expect(told).toEqual({ changed: 2, polled: 2 });
+
+    fake.touch(a.id); // a new note moves the alert's update time, and its notes are read again
+    await monitor.poll();
+    expect(told).toEqual({ changed: 3, polled: 2 });
+
+    fake.closeAlert(a.id);
+    await monitor.poll();
+    expect(told).toEqual({ changed: 4, polled: 2 });
+
+    fake.state.throttleNext = 1; // a failed poll changes the status and no alert
+    await monitor.poll();
+    expect(monitor.state.health).toBe('error');
+    expect(told).toEqual({ changed: 4, polled: 3 });
   });
 
   it('drops a reassigned alert from the Inbox without calling it closed', async () => {

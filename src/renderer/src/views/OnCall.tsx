@@ -42,7 +42,11 @@ export function OnCallView({ focusId }: { focusId?: string }) {
   const ackedBy = (who: string | null) => (!who ? 'acked' : me && who.trim().toLowerCase() === me ? 'acked by you' : `acked by ${who}`);
   // Declared after the settings read above, so the first reads go out in that order.
   const { data: alerts, reload: reloadAlerts } = useIpcQuery('alerts:list', { on: 'oncall:changed', onError: showError });
-  const { data: status, reload: reloadStatus, setData: setStatus } = useIpcQuery('oncall:status', { on: 'oncall:changed', onError: showError });
+  const {
+    data: status,
+    reload: reloadStatus,
+    setData: setStatus,
+  } = useIpcQuery('oncall:status', { on: ['oncall:changed', 'oncall:polled'], onError: showError });
   const load = useCallback(() => {
     reloadAlerts();
     reloadStatus();

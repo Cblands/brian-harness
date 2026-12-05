@@ -20,7 +20,7 @@ export function OnCallPanel() {
     onError: showError,
     optimistic: (cur, patch) => ({ ...cur, ...patch }) as OnCallSettings,
   });
-  const { data: status, setData: setStatus } = useIpcQuery('oncall:status', { on: 'oncall:changed', onError: showError });
+  const { data: status, setData: setStatus } = useIpcQuery('oncall:status', { on: ['oncall:changed', 'oncall:polled'], onError: showError });
   if (!s) return null;
   const og = status?.opsgenie;
 

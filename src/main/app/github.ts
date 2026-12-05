@@ -24,7 +24,7 @@ import type { Core, Ref } from './context';
 
 /** The PR monitor behind the PRs tab, and the repo discovery its polls feed. */
 function wirePrMonitor(d: { core: Core; gh: GhClient; bus: EventBus; notifier: NotificationCenter; pipelineRef: Ref<PipelineEngine> }) {
-  const { repos, tracker, changed } = d.core;
+  const { repos, tracker, changed, push } = d.core;
   const { gh, bus, notifier, pipelineRef } = d;
 
   const repoDiscovery = new RepoDiscovery({ repos, gh, shellPath: resolveShellPath, home: homedir(), log: (l) => console.log(l) });
@@ -53,6 +53,7 @@ function wirePrMonitor(d: { core: Core; gh: GhClient; bus: EventBus; notifier: N
       changed('prs');
       void pipelineRef.current?.sweepClosed();
     },
+    onPolled: () => push.send('prs:polled', undefined),
     notifier,
     tracker,
     onEvent: (e) => {

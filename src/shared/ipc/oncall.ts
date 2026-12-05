@@ -79,4 +79,6 @@ export interface OncallResponses {
 export interface OncallPushes {
   /** Alerts, investigations or on-call health changed. */
   'oncall:changed': void;
+  /** A poll ended and found the alerts as they were: only `oncall:status` is new. */
+  'oncall:polled': void;
 }

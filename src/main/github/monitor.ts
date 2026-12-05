@@ -369,7 +369,10 @@ export class GitHubPrMonitor implements Monitor {
       repos: Repos;
       gh: GhClient;
       notifySetup(detail: string): void;
+      /** What the windows list changed: pull requests, their comment counts, their unread events. */
       onChanged(): void;
+      /** A poll started, moved on or ended, and nothing the windows list changed: only `status()` is new. */
+      onPolled?(): void;
       notifier?: Notifier;
       tracker?: Pick<Tracker, 'track'>;
       /** Every PR event, before tiering (bot comments included): what agent triggers listen to. */
@@ -414,7 +417,7 @@ export class GitHubPrMonitor implements Monitor {
       return this.current;
     }
     this.state.polling = true;
-    this.deps.onChanged();
+    this.announce();
     this.current = (async () => {
       do {
         this.again = false;
@@ -425,9 +428,32 @@ export class GitHubPrMonitor implements Monitor {
     })().finally(() => {
       this.current = null;
       this.state.polling = false;
-      this.deps.onChanged();
+      this.announce();
     });
     return this.current;
+  }
+
+  private lastShown: string | null = null;
+
+  /**
+   * Tells the windows where a poll is. A poll reports several times (when it starts, when the list
+   * is in, after each batch of comment counts, when it ends), and most polls find nothing new. The
+   * windows reload the whole list on `onChanged`, so that is sent only when what they list differs
+   * from what was last announced; otherwise `onPolled` says that only the status moved.
+   */
+  private announce(): void {
+    const { repos } = this.deps;
+    const shown = JSON.stringify([
+      repos.prs.listOpen(),
+      [...repos.prs.threadCounts()].map(([id, c]) => [id, c.unresolved]),
+      [...repos.notifications.openCountsBySource('pr_', Date.now())],
+    ]);
+    if (shown === this.lastShown) {
+      this.deps.onPolled?.();
+      return;
+    }
+    this.lastShown = shown;
+    this.deps.onChanged();
   }
 
   private manualPending = false;
@@ -645,7 +671,7 @@ export class GitHubPrMonitor implements Monitor {
 
     // Unresolved review-thread counts: my PRs every poll (resolving a thread may not move
     // updatedAt), others when they changed or hourly. Shown in the PRs table.
-    this.deps.onChanged();
+    this.announce();
     const counts = repos.prs.threadCounts();
     const stale = rows.filter((r) => {
       const c = counts.get(r.id);
@@ -662,7 +688,7 @@ export class GitHubPrMonitor implements Monitor {
       } catch (e) {
         pollError ??= `Unresolved-comment counts failed: ${e instanceof Error ? e.message : String(e)}`;
       }
-      this.deps.onChanged();
+      this.announce();
     }
 
     for (const e of events) this.raise(e, now, settings);

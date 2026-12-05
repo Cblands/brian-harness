@@ -193,6 +193,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   count or a poll rendered most of the open view again. Components now subscribe to the fields
   they read. A change to the conversation list used to render 6 to 24 components on views that
   do not show conversations, and now renders none.
+- **A poll that finds nothing new no longer reloads the lists**: every alert poll made each
+  window load the alerts, the Inbox and the metrics again, and a pull-request poll made it load
+  the whole list four to six times, whether or not anything had changed. The monitors now say
+  that their rows changed only when they did; otherwise the windows refresh the one status line
+  ("polled 10 seconds ago").
 
 ### Fixed
 - **Marking an MCP tool as a write no longer switches it off**: the Settings screen sent the tool's

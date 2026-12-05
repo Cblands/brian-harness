@@ -46,5 +46,8 @@ export interface PrsResponses {
 }
 
 export interface PrsPushes {
+  /** Pull requests, reviews or what the list shows about them changed. */
   'prs:changed': void;
+  /** A poll started, moved on or ended and found the list as it was: only `github:status` is new. */
+  'prs:polled': void;
 }

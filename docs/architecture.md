@@ -432,6 +432,13 @@ while the previous poll is still running.
 | GitHub (`src/main/github/monitor.ts`) | Every few minutes (`github_poll_minutes`, default 3) | Searches PRs through `gh api graphql` in two steps (light search, then details for new or changed PRs), stores them in `prs`, and diffs each against its stored row to produce events. |
 | On-call (`src/main/oncall/monitor.ts`) | Seconds while on call; off call it checks the schedule every minute and fetches alerts rarely | Checks whether the user is on call, fetches open alerts, groups them into incidents, and emits alert events. |
 | Model catalogue (`src/main/providers/catalog.ts`) | Hourly tick, acts every `models_refresh_days` | Refreshes model lists; new models arrive disabled. |
+
+Most polls find nothing new, and the windows answer a `prs:changed` or `oncall:changed` push by
+loading whole lists again. So the GitHub and on-call monitors compare what the windows list
+(the stored rows, comment counts and unread events) with what they last announced, and send
+`...:changed` only when it differs. Otherwise they send `prs:polled` or `oncall:polled`, on
+which a view reloads only the monitor's status. A new write that a view lists must be part of
+that comparison (`announce()` in each monitor).
 | Usage sync (`src/main/usage/usageSync.ts`) | At startup, on an interval (`usage_sync_minutes`), after subscription turns, on demand | Reads subscription limit windows and provider-reported spend. Failover reads the windows. |
 
 Usage sync keeps its own timer; the others run on the scheduler. The GitHub and on-call monitors

@@ -30,14 +30,13 @@ export function GitHubStep() {
   }, [showError]);
   useEffect(() => {
     load();
-    return api.on(
-      'prs:changed',
-      () =>
-        void api
-          .invoke('github:status')
-          .then(setStatus)
-          .catch(() => {}),
-    );
+    const status = () =>
+      void api
+        .invoke('github:status')
+        .then(setStatus)
+        .catch(() => {});
+    const offs = [api.on('prs:changed', status), api.on('prs:polled', status)];
+    return () => offs.forEach((off) => off());
   }, [load]);
   const save = (patch: NonNullable<InvokeRequest<'github:setSettings'>>) => api.invoke('github:setSettings', patch).then(setG).catch(showError);
   const instructions = (msg: string) =>

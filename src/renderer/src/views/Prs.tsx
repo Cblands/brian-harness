@@ -12,7 +12,7 @@ import type { ActiveWithin, WriteLevels } from './prs/shared';
 export function PrsView({ focusId }: { focusId?: string }) {
   const { showError, taskTypes } = useData('showError', 'taskTypes');
   const { data: items, reload: reloadItems } = useIpcQuery('prs:list', { on: 'prs:changed', onError: showError });
-  const { data: status, reload: reloadStatus, setData: setStatus } = useIpcQuery('github:status', { on: 'prs:changed', onError: showError });
+  const { data: status, reload: reloadStatus, setData: setStatus } = useIpcQuery('github:status', { on: ['prs:changed', 'prs:polled'], onError: showError });
   const [repo, setRepo] = useState('');
   const [author, setAuthor] = useState('');
   const [onlyRequested, setOnlyRequested] = useState(false);

@@ -69,13 +69,67 @@ function setup() {
   const { repos, tracker } = testDb();
   repos.settings.set('github_teams', JSON.stringify(['acme/web']));
   const gh = new Gh();
-  const monitor = new GitHubPrMonitor({ repos, gh, notifySetup: () => {}, onChanged: () => {}, notifier: { notify: () => false }, tracker });
+  /** What the monitor told the windows: that the list changed, or only that a poll moved on. */
+  const told = { changed: 0, polled: 0 };
+  const monitor = new GitHubPrMonitor({
+    repos,
+    gh,
+    notifySetup: () => {},
+    onChanged: () => told.changed++,
+    onPolled: () => told.polled++,
+    notifier: { notify: () => false },
+    tracker,
+  });
   /** Node ids whose details the last poll fetched. */
   const fetched = () => (gh.light.calls.at(-1) ?? []).slice().sort();
-  return { repos, gh, monitor, fetched };
+  return { repos, gh, monitor, fetched, told };
 }
 
 afterEach(() => vi.useRealTimers());
+
+// A poll reports up to six times (start, list, two batches of comment counts, end) and the windows
+// answer "changed" by loading the whole list again. Most polls find nothing new.
+describe('PR polling: what the windows are told', () => {
+  it('says the list changed only when what it shows changed, and otherwise only that a poll moved on', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T0);
+    const { repos, gh, monitor, told } = setup();
+    gh.prs = [pr(1, { authorLogin: 'me' }), pr(2)];
+    await monitor.poll();
+    // The first poll: an empty list when it starts, the rows when the list is in, then the comment counts.
+    expect(told.changed).toBe(3);
+    const first = { ...told };
+
+    vi.setSystemTime(T0 + 60_000);
+    await monitor.poll();
+    expect(told.changed).toBe(first.changed); // nothing new: the list is not sent again
+    expect(told.polled).toBeGreaterThanOrEqual(first.polled + 2); // the status is: polling, then done
+
+    vi.setSystemTime(T0 + 120_000);
+    gh.prs[1] = pr(2, { updatedAt: T0 + 90_000, reviewDecision: 'APPROVED' });
+    await monitor.poll();
+    expect(told.changed).toBe(first.changed + 1);
+    expect(repos.prs.get('acme/web#2')!.reviewDecision).toBe('APPROVED');
+
+    vi.setSystemTime(T0 + 180_000);
+    gh.prs = [pr(1, { authorLogin: 'me' })]; // #2 was merged or closed
+    await monitor.poll();
+    expect(told.changed).toBe(first.changed + 2);
+  });
+
+  it('says the list changed when a comment count did', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T0);
+    const { gh, monitor, told } = setup();
+    gh.prs = [pr(1, { authorLogin: 'me' })];
+    await monitor.poll();
+    const before = told.changed;
+    gh.unresolvedCounts = async (ids: string[]) => new Map(ids.map((id) => [id, 2]));
+    vi.setSystemTime(T0 + 60_000);
+    await monitor.poll();
+    expect(told.changed).toBe(before + 1);
+  });
+});
 
 describe('PR polling: light searches, details only where needed', () => {
   it('fetches details for new, changed, mine, pending-CI and unknown-mergeability PRs, and others every 30 minutes', async () => {
