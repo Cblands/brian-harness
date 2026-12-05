@@ -57,10 +57,12 @@ export function accountsHandlers(d: HandlerDeps, h: Helpers) {
       d.changed('usage');
       return accountView(r.id);
     },
-    'accounts:delete': (r) => {
+    'accounts:delete': async (r) => {
+      const account = repos.accounts.get(r.id);
       repos.accounts.delete(r.id);
       d.secrets.forget(r.id);
-      d.accounts.forgetLogin(r.id);
+      // The login Brian made for it goes too: signed out, and its folder removed.
+      if (account) await d.accounts.removeLogin(account);
       d.changed('accounts');
     },
     'accounts:reorder': (r) => {

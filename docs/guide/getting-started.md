@@ -139,7 +139,7 @@ audit log. None can be undone, and a settings export holds none of what they rem
 
 | Clear | Removes | Keeps |
 | --- | --- | --- |
-| Forget all credentials | Every stored API key and admin key, MCP sign-ins and secret values, on-call and New Relic keys | Accounts (they show as needing credentials). Logins held by `claude` and `codex` in their configuration folders are not touched. MCP servers disconnect. |
+| Forget all credentials | Every stored API key and admin key, MCP sign-ins and secret values, on-call and New Relic keys, and the isolated subscription logins Brian made (each is signed out with the tool, then its folder is deleted) | Accounts (they show as needing credentials or a login). A login of your own that an account uses, the tool's existing login or a folder you named, is not touched. MCP servers disconnect. |
 | Clear the brain | Every brain note, including the documents of reviews, investigations and reports, plus embeddings, digests and profile suggestions | The profile text, the review and alert records (without their documents), settings |
 | Clear chat history | Every conversation and message, including agent, discussion and on-call chats | Usage and cost records. Links from reviews, alerts and agent runs to their chats go empty. Refused while a turn is running. |
 | Clear metrics and audit log | The activity log behind the Metrics page and every audit row | Everything else. The clear itself writes one new audit row. |

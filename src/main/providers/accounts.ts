@@ -3,6 +3,7 @@ import type { Account, AccountView, LoginState } from '@shared/types';
 import type { Repos } from '../db/repos/index';
 import type { BackendRegistry } from '../backends/registry';
 import { cliConfigDir, type BackendContext } from '../backends/types';
+import { removeAllCliLogins, removeCliLogin } from './cliLogins';
 import type { KeychainSecrets } from './secrets';
 import type { AdminKeys } from '../usage/usageSync';
 import { periodStart } from '../usage/usage';
@@ -63,6 +64,26 @@ export class AccountsService {
 
   forgetLogin(id: string): void {
     this.login.delete(id);
+  }
+
+  private get logins() {
+    return {
+      userDataDir: this.ctx.userDataDir,
+      logout: async (a: Pick<Account, 'family' | 'kind'>) => this.registry.forAccount(a as Account).logout?.(a as Account),
+    };
+  }
+
+  /** A deleted account's login: signed out with the tool and its folder removed, when the folder is one Brian made. */
+  async removeLogin(account: Account): Promise<void> {
+    this.login.delete(account.id);
+    await removeCliLogin(account, this.logins);
+  }
+
+  /** Forget all credentials: every login Brian made is signed out and removed. A login of your own (the tool's default) is left alone. */
+  async removeAllLogins(): Promise<void> {
+    this.login.clear();
+    await removeAllCliLogins(this.repos.accounts.list(), this.logins);
+    this.onChanged();
   }
 
   /** Provider base URL/enabled changes can flip every account on it. */

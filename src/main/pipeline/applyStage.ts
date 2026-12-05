@@ -1,12 +1,12 @@
 import { JobCancelled } from '../jobs/jobs';
 import { AGENT_ALLOWED_TOOLS } from '../github/conflicts';
-import { fileTier } from '../github/diff';
 import { effortArg } from '../github/jobLog';
 import { readGitHubSettings } from '../github/monitor';
 import { APPLY_SYSTEM, buildApplyPrompt, findingsTable, parseApply } from './findings';
 import { AGENT_TIMEOUT_MS, commandRules } from './helpers';
 import { chooseFor, personaText } from './modelPass';
 import { proposePush, resumePush } from './push';
+import { gatedChanges } from './testGate';
 import { loopBack, stageRunsOf } from './runState';
 import { addCost, beginStageRun, endStageRun } from './stageRuns';
 import type { Outcome, PipelineEngineDeps, StageCtx } from './types';
@@ -99,8 +99,12 @@ export async function applyStage(deps: PipelineEngineDeps, c: StageCtx): Promise
         state: { pending: repos.pipelineRuns.get(run.id)!.state.pending.filter((f) => !findings.some((x) => x.id === f.id)), skipped, applied: [] },
       };
     }
-    // The test gate can't be passed by rewriting tests: test files no finding is about stay as they were.
-    const touchedTests = changed.filter((f) => fileTier(f) === 1 && !findings.some((x) => x.path === f));
+    // The test gate can't be passed by rewriting tests or what the test command runs: those files stay as
+    // they were unless a finding is about them.
+    const touchedTests = gatedChanges(
+      changed,
+      findings.flatMap((x) => (x.path ? [x.path] : [])),
+    );
     if (touchedTests.length) {
       const note = report(`\n\nNot committed: the fix changed tests no finding asked to change (${touchedTests.join(', ')}).`);
       endStageRun(
@@ -116,7 +120,7 @@ export async function applyStage(deps: PipelineEngineDeps, c: StageCtx): Promise
           {
             id: 'tests',
             body: `The previous attempt edited ${touchedTests.join(', ')}`,
-            reason: 'Do not change those tests; fix the code, or skip the finding and say why.',
+            reason: 'Do not change tests, or the files that decide what the tests run; fix the code, or skip the finding and say why.',
           },
         ],
       });

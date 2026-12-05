@@ -9,7 +9,9 @@ import { mcpTaskKind, mcpToolName, type McpEnvVar, type McpServerInfo, type McpT
 import type { Notifier } from '../chat/orchestrator';
 import type { McpAuthState, McpServerRow } from '../db/repos/mcp';
 import type { Repos } from '../db/repos/index';
-import { externalUrl, isLoopbackHost } from '../lib/externalUrl';
+import { isSecureOrLocal } from '@shared/loopback';
+import { redactSecrets } from '@shared/redact';
+import { externalUrl } from '../lib/externalUrl';
 import { startLoopback } from './oauth';
 import type { KeyedSecrets } from '../providers/secrets';
 import type { ToolRegistry } from '../tools/registry';
@@ -351,7 +353,7 @@ export class McpClients {
         this.conns.set(id, { client, close: () => client.close() });
       } else {
         if (!s.url) throw new Error('No URL set');
-        const transport = new StreamableHTTPClientTransport(new URL(s.url), { authProvider: this.provider(s) });
+        const transport = new StreamableHTTPClientTransport(new URL(s.url), { authProvider: this.provider(s), fetch: oauthFetch });
         await withTimeout(client.connect(transport), CONNECT_TIMEOUT_MS, `${s.name} did not answer within 30 s`);
         this.conns.set(id, { client, close: () => client.close() });
       }
@@ -429,10 +431,10 @@ export class McpClients {
       },
     });
     try {
-      const first = await auth(provider, { serverUrl: s.url });
+      const first = await auth(provider, { serverUrl: s.url, fetchFn: oauthFetch });
       if (first === 'REDIRECT') {
         const code = await loopback.waitForCode();
-        const second = await auth(provider, { serverUrl: s.url, authorizationCode: code });
+        const second = await auth(provider, { serverUrl: s.url, authorizationCode: code, fetchFn: oauthFetch });
         if (second !== 'AUTHORIZED') throw new Error('Sign-in did not complete');
       }
     } catch (e) {
@@ -548,7 +550,8 @@ export class McpClients {
     for (const e of env) {
       const key = e.key.trim();
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) throw new Error(`Invalid environment variable name "${e.key}"`);
-      if (e.secret) {
+      // A value that has the shape of a key is a secret whatever its name says: it is encrypted, and never listed.
+      if (e.secret || looksSecret(e.value)) {
         // An empty value on an existing secret keeps it (listings never return secret values).
         const had = cur.env.some((x) => x.key === key && x.secret);
         if (e.value) this.deps.secrets.set(`mcp:${id}:env:${key}`, e.value);
@@ -577,6 +580,23 @@ export class McpClients {
     return new BrianOAuthProvider(s.id, originOf(s.url), this.deps.repos, this.deps.secrets, interactive);
   }
 }
+
+/**
+ * `fetch` for the sign-in flow. A server names its own authorization server, and that server names
+ * its endpoints, so each address is checked before anything is sent: the token request carries the
+ * authorization code and, later, the refresh token.
+ */
+export const oauthFetch: typeof fetch = (input, init) => {
+  const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+  let url: URL | null = null;
+  try {
+    url = new URL(raw);
+  } catch {
+    /* refused below */
+  }
+  if (!url || !isSecureOrLocal(url)) return Promise.reject(new Error(`Sign-in refused: ${url ? `${url.protocol}//${url.host}` : 'an address'} is not https`));
+  return fetch(input, init);
+};
 
 /** The origin of a server URL; empty for a server with none (stdio), which never matches a stored one. */
 function originOf(url: string | null): string {
@@ -648,9 +668,17 @@ export function parseMcpImport(text: string): McpServerInput[] {
   return servers;
 }
 
-function validate(s: { name: string; transport: McpTransport; command?: string | null; url?: string | null }): void {
+/** True when text holds something with the shape of a credential (a provider key, a token, a private key). */
+function looksSecret(text: string): boolean {
+  return redactSecrets(text, { code: true }) !== text;
+}
+
+function validate(s: { name: string; transport: McpTransport; command?: string | null; args?: string[] | null; url?: string | null }): void {
   if (!/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/.test(s.name.trim())) throw new Error('Name: letters, digits, space . _ - (max 40)');
   if (s.transport === 'stdio' && !s.command?.trim()) throw new Error('A stdio server needs a command');
+  // The command and its arguments are stored as typed and shown in the window; only environment values are encrypted.
+  if (s.transport === 'stdio' && [s.command ?? '', ...(s.args ?? [])].some(looksSecret))
+    throw new Error('The command holds what looks like a key or token. Put it in an environment variable instead: those are stored encrypted.');
   if (s.transport === 'http') {
     let u: URL;
     try {
@@ -658,7 +686,7 @@ function validate(s: { name: string; transport: McpTransport; command?: string |
     } catch {
       throw new Error('An HTTP server needs a valid URL');
     }
-    if (u.protocol !== 'https:' && !(u.protocol === 'http:' && isLoopbackHost(u.hostname))) throw new Error('Use https (plain http only for localhost)');
+    if (!isSecureOrLocal(u)) throw new Error('Use https (plain http only for localhost)');
   }
 }
 

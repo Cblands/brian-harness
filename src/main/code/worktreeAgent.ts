@@ -10,7 +10,7 @@ import type { Repos } from '../db/repos/index';
 import { git } from '../platform/git';
 import type { ExecCtx } from '../autonomy/proposals';
 import { JobCancelled, type JobHandle } from '../jobs/jobs';
-import { cliBaseEnv } from '../platform/shellEnv';
+import { cliBaseEnv, withoutCredentials } from '../platform/shellEnv';
 import { ensureRepoClone } from '../github/workspace';
 import { toolSummary } from '../github/jobLog';
 import type { GhClient } from '../github/client';
@@ -313,7 +313,7 @@ export class WorktreeAgent {
       const child = execFile(
         '/bin/sh',
         ['-c', command],
-        { cwd, env: { ...cliBaseEnv(path), CI: '1' }, timeout: opts.timeoutMs, maxBuffer: 64 * 1024 * 1024, signal: opts.signal },
+        { cwd, env: { ...withoutCredentials(cliBaseEnv(path)), CI: '1' }, timeout: opts.timeoutMs, maxBuffer: 64 * 1024 * 1024, signal: opts.signal },
         (err, stdout, stderr) => {
           const all = `${stdout}${stderr ? `\n${stderr}` : ''}`.trim();
           const output = all.length > max ? `… (${all.length - max} earlier characters)\n${all.slice(-max)}` : all;

@@ -7,8 +7,10 @@ const CLEARS: { what: ClearKind; label: string; removes: string; keeps: string }
   {
     what: 'credentials',
     label: 'Forget all credentials',
-    removes: 'Every stored API key and admin key, MCP sign-ins and secret values, on-call and New Relic keys.',
-    keeps: 'Accounts stay (they show as needing credentials); CLI logins in their config folders are not touched.',
+    removes:
+      'Every stored API key and admin key, MCP sign-ins and secret values, on-call and New Relic keys, and the subscription logins Brian made (isolated logins).',
+    keeps:
+      'Accounts stay (they show as needing credentials or a login). A login of your own that an account uses (the CLI’s existing login, or a folder you named) is not touched.',
   },
   {
     what: 'brain',

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ALERT_PRIORITIES } from '../oncall';
 import type { Runbook } from '../runbooks';
-import { id } from './common';
+import { id, repoSlug } from './common';
 
 const runbookInput = z.object({
   name: z.string().min(1).max(120),
@@ -17,10 +17,7 @@ const runbookInput = z.object({
   enabled: z.boolean(),
   reinvestigateOnUpdate: z.boolean(),
   autoClose: z.boolean(),
-  repos: z
-    .array(z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'owner/repo'))
-    .max(10)
-    .optional(),
+  repos: z.array(repoSlug).max(10).optional(),
 });
 
 export const runbooksRequests = {

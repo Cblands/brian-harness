@@ -90,7 +90,21 @@ Rules the code applies:
   origin of the server's URL. Changing the URL or the kind of server deletes them, and a token
   stored for another origin is deleted when it is read instead of being sent.
 - **Forget all credentials** in **Settings › General › Danger zone** deletes every secret Brian
-  stores. It does not touch the logins held by `claude`, `codex`, `gh` or `~/.aws`.
+  stores, what each MCP sign-in left behind, and the isolated subscription logins Brian made: each
+  is signed out with the tool's own logout (Claude Code keeps its login in the Keychain, not in
+  the folder) and its folder is deleted. Removing one account does the same for that account. It
+  does not touch a login of your own: the default login of `claude` or `codex`, a folder you
+  named, `gh` or `~/.aws`.
+- The data folder is readable by your user only, and so are the database and the files SQLite
+  keeps next to it. This matters when `BRIAN_USER_DATA` names a folder outside
+  `~/Library/Application Support`, which macOS already keeps private.
+- API keys are sent only over `https`, or over plain `http` to this Mac (a local model server).
+  A provider address that is `http` to another machine is refused when it is typed or imported.
+- An MCP server's command and arguments are stored as typed and shown in the window, so a key
+  there is refused; an environment value shaped like a key is encrypted whatever its name.
+- MCP sign-in talks only to `https` addresses (or this Mac), whatever endpoints the server names,
+  and the local page that receives the answer ignores any request that does not carry the random
+  value Brian sent with that sign-in.
 
 ## The gate for writes
 
@@ -190,9 +204,9 @@ in any of these runs becomes a proposal, as described above.
 | Run | Runs as | What it may do |
 | --- | --- | --- |
 | Chat on an API-key account | A request to the provider | Call the tools you selected, up to 25 calls a turn. No file or shell access. |
-| Chat on a Claude subscription | `claude` in a scratch folder | Claude Code's built-in tools are switched off. User settings and other MCP servers are not loaded. It may call the selected Brian tools through Brian's MCP server. |
+| Chat on a Claude subscription | `claude` in a scratch folder | Claude Code's built-in tools are switched off. User settings and other MCP servers are not loaded. It may call the selected Brian tools through Brian's MCP server, up to 25 calls a turn. |
 | Chat on a Claude subscription with skills | The same | Adds the skill tool and Read, Write and Edit. Reads are limited to the account's skills folder and the conversation's attachments folder, writes to the attachments folder. No shell. |
-| Chat on a Codex subscription | `codex` in a scratch folder | Codex's command and image tools are switched off. Your Codex user configuration, rules and hooks are not loaded. It may call the selected Brian tools through Brian's MCP server. |
+| Chat on a Codex subscription | `codex` in a scratch folder | Codex's command and image tools are switched off. Your Codex user configuration, rules and hooks are not loaded. It may call the selected Brian tools through Brian's MCP server, up to 25 calls a turn. |
 | Chat on a Codex subscription whose account has skills | The same | Codex reads a skill's files with its command tool, so that tool stays on, in a sandbox that reads the account's skills folder and the scratch folder, writes nothing and has no network. |
 | Prompt agent | A chat turn started by a schedule or an event | The tools chosen in the agent's editor |
 | On-call investigation | A chat turn | Read-only log tools and brain search, within the limits on tool calls, time and cost |
@@ -202,6 +216,16 @@ in any of these runs becomes a proposal, as described above.
 | Pipeline fix, on-call fix | `claude` or `codex` in a worktree | On Claude: Read, Edit, Write, Glob, Grep, `git status`, `diff`, `log`, `show`, and the repository's test and lint commands. On Codex: commands in a sandbox that writes the worktree only. Brian, not the agent, commits and pushes, and the push is a write under `github.push`. |
 | Conflict resolution | `claude` in a worktree | Read, Edit, Write, Glob, Grep, `git status`, `diff`, `log`, `show`. 20-minute limit. The push is a separate, gated step. |
 | Fix planning | `claude` or `codex` over the mapped checkouts | Read, Glob and Grep only on Claude; commands in a sandbox that reads those checkouts on Codex. 20-minute limit. |
+
+An agent run in a checkout or worktree, and every setup, test and lint command of a repository,
+starts without the credentials in Brian's own environment: a variable is dropped when its name
+says it is one (`GH_TOKEN`, `NPM_TOKEN`, `AWS_SECRET_ACCESS_KEY`, anything with `TOKEN`, `SECRET`,
+`PASSWORD`, `CREDENTIAL`, `AUTH` or the word `KEY` in it, and the ssh agent's socket) or its value
+has the shape of a key. The code in a checkout is someone else's, and a test script can read its environment.
+Brian's own `gh`, `git` and `aws` calls keep the full environment.
+
+A write tool given to a pipeline stage is held to that stage's autonomy limit, like the stage's
+own writes. One agent has at most 20 runs started or waiting; events past that are not queued.
 
 For every Claude Code agent run in a checkout or worktree, Brian also passes path rules:
 

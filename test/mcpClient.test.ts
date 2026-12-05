@@ -183,6 +183,33 @@ describe('MCP client: stdio', () => {
     expect(() => mcp.importJson('{"mcpServers": {"x": {"url": "http://example.com/mcp"}}}')).toThrow(/https/);
     expect(() => mcp.create({ name: 'eng', transport: 'stdio', command: 'x' })).toThrow(/already exists/);
   });
+
+  it('a value shaped like a key is stored encrypted whatever its name, and a key in the command is refused', () => {
+    const { mcp, repos, secrets } = setup();
+    const key = `ghp_${'a1B2'.repeat(9)}`;
+    const s = mcp.create({
+      name: 'tracker',
+      transport: 'stdio',
+      command: 'node',
+      args: ['server.js', '--region', 'eu'],
+      // Not flagged as a secret, and not named like one.
+      env: [
+        { key: 'TRACKER', value: key, secret: false },
+        { key: 'REGION', value: 'eu', secret: false },
+      ],
+    });
+    expect(s.env).toEqual([
+      { key: 'TRACKER', value: '', secret: true },
+      { key: 'REGION', value: 'eu', secret: false },
+    ]);
+    expect(secrets.get(`mcp:${s.id}:env:TRACKER`)).toBe(key);
+    expect(JSON.stringify(repos.mcpServers.get(s.id))).not.toContain(key);
+    // The command line is stored as typed and shown in the window, so a key does not go there.
+    expect(() => mcp.create({ name: 'inline', transport: 'stdio', command: 'node', args: ['server.js', `--token=${key}`] })).toThrow(/environment variable/);
+    expect(() => mcp.update(s.id, { args: ['server.js', '--api-key', key] })).toThrow(/environment variable/);
+    expect(repos.mcpServers.byName('inline')).toBeNull();
+    expect(repos.mcpServers.get(s.id)!.args).toEqual(['server.js', '--region', 'eu']);
+  });
 });
 
 describe('MCP client: HTTP with OAuth', () => {

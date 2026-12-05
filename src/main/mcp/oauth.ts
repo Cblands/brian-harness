@@ -4,8 +4,8 @@ import { createServer, type Server } from 'node:http';
 /**
  * One-shot loopback redirect for OAuth in a desktop app (RFC 8252 §7.3): listens on
  * 127.0.0.1 (a fixed port when given, so a registered redirect URI keeps matching; else a
- * random one), serves /callback once, and resolves with the authorization code. Used by the
- * MCP client.
+ * random one), serves /callback, and resolves with the authorization code from the first request
+ * that carries this sign-in's state. Used by the MCP client.
  */
 export interface Loopback {
   redirectUri: string;
@@ -35,22 +35,27 @@ export async function startLoopback(port = 0, path = '/callback'): Promise<Loopb
     }
     const error = url.searchParams.get('error');
     const code = url.searchParams.get('code');
-    const ok = !error && !!code && url.searchParams.get('state') === state;
+    // Only the browser that was sent to the sign-in page knows the state. A request without it is not
+    // part of this sign-in (another page on this Mac can reach the port), so it is answered and
+    // otherwise ignored: it can neither supply a code nor end the wait.
+    const ours = url.searchParams.get('state') === state;
+    const ok = ours && !error && !!code;
     res.writeHead(ok ? 200 : 400, { 'content-type': 'text/html; charset=utf-8' });
     res.end(
       `<!doctype html><meta charset="utf-8"><title>Brian</title><body style="font:15px -apple-system,sans-serif;padding:40px">${
         ok
           ? 'Signed in. You can close this window and return to Brian.'
-          : `Sign-in failed: ${escapeHtml(error ?? 'the response did not match this sign-in')}. Return to Brian and try again.`
+          : `Sign-in failed: ${escapeHtml(ours ? (error ?? 'the response had no code') : 'the response did not match this sign-in')}. Return to Brian and try again.`
       }</body>`,
     );
+    if (!ours) return;
     if (ok) finish({ code: code! });
     else
       finish({
         error: new Error(
           error
             ? `Authorization failed: ${error}${url.searchParams.get('error_description') ? ` (${url.searchParams.get('error_description')})` : ''}`
-            : 'Authorization response did not match (state)',
+            : 'Authorization response had no code',
         ),
       });
   });

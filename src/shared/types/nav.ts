@@ -1,5 +1,27 @@
 import type { BrainTab } from './brain';
 
+/** Every view a navigation target can name. */
+export const NAV_VIEWS = [
+  'inbox',
+  'onboarding',
+  'chat',
+  'settings',
+  'usage',
+  'metrics',
+  'brain',
+  'prs',
+  'prReview',
+  'prCommentReview',
+  'prThreads',
+  'conflictResolution',
+  'note',
+  'personas',
+  'agents',
+  'processes',
+  'search',
+  'oncall',
+] as const satisfies readonly NavTarget['view'][];
+
 export type NavTarget =
   | { view: 'inbox' }
   /** The onboarding wizard, full window. */

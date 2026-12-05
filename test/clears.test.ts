@@ -50,9 +50,13 @@ function seeded() {
 describe('lighter clears', () => {
   it('Forget all credentials: secrets, admin keys, MCP and on-call keys go; accounts and everything else stay', () => {
     const { db, repos, acct } = seeded();
+    // A server that was signed in to: the registered client and the endpoints it named are kept next to its row.
+    const server = repos.mcpServers.create({ name: 'eng', transport: 'http', command: null, args: [], env: [], url: 'https://mcp.example.com/mcp' });
+    repos.mcpServers.update(server.id, { auth: { origin: 'https://mcp.example.com', client: { client_id: 'c1' }, redirectPort: 51234 } });
     const r = clearData(db, repos, 'credentials');
-    expect(r.counts).toEqual({ secrets: 1, admin_secrets: 1, mcp_secrets: 2 });
+    expect(r.counts).toEqual({ secrets: 1, admin_secrets: 1, mcp_secrets: 2, mcp_sign_ins: 1 });
     expect([n(db, 'secrets'), n(db, 'admin_secrets'), n(db, 'mcp_secrets')]).toEqual([0, 0, 0]);
+    expect(repos.mcpServers.get(server.id)).toMatchObject({ name: 'eng', auth: null });
     expect(repos.accounts.get(acct.id)).not.toBeNull();
     expect([n(db, 'brain_notes'), n(db, 'conversations'), n(db, 'app_events')]).toEqual([2, 1, 1]);
     expect(repos.audit.recent(10).map((a) => a.taskKind)).toContain('brian.clear_credentials');

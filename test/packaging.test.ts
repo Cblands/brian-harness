@@ -43,6 +43,11 @@ describe('the packaged app', () => {
     expect(keys.sort()).toEqual(['com.apple.security.cs.allow-jit', 'com.apple.security.cs.disable-library-validation']);
   });
 
+  it('names no update feed: there is no updater to read one', () => {
+    expect(yml).toMatch(/^publish: null$/m);
+    expect(read('package.json')).not.toMatch(/electron-updater/);
+  });
+
   it('never starts itself as Node: nothing in the app sets ELECTRON_RUN_AS_NODE or runs its own binary', () => {
     const walk = (dir: string): string[] =>
       readdirSync(dir).flatMap((name) => {

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
 import { serializeForCli } from '../chat/transcript';
-import { cliBaseEnv, directLoopback, which } from '../platform/shellEnv';
+import { cliBaseEnv, directLoopback, which, withoutCredentials } from '../platform/shellEnv';
 import { parseCodexRateLimits } from '../usage/planUsage';
 import { runNdjson } from './cliRunner';
 import { cliExitEvent, errorEventFromText } from './errors';
@@ -197,10 +197,17 @@ export class CodexCliBackend implements ChatBackend {
     const env = directLoopback(cliBaseEnv(await this.ctx.shellPath()));
     const dir = cliConfigDir(account, this.ctx);
     if (dir) {
-      await mkdir(dir, { recursive: true });
+      await mkdir(dir, { recursive: true, mode: 0o700 });
       env.CODEX_HOME = dir;
     }
     return env;
+  }
+
+  async logout(account: Account): Promise<void> {
+    const bin = await this.binary();
+    if (!bin) return;
+    const env = await this.env(account);
+    await new Promise<void>((done) => execFile(bin, ['logout'], { env, timeout: 15_000 }, () => done()));
   }
 
   async loginState(account: Account): Promise<LoginState> {
@@ -253,7 +260,8 @@ export class CodexCliBackend implements ChatBackend {
       return;
     }
     const parser = new CodexStreamParser();
-    const env = await this.env(account);
+    // The run works in a checkout of someone's branch: it gets no credentials from Brian's environment.
+    const env = withoutCredentials(await this.env(account));
     yield* runNdjson({
       procs: this.ctx.procs,
       command: bin,

@@ -174,7 +174,8 @@ export async function modelPass(
     effort,
     tools,
     skills: c.stage.skills,
-    toolCtx: { source: 'agent', runId: sr.id, trusted: false },
+    // A write tool the stage was given is held to the stage's autonomy limit, like the stage's own writes.
+    toolCtx: { source: 'agent', runId: sr.id, trusted: false, cap: c.stage.autonomyOverride ?? null },
   });
   job.onCancel(() => orchestrator.abort(turn.turnId));
   job.log(`${o.label} as a model turn with repository tools (${tools.join(', ')})`);

@@ -1,8 +1,11 @@
 import { z } from 'zod';
 import type { BrianToolInfo } from '../tools';
+import { NAV_VIEWS } from '../types/nav';
 import type { BackendStatus, NavTarget, ToolInfo } from '../types';
 
-const navTarget = z.custom<NavTarget>((v) => typeof v === 'object' && v !== null && 'view' in v);
+/** Where to open the main window: a known view, with ids, tab names and search text as its only other fields. */
+const navShape = z.object({ view: z.enum(NAV_VIEWS) }).catchall(z.union([z.string().max(500), z.number()]));
+const navTarget = z.custom<NavTarget>((v) => navShape.safeParse(v).success, 'not a place in the app');
 
 export const appRequests = {
   'backends:status': z.void(),

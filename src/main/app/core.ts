@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, nativeTheme } from 'electron';
 import type { ThemePref } from '@shared/types';
@@ -19,7 +19,11 @@ export function wireCore(d: { procs: ProcessRegistry }): Core {
   const { procs } = d;
   const userDataDir = app.getPath('userData');
   const cliWorkDir = join(userDataDir, 'cli-work');
-  mkdirSync(cliWorkDir, { recursive: true });
+  // The data folder holds the database, the logins and the token files. macOS makes Application Support
+  // private already; a folder named with BRIAN_USER_DATA can be anywhere, so it is made private here.
+  mkdirSync(userDataDir, { recursive: true, mode: 0o700 });
+  chmodSync(userDataDir, 0o700);
+  mkdirSync(cliWorkDir, { recursive: true, mode: 0o700 });
 
   const db = openDatabase(join(userDataDir, 'harness.db'));
   const repos = createRepos(db);

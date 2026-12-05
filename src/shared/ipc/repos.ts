@@ -1,8 +1,7 @@
 import { z } from 'zod';
 import type { RepoDiscoveryInfo, RepoInfo } from '../pipelines';
-import { id, optId } from './common';
+import { id, optId, repoSlug } from './common';
 
-const repoSlug = z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/, 'owner/repo');
 const command = z
   .string()
   .trim()
@@ -38,7 +37,7 @@ export const reposRequests = {
   'repos:setDiscovery': z.object({ enabled: z.boolean() }),
   'repos:discoverNow': z.void(),
   'repos:scanClones': z.void(),
-  'repos:undismiss': z.object({ slug: z.string().regex(/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/) }),
+  'repos:undismiss': z.object({ slug: repoSlug }),
   'repos:suggestCommands': z.object({ id }),
 } as const;
 

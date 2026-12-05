@@ -107,7 +107,8 @@ function wireReset(d: {
     if (what === 'credentials') {
       secrets.forgetAll();
       adminKeys.forgetAll();
-      accounts.forgetAllLogins();
+      // Subscription logins Brian made are credentials too: signed out and removed in the background.
+      void accounts.removeAllLogins().catch(() => {});
       void mcp.stopAll().catch(() => {});
       changed('accounts');
       oncallChanged();

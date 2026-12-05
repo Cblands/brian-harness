@@ -141,6 +141,29 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   off. Its content security policy also forbids plugins, `<base>` and form posts. Every web
   permission except copying to the clipboard is refused, a window cannot embed another page,
   and a release has no Reload or Developer Tools.
+- **Smaller hardening**:
+  - API keys are sent only over `https`, or `http` to this Mac. A provider address that is
+    `http` to another machine is refused.
+  - MCP sign-in talks only to `https` addresses whatever endpoints a server names, and a request
+    to the local sign-in page without that sign-in's random value no longer ends the sign-in.
+  - An MCP environment value shaped like a key is stored encrypted whatever its name, and a key
+    in a server's command or arguments is refused (they are stored as typed).
+  - The data folder, the database and the logins Brian makes are readable by your user only.
+  - Removing an account signs out and deletes the isolated login Brian made for it, and **Forget
+    all credentials** now does the same for every such login and clears what MCP sign-ins left
+    behind. A login of your own is never touched.
+  - Agents working in a checkout, and a repository's setup, test and lint commands, no longer
+    inherit credentials from Brian's environment (`GH_TOKEN`, `NPM_TOKEN`, AWS keys, the ssh
+    agent).
+  - A pipeline fix that changes `package.json` or a test runner's settings, without a finding
+    about that file, is not committed: it could pass the test gate by changing what the tests
+    run.
+  - A write tool given to a pipeline stage is held to the stage's autonomy limit.
+  - Chat turns on Claude Code and Codex stop at 25 tool calls, like turns on API keys, and one
+    agent queues at most 20 runs.
+  - A repository named `owner/.` or `owner/..` is refused, and the place a window asks to open
+    must be a known view.
+  - Search text is no longer stored in the activity log; only the length of the query is.
 
 ### Changed
 - **A fix pull request waits for approval after the agent has prepared it**: at Act with approval,

@@ -121,10 +121,10 @@ describe('metrics', () => {
     tracker.trackSearch('biscuit', t + 400);
     tracker.trackSearch('teal', t + 600);
     tracker.trackSearch('biscuit', t + 10_000);
-    const rows = db.prepare("SELECT json_extract(meta_json, '$.q') AS q FROM app_events WHERE kind = 'search_run' ORDER BY created_at").all() as {
-      q: string;
-    }[];
-    expect(rows.map((r) => r.q)).toEqual(['biscuit', 'teal', 'biscuit']);
+    const rows = db.prepare("SELECT meta_json FROM app_events WHERE kind = 'search_run' ORDER BY created_at").all() as { meta_json: string }[];
+    // The length of each settled query is kept; what was searched for is not.
+    expect(rows.map((r) => JSON.parse(r.meta_json) as unknown)).toEqual([{ chars: 7 }, { chars: 4 }, { chars: 7 }]);
+    expect(JSON.stringify(db.prepare('SELECT * FROM app_events').all())).not.toMatch(/bis|teal/);
   });
 
   it('derives rates only when their inputs exist', () => {

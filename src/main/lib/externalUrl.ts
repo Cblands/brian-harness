@@ -1,7 +1,4 @@
-/** True for a host name that is this Mac (`URL.hostname` keeps the brackets on an IPv6 address). */
-export function isLoopbackHost(hostname: string): boolean {
-  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
-}
+import { isSecureOrLocal } from '@shared/loopback';
 
 /**
  * The web addresses Brian hands to macOS to open in the browser: `https` anywhere, and plain `http`
@@ -20,6 +17,6 @@ export function externalUrl(raw: string): string | null {
     return null;
   }
   if (u.username || u.password) return null;
-  if (u.protocol === 'https:' || (u.protocol === 'http:' && isLoopbackHost(u.hostname))) return u.toString();
+  if (isSecureOrLocal(u)) return u.toString();
   return null;
 }

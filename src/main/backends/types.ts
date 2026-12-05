@@ -83,6 +83,8 @@ export interface ChatBackend {
   readonly kind: AccountKind;
   availability(): Promise<{ available: boolean; detail?: string }>;
   loginState(account: Account, secret: string | null): Promise<LoginState>;
+  /** Signs the account's own login folder out with the tool's logout command (subscription accounts). */
+  logout?(account: Account): Promise<void>;
   listModels(account: Account, secret: string | null): Promise<ModelInfo[]>;
   /** Exact input tokens for a request, when the provider can count them (null = can't). */
   countTokens?(req: TurnRequest): Promise<number | null>;

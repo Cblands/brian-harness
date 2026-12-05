@@ -73,16 +73,18 @@ export class Tracker {
   /**
    * One search_run per query the user settles on: the search box queries as you type, so a
    * query that extends or trims the previous one within 3 s replaces it instead of counting.
+   * The row records that a search ran and how long the query was, not what was searched for: the
+   * text is kept in memory only, to recognise the next keystroke.
    */
   trackSearch(q: string, now = Date.now()): void {
     const prev = this.lastSearch;
     const refining = prev && now - prev.at < 3000 && (q.startsWith(prev.q) || prev.q.startsWith(q));
     if (refining) {
-      this.db.prepare('UPDATE app_events SET meta_json = ?, created_at = ? WHERE id = ?').run(JSON.stringify({ q }), now, prev.id);
+      this.db.prepare('UPDATE app_events SET meta_json = ?, created_at = ? WHERE id = ?').run(JSON.stringify({ chars: q.length }), now, prev.id);
       this.lastSearch = { q, at: now, id: prev.id };
       return;
     }
-    const id = this.track('search_run', { meta: { q }, at: now });
+    const id = this.track('search_run', { meta: { chars: q.length }, at: now });
     if (id) this.lastSearch = { q, at: now, id };
   }
 

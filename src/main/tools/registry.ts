@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AutonomyLevel } from '@shared/autonomy';
 import { redactSecrets } from '@shared/redact';
 import type { BrianToolInfo } from '@shared/tools';
 import type { ToolSpec } from '../backends/types';
@@ -15,6 +16,8 @@ export interface ToolCtx {
   signal?: AbortSignal;
   /** Caps a run's tool use (on-call investigations): calls allowed, used so far, and a deadline. Shared by reference. */
   budget?: ToolBudget;
+  /** A pipeline stage's own autonomy limit: a write this run asks for is held to it, like the stage's own writes. */
+  cap?: AutonomyLevel | null;
 }
 
 export interface ToolBudget {
@@ -158,6 +161,7 @@ export class ToolRegistry {
         preview: d.preview,
         source: { kind: ctx.source, id: ctx.runId ?? ctx.conversationId },
         agent: ctx.source === 'agent' && ctx.agentId ? { id: ctx.agentId, trusted: !!ctx.trusted } : null,
+        cap: ctx.cap ?? null,
       });
       if (r.executed) return { output: typeof r.result === 'string' ? r.result : JSON.stringify(r.result ?? 'Done'), isError: false };
       return {

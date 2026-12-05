@@ -1,3 +1,4 @@
+import { chmodSync, closeSync, existsSync, openSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { ulid } from 'ulid';
 import m001 from './migrations/001_core.sql?raw';
@@ -116,7 +117,18 @@ export const BUILTIN_PERSONAS = [
   { key: 'fix-planner', name: 'Fix Planner', systemPrompt: fixPlanner.trim() },
 ];
 
+/**
+ * Makes the database file readable by its owner only, before SQLite opens it: the write-ahead log
+ * and the shared-memory file SQLite creates next to it take their permissions from it.
+ */
+function ownerOnly(path: string): void {
+  if (path === ':memory:' || path === '') return;
+  if (!existsSync(path)) closeSync(openSync(path, 'a', 0o600));
+  for (const file of [path, `${path}-wal`, `${path}-shm`]) if (existsSync(file)) chmodSync(file, 0o600);
+}
+
 export function openDatabase(path: string): DB {
+  ownerOnly(path);
   const db = new Database(path);
   db.pragma('journal_mode = WAL');
   db.pragma('busy_timeout = 5000');

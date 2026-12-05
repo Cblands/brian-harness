@@ -27,6 +27,8 @@ export function clearData(db: DB, repos: Pick<Repos, 'audit'>, what: ClearKind):
       del('secrets');
       del('admin_secrets');
       del('mcp_secrets');
+      // What a sign-in left with each MCP server (the registered client, the endpoints it named) goes with its tokens.
+      counts.mcp_sign_ins = db.prepare('UPDATE mcp_servers SET auth_json = NULL WHERE auth_json IS NOT NULL').run().changes;
     } else if (what === 'brain') {
       // Notes (every kind), their vectors, digests and profile suggestions. The profile text stays.
       for (const t of vecTables(db)) {

@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { z } from 'zod';
 import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
 import { serializeForCli } from '../chat/transcript';
-import { cliBaseEnv, directLoopback, which } from '../platform/shellEnv';
+import { cliBaseEnv, directLoopback, which, withoutCredentials } from '../platform/shellEnv';
 import { windowsFromUnified } from '../usage/planUsage';
 import { runCapture, runNdjson } from './cliRunner';
 import { cliExitEvent, errorEventFromText } from './errors';
@@ -300,10 +300,17 @@ export class ClaudeCliBackend implements ChatBackend {
     env.DISABLE_AUTOUPDATER = '1';
     const dir = cliConfigDir(account, this.ctx);
     if (dir) {
-      await mkdir(dir, { recursive: true });
+      await mkdir(dir, { recursive: true, mode: 0o700 });
       env.CLAUDE_CONFIG_DIR = dir;
     }
     return env;
+  }
+
+  async logout(account: Account): Promise<void> {
+    const bin = await this.binary();
+    if (!bin) return;
+    const env = await this.env(account);
+    await new Promise<void>((done) => execFile(bin, ['auth', 'logout'], { env, timeout: 15_000 }, () => done()));
   }
 
   async loginState(account: Account): Promise<LoginState> {
@@ -402,7 +409,8 @@ export class ClaudeCliBackend implements ChatBackend {
       args: claudeAgentArgs(opts),
       // Auto memory is kept per repository and loaded into later runs: a run that read a hostile
       // pull request must not be able to leave notes for the next one.
-      env: { ...(await this.env(account)), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
+      // The run works in a checkout of someone's branch: it gets no credentials from Brian's environment.
+      env: { ...withoutCredentials(await this.env(account)), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
       cwd: opts.cwd,
       stdin: opts.prompt,
       signal,

@@ -17,6 +17,8 @@ Three terms, in the order you set them up:
 **Settings › Providers** lists providers. Two are built in: `anthropic` and `openai`.
 
 - To add another, give it a *family* (the `openai` or the `anthropic` protocol) and a base URL.
+  The address must be `https`, or `http` on this Mac (`localhost`, `127.0.0.1`): an API key sent
+  over plain `http` to another machine could be read on the way.
   Presets exist for OpenRouter, Groq, Ollama (local) and Together. Any OpenAI-compatible service
   or Anthropic-compatible proxy works the same way.
 - Built-in providers can be disabled but not deleted. Other providers can be deleted once they
@@ -72,7 +74,8 @@ When you add a subscription account you choose where its login lives:
 
 - **New isolated login**: Brian creates a configuration folder for the account, so several logins
   for one provider can coexist. Click **Log in (Terminal)** on the new account. Terminal opens
-  with that account's environment and you sign in there.
+  with that account's environment and you sign in there. Removing the account signs that login
+  out and deletes the folder; the other two kinds of login are yours and are left alone.
 - **Use the CLI's existing login**: the account uses `~/.claude` or `~/.codex`.
 - **Custom dir**: a configuration folder you name.
 

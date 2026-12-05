@@ -46,6 +46,16 @@ limits you may run into. Each entry was checked against the code. Planned featur
 
 ## Chat, tools and skills
 
+- **Prompts are on the command line of `claude` and `codex`.** The system prompt, which includes
+  your profile and the persona, is passed as an argument, so another user of the same Mac can
+  read it in the process list while a turn runs. Tokens and keys are never passed that way.
+- **An MCP server that takes its key as a command-line argument cannot be added as typed.** Brian
+  refuses a command or argument that looks like a key, because those are stored unencrypted. Put
+  the key in an environment variable and have the command read it, for example with
+  `sh -c 'exec server --key "$KEY"'`.
+- **A model server on another machine must use `https`.** A provider address that is plain `http`
+  to anything but this Mac is refused, including one on your local network.
+
 - **Skills that run scripts do not work on Claude Code accounts.** Skill turns there have no
   shell tool.
 - **The list of Claude Code's bundled skills is fixed** in each release and may be out of date.
@@ -103,6 +113,10 @@ limits you may run into. Each entry was checked against the code. Planned featur
   cache in `~/.npm`, fails there with "Operation not permitted". Brian's own test and lint run
   after the agent is not affected.
 - **The budget is checked between stages,** so one stage can overshoot it.
+- **Repository commands and agents get no credentials from your environment.** A setup or test
+  command that needs a token from an environment variable, such as `NPM_TOKEN` for a private
+  registry, fails. Put the credential where the tool reads it from a file (`~/.npmrc`, a
+  credential helper). Git over ssh inside such a run does not reach your ssh agent either.
 - **An answer that cannot be parsed pauses the run.** This applies to reviewer and validator
   passes. **Resume** tries again.
 - **A fix is committed untested when the repository has no test command.** The lint command's

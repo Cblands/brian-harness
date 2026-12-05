@@ -42,5 +42,7 @@ electronFuses:
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
   grantFileProtocolExtraPrivileges: false
+# No update feed: Brian has no updater, so the app carries no file naming one.
+publish: null
 dmg:
   artifactName: ${productName}-${version}-${arch}.${ext}

@@ -16,7 +16,7 @@ import type {
 } from '@shared/types';
 import type { Repos } from '../db/repos/index';
 import type { BackendRegistry } from '../backends/registry';
-import type { ChatBackend, ToolSpec, TranscriptTurn, TurnRequest } from '../backends/types';
+import { MAX_TOOL_CALLS, type ChatBackend, type ToolSpec, type TranscriptTurn, type TurnRequest } from '../backends/types';
 import { budgetLevel, computeCost, formatUsd, periodStart, resolveModel } from '../usage/usage';
 import type { Tracker } from '../metrics/metrics';
 import { orderCandidates } from './accountPolicy';
@@ -95,7 +95,7 @@ export interface SendInput {
   /** Registry tools the model may call this turn (names; unknown ones are dropped). */
   tools?: string[];
   /** Who is calling tools (agents pass their id and trust flag). Defaults to chat. */
-  toolCtx?: Pick<ToolCtx, 'source' | 'agentId' | 'runId' | 'trusted' | 'budget'>;
+  toolCtx?: Pick<ToolCtx, 'source' | 'agentId' | 'runId' | 'trusted' | 'budget' | 'cap'>;
   /** Skills and provider tools picked for this turn (SkillOption ids). */
   skills?: string[];
   /** What this conversation is about, added to the system prompt every turn (e.g. a discussion's opening). */
@@ -302,7 +302,7 @@ export class Orchestrator {
       repos.messages.update(placeholder.id, { accountId: account.id, modelId: modelId, meta });
 
       // API accounts run tools in-process; CLI accounts reach the same registry through
-      // Brian's stdio MCP server (a bridge session bound to this turn). An account kind that
+      // Brian's MCP server (a bridge session bound to this turn, with the same call limit). An account kind that
       // can't run them this time drops them, and the turn says so.
       if (specs.length && account.kind === 'cli' && !toolHost?.bridge) {
         meta.notices = [...(meta.notices ?? []), `${account.label} ran without tools (Brian's MCP server is unavailable)`];
@@ -312,6 +312,7 @@ export class Orchestrator {
           ? await toolHost.bridge.session(
               toolCtx,
               specs.map((t) => t.name),
+              MAX_TOOL_CALLS,
             )
           : null;
       // Skills this account can run; the rest are dropped with a note on the turn.
@@ -375,6 +376,7 @@ export class Orchestrator {
             ? await toolHost.bridge.session(
                 toolCtx,
                 specs.map((t) => t.name),
+                MAX_TOOL_CALLS,
               )
             : null;
         result = await this.attempt(

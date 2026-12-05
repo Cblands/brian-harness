@@ -75,7 +75,9 @@ worktree of the pull request's branch.
 3. Brian runs the lint command and the test command. The lint result is recorded in the report. A
    failing test command means nothing is committed.
 4. A fix that edits test files no finding is about is never committed, so the test gate cannot be
-   passed by rewriting the tests.
+   passed by rewriting the tests. The same holds for the files that decide what the test command
+   runs: `package.json`, test-runner settings such as `vitest.config.ts`, `jest.config.js` or
+   `pytest.ini`, and a `Makefile`.
 5. Brian commits as you, writes a fix report (the agent's summary, fixed or skipped per finding,
    the test output and the diff), and proposes the push (`github.push`). The commit message says
    it was prepared by Brian's pipeline.

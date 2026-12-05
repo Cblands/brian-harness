@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { StreamEvent } from '@shared/types';
 import type { BrianEvent } from '@shared/agents';
 import { filterMatches } from '@shared/agents';
-import { AgentRunner, buildAgentPrompt, parseAgentTail } from '../src/main/agents/runner';
+import { AgentRunner, MAX_QUEUED_RUNS, buildAgentPrompt, parseAgentTail } from '../src/main/agents/runner';
 import { AgentScheduler, seedAgents, validateTrigger } from '../src/main/agents/scheduler';
 import type { TurnRequest } from '../src/main/backends/types';
 import { EventBus } from '../src/main/agents/events';
@@ -185,6 +185,28 @@ describe('agent runs', () => {
     expect(manual).toMatchObject({ status: 'error', errorText: expect.stringMatching(/no PR/) });
     scheduler.stop();
   });
+
+  it('a burst of events queues a bounded number of runs for one agent', async () => {
+    const { repos, runner, backend, jobs } = setup();
+    backend.hang = true;
+    const a = repos.agents.create({ ...base, name: 'Noisy', trigger: { kind: 'event', event: 'pr.review_requested', filter: {} } });
+    const started = Array.from({ length: MAX_QUEUED_RUNS + 15 }, (_, i) =>
+      runner.run(a.id, { kind: 'event', event: event({}, `o/r#${i}|pr_review_requested|x`) }),
+    );
+    expect(started.filter(Boolean)).toHaveLength(MAX_QUEUED_RUNS);
+    expect(repos.agentRuns.list({ agentId: a.id, limit: 100 })).toHaveLength(MAX_QUEUED_RUNS);
+    // An event that was not queued is not recorded as handled: it can run when it is seen again.
+    expect(repos.agentRuns.hasEventRun(a.id, `o/r#${MAX_QUEUED_RUNS + 3}|pr_review_requested|x`)).toBe(false);
+    // Another agent has its own queue.
+    const b = repos.agents.create({ ...base, name: 'Quiet', trigger: { kind: 'manual' } });
+    expect(runner.run(b.id, { kind: 'manual' })).not.toBeNull();
+    // As runs finish, there is room again.
+    await expect.poll(() => backend.prompts.length).toBeGreaterThan(0);
+    backend.hang = false;
+    for (const r of repos.agentRuns.list({ agentId: a.id, limit: 100 })) jobs.cancel(r.id);
+    await Promise.all(started.map((s) => s?.done));
+    expect(runner.run(a.id, { kind: 'event', event: event({}, 'o/r#900|pr_review_requested|x') })).not.toBeNull();
+  }, 20_000);
 
   it('Stop from Processes aborts the running turn', async () => {
     const { repos, runner, jobs, backend } = setup();

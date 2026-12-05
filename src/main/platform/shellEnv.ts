@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { access, constants } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
+import { redactSecrets } from '@shared/redact';
 
 const FALLBACK_DIRS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'];
 
@@ -70,6 +71,28 @@ export function cliBaseEnv(path: string): NodeJS.ProcessEnv {
   });
   env.GIT_CONFIG_COUNT = String(first + GIT_OVERRIDES.length);
   return env;
+}
+
+/** Variable names that hold a credential, or a handle to one (the ssh agent's socket signs with your keys). */
+const CREDENTIAL_NAME = /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|(^|_)KEY(_|$)|AUTH|_PAT$|^SSH_AGENT_PID$/i;
+
+/**
+ * The same environment without credentials, for code Brian did not write: an agent working in a
+ * checkout of someone's branch, and a repository's setup, test and lint commands. A variable goes
+ * when its name says it is a credential (`GH_TOKEN`, `NPM_TOKEN`, `AWS_SECRET_ACCESS_KEY`,
+ * `SSH_AUTH_SOCK`) or its value has the shape of a known key. Brian's own git settings
+ * (`GIT_CONFIG_KEY_n`) and the proxy variables stay. Brian's own `gh`, `git` and `aws` calls do not use this.
+ */
+export function withoutCredentials(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (value === undefined) continue;
+    // Kept whatever they hold: Brian's git settings, and the proxy the tools need to reach the network at all.
+    const kept = name.startsWith('GIT_CONFIG_') || /^(https?|all|no)_proxy$/i.test(name);
+    if (!kept && (CREDENTIAL_NAME.test(name) || redactSecrets(value, { code: true }) !== value)) continue;
+    out[name] = value;
+  }
+  return out;
 }
 
 /**

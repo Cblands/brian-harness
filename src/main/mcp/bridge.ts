@@ -19,6 +19,9 @@ interface Session {
   ctx: ToolCtx;
   tools: Set<string>;
   file: string;
+  /** Calls made so far, and how many the turn may make (null: no limit of the bridge's own). */
+  calls: number;
+  maxCalls: number | null;
 }
 
 /** The largest request body the bridge reads. */
@@ -52,9 +55,9 @@ export class McpBridge {
   private starting: Promise<void> | null = null;
 
   /** Opens a session once the bridge is listening (starting it if needed). */
-  async session(ctx: ToolCtx, tools: string[]): Promise<BridgeSession> {
+  async session(ctx: ToolCtx, tools: string[], maxCalls: number | null = null): Promise<BridgeSession> {
     await this.start();
-    return this.open(ctx, tools);
+    return this.open(ctx, tools, maxCalls);
   }
 
   start(): Promise<void> {
@@ -82,14 +85,17 @@ export class McpBridge {
     this.starting = null;
   }
 
-  /** A session for one turn; close() revokes the token and deletes its file. */
-  open(ctx: ToolCtx, tools: string[]): BridgeSession {
+  /**
+   * A session for one turn; close() revokes the token and deletes its file. `maxCalls` is the most
+   * tool calls the turn may make: a chat turn on a command-line tool gets the limit an API turn has.
+   */
+  open(ctx: ToolCtx, tools: string[], maxCalls: number | null = null): BridgeSession {
     if (!this.server) throw new Error('MCP bridge not started');
     const token = randomBytes(32).toString('hex');
     const url = `http://127.0.0.1:${this.port}/mcp`;
     const file = join(this.deps.dir, `${randomBytes(8).toString('hex')}.json`);
     writeFileSync(file, JSON.stringify({ mcpServers: { brian: { type: 'http', url, headers: { Authorization: `Bearer ${token}` } } } }), { mode: 0o600 });
-    this.sessions.set(token, { ctx, tools: new Set(tools), file });
+    this.sessions.set(token, { ctx, tools: new Set(tools), file, calls: 0, maxCalls });
     return {
       launch: { url, token, configFile: file, tools },
       close: () => {
@@ -143,9 +149,11 @@ export class McpBridge {
     }));
     server.setRequestHandler(CallToolRequestSchema, async (req) => {
       const { name } = req.params;
-      const r = session.tools.has(name)
-        ? await this.deps.registry.call(name, req.params.arguments ?? {}, session.ctx)
-        : { output: `Tool ${name} is not enabled for this turn`, isError: true };
+      const r = !session.tools.has(name)
+        ? { output: `Tool ${name} is not enabled for this turn`, isError: true }
+        : session.maxCalls !== null && ++session.calls > session.maxCalls
+          ? { output: `Tool call limit (${session.maxCalls}) reached for this turn; answer with what you have.`, isError: true }
+          : await this.deps.registry.call(name, req.params.arguments ?? {}, session.ctx);
       return { content: [{ type: 'text' as const, text: r.output }], isError: r.isError };
     });
     return server;

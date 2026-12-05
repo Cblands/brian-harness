@@ -126,8 +126,13 @@ export function buildAgentPrompt(agent: Pick<Agent, 'name' | 'prompt'>, trigger:
  * as chat), or starting the PR review job for the event's PR. Runs of one agent never
  * overlap: cron runs are skipped while one is active, event runs queue behind it.
  */
+/** The most runs one agent may have started or waiting. Events past it are not queued. */
+export const MAX_QUEUED_RUNS = 20;
+
 export class AgentRunner {
   private readonly chains = new Map<string, Promise<unknown>>();
+  /** Runs started or waiting, per agent. */
+  private readonly waiting = new Map<string, number>();
 
   constructor(private readonly deps: AgentRunnerDeps) {}
 
@@ -142,6 +147,12 @@ export class AgentRunner {
     if (!agent) throw new Error('Unknown agent');
     if (opts.skipIfBusy && this.busy(agentId)) return null;
     if (trigger.kind === 'event' && repos.agentRuns.hasEventRun(agentId, trigger.event.key)) return null;
+    // A source that emits events faster than the agent works (a noisy repository, a flapping alert) would
+    // otherwise queue a model run for each one. Past the limit the event is not queued; it is not recorded
+    // as handled either, so it can run when it is seen again.
+    const waiting = this.waiting.get(agentId) ?? 0;
+    if (waiting >= MAX_QUEUED_RUNS) return null;
+    this.waiting.set(agentId, waiting + 1);
     const run = repos.agentRuns.create({ agentId, trigger, conversationId: agent.conversationId });
     this.deps.onChanged();
     const prev = this.chains.get(agentId) ?? Promise.resolve();
@@ -149,6 +160,9 @@ export class AgentRunner {
       .catch(() => {})
       .then(() => this.execute(run.id))
       .finally(() => {
+        const left = (this.waiting.get(agentId) ?? 1) - 1;
+        if (left > 0) this.waiting.set(agentId, left);
+        else this.waiting.delete(agentId);
         if (this.chains.get(agentId) === done) this.chains.delete(agentId);
       });
     this.chains.set(agentId, done);

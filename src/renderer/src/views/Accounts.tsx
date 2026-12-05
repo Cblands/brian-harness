@@ -200,7 +200,9 @@ function AccountCard({ account: a, provider, focused, onMove }: { account: Accou
         <button
           className="danger"
           onClick={() => {
-            if (confirm(`Remove ${a.label}? Usage history is kept without the account link.`)) run(api.invoke('accounts:delete', { id: a.id }));
+            const login =
+              a.kind === 'cli' && a.config.configDir !== null ? ' If its login is an isolated one that Brian made, that login is signed out and deleted.' : '';
+            if (confirm(`Remove ${a.label}? Usage history is kept without the account link.${login}`)) run(api.invoke('accounts:delete', { id: a.id }));
           }}
         >
           Remove
