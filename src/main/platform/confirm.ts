@@ -12,6 +12,8 @@ export interface Confirmation {
   detail?: string;
   /** The label of the button that goes ahead. */
   action: string;
+  /** The label of the other button, when "Cancel" would mislead (a no that still does the rest). */
+  decline?: string;
 }
 
 export type Confirm = (c: Confirmation) => Promise<boolean>;

@@ -25,7 +25,7 @@ As an example, here is what each level means for merging your own pull request (
 - Act and report: Merge merges at once, and an inbox item says it happened.
 
 **Nothing ships above Observe.** Every task kind starts there on a new install. A level is raised
-only by you, or by a settings file you choose to import.
+only by you: in Settings, or by agreeing to the levels a settings file you import would raise.
 
 ## Setting levels
 
@@ -63,9 +63,10 @@ A task kind that Brian does not know is treated as Observe, so nothing unlisted 
 ### The first-run choice
 
 On a first run the setup wizard asks once: start with everything at Observe (recommended), or
-import a teammate's settings file. An imported file sets the autonomy level of every kind it
-lists and can raise them. The wizard then offers four kinds that people usually raise first.
-Raising any level, there or in Settings, opens Brian's dialog first; lowering one never asks.
+import a teammate's settings file. An imported file lowers levels as it lists them, and raises
+one only after you agree to the list of raises in a dialog of its own. The wizard then offers
+four kinds that people usually raise first. Raising any level, there or in Settings, opens
+Brian's dialog first; lowering one never asks.
 See [Getting started](getting-started.md#the-setup-wizard).
 
 ### The panic button

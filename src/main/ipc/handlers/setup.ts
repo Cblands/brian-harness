@@ -1,4 +1,5 @@
 import { readFile, writeFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { CLEAR_WORD, RESET_WORD } from '@shared/reset';
 import type { ImportSummary } from '@shared/types';
 import type { setupRequests } from '@shared/ipc/setup';
@@ -21,7 +22,9 @@ export function setupHandlers(d: HandlerDeps, h: Helpers) {
     } catch (e) {
       throw new Error(`Could not read ${path}: ${e instanceof Error ? e.message : String(e)}`, { cause: e });
     }
-    const summary = importConfig(d.repos, raw, allocateCliDir, d.db);
+    // Nothing is written until the main process has shown what the file would change and got a yes.
+    const summary = await importConfig({ repos: d.repos, db: d.db, confirm: d.confirm, allocateCliDir }, raw, basename(path));
+    if (!summary) return null;
     for (const what of ['providers', 'models', 'accounts'] as const) d.changed(what);
     if (summary.autonomy) d.autonomyChanged();
     return { path, summary };

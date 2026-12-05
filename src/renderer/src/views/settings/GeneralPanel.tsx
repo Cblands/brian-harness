@@ -170,8 +170,8 @@ export function GeneralPanel() {
         <strong>Share setup</strong>
         <span className="muted small">
           Export providers, models and prices, personas, account names and the autonomy level of every task kind (no keys, logins, chats or usage) to a JSON
-          file a teammate can import. Import merges by id and sets the file&apos;s autonomy levels (it can raise them); imported accounts need their own
-          credentials.
+          file a teammate can import. Import shows what the file would change before anything is written, merges by id, and asks again before it raises an
+          autonomy level; imported accounts need their own credentials.
         </span>
         <div className="row">
           <button

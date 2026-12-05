@@ -141,8 +141,13 @@ the page as something that could be wrong: none of the rules below depends on th
   | The Atlassian site | When it changes: it is where your Atlassian token is sent |
   | Continuing a pipeline that waits for you | Always |
   | A reset or a clear | Always |
+  | Importing a config file | Always, with what the file would change. A new address for a provider that has API keys is listed first. |
+  | Autonomy levels a config file would raise | A second question that lists each one. A no imports the rest. |
 
   Cancel is the default button. A no changes nothing and shows no error.
+- A config file is someone else's input. Its ids may hold only letters, digits, `-` and `_`,
+  because an account's id names a folder; its provider addresses must be `http` or `https` with
+  no user name in them; and its names are one line, because they are shown in the dialog.
 - The page never names a file or folder to read, write or delete. An export, an import and the
   choice of a repository's checkout use a file dialog the main process opens, and the calls take
   no path. A chosen checkout must also be a clone of that repository. The fields that do name a

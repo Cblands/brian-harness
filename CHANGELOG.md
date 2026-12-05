@@ -83,6 +83,14 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   it is a clone of that repository. A call with a path could have read a file or overwritten
   one. These calls now take no path: the main process opens the dialog, and a checkout is set
   only by **Choose…** or **Find my clone**.
+- **A config import is shown before it is applied**: importing a settings file applied it at
+  once. A file could give a provider you already use a new address, so the next request sent
+  your API key there; set every autonomy level; and name an account with an id that put its
+  config folder outside Brian's data folder. Brian now reads the file and lists what it would
+  change in its own dialog, the new address first, and writes nothing before a yes. Levels the
+  file would raise are a second question, and a no there imports the rest. Ids must be letters,
+  digits, `-` and `_`, and a provider's address must be `http` or `https` with no user name in
+  it, in an imported file and in Settings.
 
 ### Changed
 - **A fix pull request waits for approval after the agent has prepared it**: at Act with approval,

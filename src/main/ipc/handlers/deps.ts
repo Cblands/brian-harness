@@ -37,6 +37,7 @@ import type { PipelineEngine } from '../../pipeline/engine';
 import type { AccountsService } from '../../providers/accounts';
 import type { ModelCatalog } from '../../providers/catalog';
 import type { KeychainSecrets } from '../../providers/secrets';
+import type { Confirm } from '../../platform/confirm';
 import type { Onboarding } from '../../setup/onboarding';
 import type { SkillsService } from '../../skills/service';
 import type { ToolRegistry } from '../../tools/registry';
@@ -86,6 +87,8 @@ export interface HandlerDeps {
   /** File dialogs; resolve null when cancelled. */
   pickSavePath(defaultName: string): Promise<string | null>;
   pickOpenPath(): Promise<string | null>;
+  /** Asks in the main process's own dialog, for a question that depends on what a handler has read (a config file's changes). */
+  confirm: Confirm;
   /** On-call. */
   oncall: OnCall;
   onCallMonitor: OnCallMonitor;

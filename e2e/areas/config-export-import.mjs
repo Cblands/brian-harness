@@ -44,6 +44,22 @@ export async function configImport({ launch, profile, exportPath }) {
     const { invoke, shot, nav, tab } = h;
     await sleep(800);
     check('wiped profile starts empty', (await invoke('accounts:list')).length === 0 && !(await invoke('providers:list')).some((p) => p.id === 'team-proxy'));
+    // The main process shows what the file would change first; a no there writes nothing.
+    await h.harnessTest('answerConfirmations', false);
+    await h.harnessTest('pickNext', [exportPath]);
+    const declined = await invoke('config:import');
+    const asked = (await h.harnessTest('confirmations')).at(-1);
+    check(
+      'an import is shown before it is applied, and a no imports nothing',
+      declined === null &&
+        asked?.message === 'Import exported-config.json?' &&
+        asked.detail.includes('new: Team proxy at https://llm.example.com/v1') &&
+        asked.detail.includes('2 new, added without credentials') &&
+        (await invoke('accounts:list')).length === 0 &&
+        !(await invoke('providers:list')).some((p) => p.id === 'team-proxy'),
+      `${JSON.stringify(declined)} | ${asked?.message} | ${asked?.detail?.replaceAll('\n', ' ')}`,
+    );
+    await h.harnessTest('answerConfirmations', true);
     await h.harnessTest('pickNext', [exportPath]);
     const imp = await invoke('config:import');
     const providers = await invoke('providers:list');

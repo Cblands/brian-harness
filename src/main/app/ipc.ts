@@ -148,6 +148,7 @@ export function wireIpc(d: IpcDeps): void {
       },
       pickSavePath: d.dialogs.pickSavePath,
       pickOpenPath: d.dialogs.pickOpenPath,
+      confirm: d.confirm,
       oncall,
       onCallMonitor,
       onCallWrites,

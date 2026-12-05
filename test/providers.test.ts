@@ -12,6 +12,7 @@ import type { BackendContext } from '../src/main/backends/types';
 import { exportConfig, importConfig } from '../src/main/setup/configTransfer';
 import { MIGRATIONS, migrate, openDatabase } from '../src/main/db/db';
 import { createRepos } from '../src/main/db/repos/index';
+import { yes } from './helpers/confirm';
 import { testDb } from './helpers/db';
 
 describe('migration v1 → v2', () => {
@@ -100,7 +101,7 @@ describe('providers and models', () => {
     second.close();
   });
 
-  it('exports without secrets or config dirs and imports into a fresh profile', () => {
+  it('exports without secrets or config dirs and imports into a fresh profile', async () => {
     const { repos: src } = testDb();
     src.providers.create({ id: 'ollama', label: 'Ollama', family: 'openai', baseUrl: 'http://localhost:11434/v1' });
     src.models.create({
@@ -124,18 +125,20 @@ describe('providers and models', () => {
     expect(json).not.toContain('configDir');
 
     const { db: dbDst, repos: dst } = testDb();
-    const summary = importConfig(dst, JSON.parse(json), (a) => `/new/profile/${a.id}`, dbDst);
-    expect(summary.accounts).toBe(1);
+    const summary = await importConfig({ repos: dst, db: dbDst, confirm: yes, allocateCliDir: (a) => `/new/profile/${a.id}` }, JSON.parse(json));
+    expect(summary!.accounts).toBe(1);
     expect(dst.providers.get('ollama')!.baseUrl).toBe('http://localhost:11434/v1');
     expect(dst.models.get('ollama', 'llama3.1')!.contextWindow).toBe(128000);
     expect(dst.personas.list().some((p) => p.name === 'Reviewer')).toBe(true);
     const imported = dst.accounts.get(cli.id)!;
     expect(imported).toMatchObject({ label: 'Max', budgetUsd: 50, config: { configDir: `/new/profile/${cli.id}` } });
     expect(dst.secrets.has(cli.id)).toBe(false);
-    expect(() => importConfig(dst, { format: 'something-else' }, () => '', dbDst)).toThrow(/Not a Brian config/);
+    await expect(importConfig({ repos: dst, db: dbDst, confirm: yes, allocateCliDir: () => '' }, { format: 'something-else' })).rejects.toThrow(
+      /Not a Brian config/,
+    );
   });
 
-  it('carries autonomy levels: export lists every kind, import sets them and counts what it raised', () => {
+  it('carries autonomy levels: export lists every kind, import sets them and counts what it raised', async () => {
     const { repos: src } = testDb();
     src.autonomy.set('github.merge', 'act_with_approval');
     src.autonomy.set('opsgenie.auto_ack', 'act_and_report');
@@ -145,8 +148,9 @@ describe('providers and models', () => {
 
     const { db: dbDst, repos: dst } = testDb();
     dst.autonomy.set('github.close', 'propose');
-    const summary = importConfig(dst, JSON.parse(JSON.stringify(out)), () => '', dbDst);
-    expect(summary).toMatchObject({ autonomy: out.autonomy!.length, autonomyRaised: 2 });
+    const into = { repos: dst, db: dbDst, confirm: yes, allocateCliDir: () => '' };
+    const summary = await importConfig(into, JSON.parse(JSON.stringify(out)));
+    expect(summary).toMatchObject({ autonomy: out.autonomy!.length, autonomyRaised: 2, autonomyKept: 0 });
     expect(dst.autonomy.level('github.merge')).toBe('act_with_approval');
     expect(dst.autonomy.level('opsgenie.auto_ack')).toBe('act_and_report');
     // The file's level wins, lower too (github.close was propose here, observe in the file).
@@ -155,18 +159,26 @@ describe('providers and models', () => {
     // Files from before autonomy was exported still import, changing no level.
     const old = { ...JSON.parse(JSON.stringify(out)), autonomy: undefined };
     dst.autonomy.set('github.merge', 'propose');
-    expect(importConfig(dst, old, () => '', dbDst)).toMatchObject({ autonomy: 0, autonomyRaised: 0 });
+    expect(await importConfig(into, old)).toMatchObject({ autonomy: 0, autonomyRaised: 0 });
     expect(dst.autonomy.level('github.merge')).toBe('propose');
     // Unknown levels are refused.
-    expect(() => importConfig(dst, { format: 'brian-config', version: 1, autonomy: [{ kind: 'github.merge', level: 'yolo' }] }, () => '', dbDst)).toThrow(
+    await expect(importConfig(into, { format: 'brian-config', version: 1, autonomy: [{ kind: 'github.merge', level: 'yolo' }] })).rejects.toThrow(
       /Not a Brian config/,
     );
   });
 
-  it('an autonomy-only preset (test/fixtures/autonomy-preset.json) imports on its own and raises only its five kinds', () => {
+  it('an autonomy-only preset (test/fixtures/autonomy-preset.json) imports on its own and raises only its five kinds', async () => {
     const preset = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'autonomy-preset.json'), 'utf8')) as unknown;
     const { db, repos } = testDb();
-    expect(importConfig(repos, preset, () => '', db)).toEqual({ providers: 0, models: 0, personas: 0, accounts: 0, autonomy: 5, autonomyRaised: 5 });
+    expect(await importConfig({ repos, db, confirm: yes, allocateCliDir: () => '' }, preset)).toEqual({
+      providers: 0,
+      models: 0,
+      personas: 0,
+      accounts: 0,
+      autonomy: 5,
+      autonomyRaised: 5,
+      autonomyKept: 0,
+    });
     expect(
       repos.autonomy
         .list()

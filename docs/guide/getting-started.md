@@ -120,8 +120,12 @@ import of data from older versions.
 
 - **Export config** writes providers, models and prices, personas, account names and the autonomy
   level of every task kind. It contains no keys, logins, chats or usage.
-- **Import config** merges by id and sets the file's autonomy levels. Importing can raise levels,
-  so read a file before you import it. Imported accounts need their own credentials.
+- **Import config** reads the file and first shows, in Brian's own dialog, what it would change:
+  new providers and where their requests go, a new address for a provider you already have (your
+  API keys for it would be sent there), personas whose instructions it replaces, accounts, and
+  autonomy levels. Nothing is written before you say yes. The import merges by id. Levels the
+  file lowers come with it; levels it would raise are a second question, and **Keep as
+  they are** there imports everything else. Imported accounts need their own credentials.
 
 ## Reset and clears
 

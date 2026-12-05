@@ -26,4 +26,6 @@ export interface ImportSummary {
   /** Task kinds whose autonomy level the file set, and how many of those it raised. */
   autonomy: number;
   autonomyRaised: number;
+  /** Levels the file would have raised that were kept as they are. */
+  autonomyKept: number;
 }

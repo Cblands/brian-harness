@@ -15,13 +15,17 @@ export async function reviewFollowUp({ page, invoke, shot, nav, gh, harnessTest 
   await harnessTest('pickNext', [resolve('test/fixtures/autonomy-preset.json')]);
   const imp = await invoke('config:import');
   const lv = Object.fromEntries((await invoke('autonomy:list')).map((t) => [t.kind, t.autonomy]));
+  // A file's raises are a question of their own, asked by the main process after the import itself.
+  const asked = (await harnessTest('confirmations')).slice(-2).map((c) => c.message);
   check(
-    "test/fixtures/autonomy-preset.json imports through Settings › General and raises the preset's five kinds",
+    "test/fixtures/autonomy-preset.json imports through Settings › General and raises the preset's five kinds, after asking about the raises",
     imp?.summary.autonomy === 5 &&
+      asked[0] === 'Import autonomy-preset.json?' &&
+      asked[1] === 'Raise 5 autonomy levels as autonomy-preset.json asks?' &&
       lv['github.thread_resolve'] === 'act_and_report' &&
       lv['github.thread_reply'] === 'act_with_approval' &&
       lv['github.pr_approve'] === 'act_with_approval',
-    JSON.stringify(imp?.summary),
+    `${JSON.stringify(imp?.summary)} ${asked.join(' | ')}`,
   );
   await invoke('github:setSettings', { followUp: { enabled: true, quietMinutes: 0, dailyCap: 8, reReviewLines: 300 } });
   let v = await invoke('threads:view', { prId: 'acme/web#10' });

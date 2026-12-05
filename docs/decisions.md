@@ -318,6 +318,11 @@ was planned but not built is in [roadmap.md](roadmap.md).
   PRs, brain writes) were once seeded higher. Now every kind starts at Observe on a new install,
   and a raised level comes only from the user or from a settings file the user imports, never from
   the shipped defaults. (2026-10-14)
+- **An imported settings file is shown before it is applied, and its raises are a separate yes.**
+  A file from a teammate is outside input: it could point a provider that has keys at another
+  address, or raise every level. The main process reads it, lists what it would change in its
+  own dialog, and writes nothing before a yes. Lower levels come with the file; raises are listed
+  in a second dialog, and a no there still imports the rest. (2026-12-04)
 - **At Observe, a model's attempt to write a brain note is refused.** Brian's own notes (reviews,
   digests and the like) do not go through that task kind. (2026-10-14)
 - **A first run asks once: start with everything at Observe, or import a teammate's settings.**

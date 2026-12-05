@@ -21,7 +21,7 @@ export function createConfirm(d: { focusedMain(): BrowserWindow | null }): {
       asked.push({ ...c, at: Date.now() });
       return answer.yes;
     }
-    const options = { type: 'warning' as const, message: c.message, detail: c.detail, buttons: ['Cancel', c.action], defaultId: 0, cancelId: 0 };
+    const options = { type: 'warning' as const, message: c.message, detail: c.detail, buttons: [c.decline ?? 'Cancel', c.action], defaultId: 0, cancelId: 0 };
     const parent = d.focusedMain();
     const r = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
     return r.response === 1;

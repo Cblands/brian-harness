@@ -1,13 +1,9 @@
 import { z } from 'zod';
 import type { ModelInfo, ProviderInfo } from '../types';
-import { id, modelId, providerId } from './common';
+import { id, modelId, providerBaseUrl, providerId } from './common';
 
 const family = z.enum(['anthropic', 'openai']);
-const baseUrl = z
-  .string()
-  .url()
-  .refine((u) => /^https?:\/\//.test(u), 'must be http(s)')
-  .nullable();
+const baseUrl = providerBaseUrl.nullable();
 const price = z.number().min(0).nullable();
 
 export const modelsRequests = {

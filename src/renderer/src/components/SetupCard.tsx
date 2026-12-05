@@ -8,7 +8,10 @@ import { useData } from '../stores/data';
 export function importSummaryText(s: ImportSummary): string {
   const parts = [`${s.providers} providers`, `${s.models} models`, `${s.personas} personas`, `${s.accounts} accounts`];
   if (s.autonomy) parts.push(`${s.autonomy} autonomy levels${s.autonomyRaised ? ` (${s.autonomyRaised} raised above what you had)` : ''}`);
-  return `Imported ${parts.join(', ')}`;
+  const kept = s.autonomyKept
+    ? `. ${s.autonomyKept} autonomy level${s.autonomyKept === 1 ? '' : 's'} the file would raise ${s.autonomyKept === 1 ? 'was' : 'were'} kept as ${s.autonomyKept === 1 ? 'it is' : 'they are'}`
+    : '';
+  return `Imported ${parts.join(', ')}${kept}`;
 }
 
 /**
