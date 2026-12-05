@@ -65,7 +65,10 @@ Each turn resolves the selected skills for the account that serves it.
 | Codex subscription | Codex loads the skills in the account's skills folder by itself and decides when to use them. Nothing is passed per turn. |
 
 Produced files land in `attachments/<conversation>/` in Brian's data folder and appear as chips
-under the reply that open them.
+under the reply. Clicking a chip opens a document or a picture (PDF, text, Markdown, CSV, JSON,
+Word, Excel, PowerPoint, PNG, JPEG, GIF, WebP). Any other kind of file is shown in Finder and not
+opened, because the model chose the file's name and macOS runs some kinds of file when they are
+opened.
 
 Anything the serving account cannot run is dropped, and the turn says so under the reply. This
 also happens after a failover to an account of another kind, or to one the skill was not synced

@@ -23,7 +23,8 @@ export interface AppResponses {
   'app:hidePopover': void;
   'tools:versions': ToolInfo[];
   'tools:list': BrianToolInfo[];
-  'app:openFile': void;
+  /** `revealed`: not a document, so it was shown in Finder and not opened. */
+  'app:openFile': 'opened' | 'revealed';
   'app:openDataFolder': void;
 }
 

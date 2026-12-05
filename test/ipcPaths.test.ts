@@ -39,7 +39,8 @@ const PATH_LIKE = /(^|\.|\[\])(path|paths|dir|dirs|file|folder|cwd|[a-z]+(Path|D
 const ALLOWED: Record<string, string> = {
   'accounts:create configDir':
     'The folder a CLI account signs in from, typed in Settings. It is handed to the CLI as its config folder; Brian never reads or deletes it.',
-  'app:openFile path': "Opened only when it is inside the attachments folder in Brian's data folder.",
+  'app:openFile path':
+    "Resolved first and refused unless it is a file inside the attachments folder in Brian's data folder; only documents are opened (test/producedFile.test.ts).",
   'skills:create files[].path': "A name inside the skill's own folder: absolute, `..` and hidden names are refused.",
   'skills:update patch.files[].path': 'As for skills:create.',
 };

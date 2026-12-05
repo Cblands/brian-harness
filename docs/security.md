@@ -153,6 +153,12 @@ the page as something that could be wrong: none of the rules below depends on th
   no path. A chosen checkout must also be a clone of that repository. The fields that do name a
   place on disk are listed, each with its limit, in `test/ipcPaths.test.ts`, which fails when a
   call gains another.
+- A file a model produced is opened from its chip only when it is a document or a picture, by a
+  list of allowed extensions. The model chose the name, and macOS runs or follows some kinds of
+  file on open (`.terminal`, `.command`, `.inetloc`, an app bundle), so everything else is shown
+  in Finder. `.html` and `.svg` are not on the list: they run script in the browser. The path is
+  resolved before the check, so a link in the attachments folder cannot stand for a file outside
+  it.
 
 ## What each kind of run may do
 

@@ -512,14 +512,19 @@ function ToolsChip({ conversation }: { conversation: Conversation }) {
 }
 
 function FileChip({ file }: { file: Extract<ContentBlock, { type: 'file' }> }) {
-  const { showError } = useData();
+  const { showError, notify } = useData();
   const kb = file.size < 1024 ? `${file.size} B` : file.size < 1_048_576 ? `${Math.round(file.size / 1024)} KB` : `${(file.size / 1_048_576).toFixed(1)} MB`;
   return (
     <button
       className="chip file-chip"
       data-file={file.name}
       title={file.path}
-      onClick={() => void api.invoke('app:openFile', { path: file.path }).catch(showError)}
+      onClick={() =>
+        void api
+          .invoke('app:openFile', { path: file.path })
+          .then((r) => r === 'revealed' && notify(`${file.name} is not a document, so Brian shows it in Finder and does not open it`))
+          .catch(showError)
+      }
     >
       📄 {file.name} · {kb}
     </button>

@@ -1,5 +1,6 @@
-import { isAbsolute, join as joinPath, relative as relativePath } from 'node:path';
+import { join as joinPath } from 'node:path';
 import type { appRequests } from '@shared/ipc/app';
+import { producedFileAction } from '../../lib/producedFile';
 import { toolVersions } from '../../platform/cliTools';
 import type { AreaHandlers, HandlerDeps } from './deps';
 
@@ -22,11 +23,12 @@ export function appHandlers(d: HandlerDeps) {
       return toolVersions(await d.ctx.shellPath(), [...repos.processes.recentErrors(since), ...chatErrors]);
     },
     'tools:list': () => d.tools.list(),
-    'app:openFile': (r) => {
-      const root = joinPath(d.ctx.userDataDir, 'attachments');
-      const rel = relativePath(root, r.path);
-      if (!rel || rel.startsWith('..') || isAbsolute(rel)) throw new Error('Only files in the attachments folder can be opened from here');
-      return d.openPath(r.path);
+    // A file a model produced: documents open, anything else is only shown in Finder.
+    'app:openFile': async (r) => {
+      const file = await producedFileAction(joinPath(d.ctx.userDataDir, 'attachments'), r.path);
+      if (file.action === 'open') await d.openPath(file.path);
+      else d.revealPath(file.path);
+      return file.action === 'open' ? 'opened' : 'revealed';
     },
     'app:openDataFolder': () => d.openPath(d.ctx.userDataDir),
   } satisfies AreaHandlers<typeof appRequests>;

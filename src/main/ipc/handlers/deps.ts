@@ -84,6 +84,8 @@ export interface HandlerDeps {
   rescheduleGitHub(): void;
   adminKeys: AdminKeys;
   openPath(path: string): Promise<void>;
+  /** Shows a file in Finder without opening it. */
+  revealPath(path: string): void;
   /** File dialogs; resolve null when cancelled. */
   pickSavePath(defaultName: string): Promise<string | null>;
   pickOpenPath(): Promise<string | null>;

@@ -91,6 +91,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   file would raise are a second question, and a no there imports the rest. Ids must be letters,
   digits, `-` and `_`, and a provider's address must be `http` or `https` with no user name in
   it, in an imported file and in Settings.
+- **Only documents open from a chat's file chips**: a file a skill produced opened with whatever
+  extension the model gave it, and macOS runs some kinds of file when they are opened, so text
+  planted in what the model read could produce a `report.terminal` that ran on one click. A chip
+  now opens documents and pictures only and shows anything else in Finder. The path is resolved
+  first, so a link in the attachments folder cannot open a file outside it.
 
 ### Changed
 - **A fix pull request waits for approval after the agent has prepared it**: at Act with approval,

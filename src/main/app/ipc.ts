@@ -146,6 +146,7 @@ export function wireIpc(d: IpcDeps): void {
         const err = await shell.openPath(path);
         if (err) throw new Error(err);
       },
+      revealPath: (path) => shell.showItemInFolder(path),
       pickSavePath: d.dialogs.pickSavePath,
       pickOpenPath: d.dialogs.pickOpenPath,
       confirm: d.confirm,
