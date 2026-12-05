@@ -221,7 +221,8 @@ needs you.
   skips.
 - When every thread is settled, **Ready to approve** posts an approval with no comment
   (`github.pr_approve`). The approval is for the commit Brian last checked the threads at. If the
-  author has pushed since, it is not posted: Brian checks the new commits first.
+  author has pushed since, it is not posted: Brian checks the new commits first. Brian reads the
+  head from GitHub again just before it posts, and does not approve when it cannot.
 - When more than a set number of lines changed outside the threads (300 by default), the page
   suggests a re-review.
 

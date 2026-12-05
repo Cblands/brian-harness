@@ -262,6 +262,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   tool for that turn, in a sandbox without network, so text the chat had read (a web page, a
   tool's output) could have a command print a token from your shell into the conversation. Chat
   turns now get the same variables as agent runs.
+- **An approval is never checked against Brian's own copy of the head**: before it approves a
+  pull request Brian reads the head commit from GitHub again, so that commits pushed after the
+  check are not approved with it. For a pull request whose GitHub id Brian had not stored yet it
+  compared with the head it had saved instead, which is the one the approval was made from. It
+  now refuses.
 ### Added
 - **History is kept for a year, not for ever**: Brian wrote a row for every activity event, every
   usage record and every agent and pipeline run and never deleted one, so the database grew with

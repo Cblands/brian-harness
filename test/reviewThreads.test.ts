@@ -323,6 +323,18 @@ describe('review follow-up: verdicts', () => {
     await expect(t.threads.approve('acme/web#7')).rejects.toThrow(/has commits after 111111111111/);
     expect(approvals()).toHaveLength(0);
   });
+
+  it('does not approve a PR whose head it cannot read from GitHub again', async () => {
+    const t = setup();
+    // A PR the poll has not given GitHub's id yet: the stored head is all Brian has, and that is what the proposal was made from.
+    t.repos.prs.upsert(
+      prRow({ repo: 'acme/web', number: 8, title: 'Backoff', authorLogin: 'erin', isMine: false, headRef: 'backoff', headSha: H1 }),
+      Date.now(),
+    );
+    const ctx = { proposalId: 'p1', actor: 'user' as const, job: {} as never };
+    await expect(t.threads.performApprove('acme/web#8', H1, ctx)).rejects.toThrow(/cannot read the head commit of acme\/web#8/);
+    expect(t.st.writes.filter((w) => w.kind === 'review')).toHaveLength(0);
+  });
 });
 
 describe('review follow-up: the next review', () => {

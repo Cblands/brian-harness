@@ -602,7 +602,10 @@ export class ReviewThreads {
     const pr = repos.prs.get(prId);
     if (!pr || pr.closedAt) throw new Error('The PR is no longer open');
     if (pr.isMine) throw new Error('GitHub does not allow approving your own PR');
-    const live = pr.nodeId ? (await gh.prThreads(pr.nodeId)).head : (repos.reviewWatches.get(prId)?.head ?? pr.headSha);
+    // Only GitHub's answer counts. A head Brian stored is the one the proposal was made from, so comparing with it checks nothing.
+    if (!pr.nodeId)
+      throw new Error(`Brian cannot read the head commit of ${pr.repo}#${pr.number} from GitHub yet, so it does not approve it. Refresh and try again.`);
+    const live = (await gh.prThreads(pr.nodeId)).head;
     if (live !== head) throw new Error(newCommits(pr, head, live));
     const { url } = await gh.createReview(pr.repo, pr.number, { commit_id: head, body: '', event: 'APPROVE', comments: [] });
     repos.audit.record({
