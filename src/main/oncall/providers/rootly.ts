@@ -95,7 +95,9 @@ export function parseRootlyQuery(query: string): RootlyFilter {
     labels: [],
     message: [],
   };
-  const tokens = query.match(/\(|\)|"[^"]*"|[^\s()]+/g) ?? [];
+  // A quoted value may follow its field directly (teams:"Platform Team") and may hold an escaped quote or
+  // backslash (resolveQuery writes a user name that way).
+  const tokens = query.match(/\(|\)|\w+:"(?:[^"\\]|\\.)*"|"(?:[^"\\]|\\.)*"|[^\s()]+/g) ?? [];
   let i = 0;
   const bad = (why: string) =>
     new OnCallError(
@@ -113,7 +115,13 @@ export function parseRootlyQuery(query: string): RootlyFilter {
     t = name.toLowerCase();
     const field = FIELD[t];
     if (!field) throw bad(`"${name}" is not a field Brian can filter Rootly alerts by`);
-    return { field, value: value.replace(/^"|"$/g, '').trim() };
+    return {
+      field,
+      value: value
+        .replace(/^"|"$/g, '')
+        .replace(/\\(["\\])/g, '$1')
+        .trim(),
+    };
   };
   const group = (): Term[] => {
     if (tokens[i] === '(') {

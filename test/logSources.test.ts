@@ -205,6 +205,9 @@ describe('New Relic log source (e2e/fakes/fake-newrelic.mjs)', () => {
 
   it('searches entities and lists recent incidents', async () => {
     expect((await reg.call('nr_entity_search', { name: 'orders' }, ctx)).output).toContain('orders-api [APM/APPLICATION] account 111 · CRITICAL');
+    // A name cannot end the string it is put in: its quotes and backslashes are escaped.
+    await reg.call('nr_entity_search', { name: "x\\' OR type = 'HOST" }, ctx);
+    expect(fake.state.calls.at(-1).q).toBe("name LIKE '%x\\\\\\' OR type = \\'HOST%'");
     const inc = await reg.call('nr_recent_incidents', { accountId: 111, minutes: 60 }, ctx);
     expect(inc.output).toContain('open critical #7 orders error rate · Error rate / Orders · orders-api');
     expect(fake.state.calls.at(-1).nrql).toMatch(/FROM NrAiIncident SINCE 60 minutes ago/);

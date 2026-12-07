@@ -4,6 +4,15 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
 (`npm run dist`) bumps the minor version.
 
 ## [Unreleased]
+### Security
+- **A name stays inside the query it is put in**: the New Relic entity search escaped a quote in
+  the name a model gave it but not a backslash, and the on-call query did the same with your user
+  name, so a name ending in a backslash could end its own quotes and add terms to the search.
+  Both are read-only searches of your own accounts. Quote and backslash are now escaped together.
+
+### Fixed
+- **Rootly queries read a quoted value after its field**: `teams:"Platform Team"` was split at the
+  space unless a space followed the colon.
 
 ## [0.11.0] - 2026-12-07
 ### Security

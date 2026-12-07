@@ -129,7 +129,8 @@ export function meOf(s: Pick<OnCallSettings, 'connection' | 'username'>): string
 }
 
 export function resolveQuery(query: string, username: string): string {
-  const me = /^[\w.@+-]+$/.test(username) ? username : `"${username.replace(/"/g, '\\"')}"`;
+  // Quoted, with the quote and the backslash escaped: a name cannot end its own quotes and add terms to the query.
+  const me = /^[\w.@+-]+$/.test(username) ? username : `"${username.replace(/[\\"]/g, '\\$&')}"`;
   return query.replace(/<me>/g, me);
 }
 

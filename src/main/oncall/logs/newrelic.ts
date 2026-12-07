@@ -142,7 +142,8 @@ export class NewRelicSource implements LogSource {
         description: 'Find New Relic entities (services, hosts, monitors…) whose name contains the text; returns guid, type, account and alert severity.',
         inputSchema: z.object({ name: z.string().min(1).max(200) }),
         run: async (i, ctx) => {
-          const like = `%${i.name.replace(/'/g, "\\'")}%`;
+          // The name comes from a model. Quote and backslash are both escaped, so it stays inside the string it is put in.
+          const like = `%${i.name.replace(/[\\']/g, '\\$&')}%`;
           const data = await this.graphql(
             `{ actor { entitySearch(query: ${gqlString(`name LIKE '${like}'`)}) { count results { entities { guid name entityType domain type accountId alertSeverity reporting permalink } } } } }`,
             ctx.signal,

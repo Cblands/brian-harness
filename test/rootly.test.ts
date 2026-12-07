@@ -46,6 +46,14 @@ describe('Rootly urgencies and filters', () => {
     expect(() => parseRootlyQuery('foo:bar')).toThrow(/not a field/);
     expect(() => parseRootlyQuery('NOT teams:A')).toThrow(OnCallError);
   });
+
+  it('a quoted value may hold spaces, and a user name cannot end its own quotes to add terms', () => {
+    expect(parseRootlyQuery('status:open AND teams:"Platform Team"')).toMatchObject({ teams: ['Platform Team'] });
+    const name = 'erin" OR teams:"Other\\';
+    const query = resolveQuery('status:open AND notified:<me>', name);
+    expect(query).toBe('status:open AND notified:"erin\\" OR teams:\\"Other\\\\"');
+    expect(parseRootlyQuery(query)).toMatchObject({ notified: [name], teams: [] });
+  });
 });
 
 describe('Rootly client', () => {
