@@ -32,7 +32,7 @@ export const toml = (s: string) => JSON.stringify(s);
 export interface CodexSandbox {
   /** Folders commands may read. */
   read: string[];
-  /** Folders commands may also write. With any, the temporary folders are writable too (builds and tests need them). */
+  /** Folders commands may also write. With any, the temporary folders are writable too (builds and tests need them); with none, `/tmp` is closed. */
   write?: string[];
   /** Files and folders closed even inside a readable folder. */
   deny?: string[];
@@ -43,6 +43,10 @@ export function codexSandboxArgs(s: CodexSandbox): string[] {
   const access = new Map<string, 'read' | 'write' | 'deny'>([[':minimal', 'read']]);
   for (const d of [...SYSTEM_DIRS, ...s.read]) access.set(d, 'read');
   if (s.write?.length) for (const d of [':tmpdir', ':slash_tmp', ...s.write]) access.set(d, 'write');
+  // `:minimal` leaves `/tmp` open, for writing too (seen with Codex 0.174). A run that writes nothing does not
+  // get it: other programs keep files there, and so do the sandboxes of repository commands. A folder of the
+  // run's own under `/tmp` stays readable, the longer path wins.
+  else access.set(':slash_tmp', 'deny');
   for (const d of s.deny ?? []) access.set(d, 'deny');
   const table = [...access].map(([path, a]) => `${toml(path)} = "${a}"`).join(', ');
   return ['-c', `default_permissions="${PROFILE}"`, '-c', `permissions.${PROFILE}.filesystem={ ${table} }`];

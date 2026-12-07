@@ -13,6 +13,9 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   a model steered by a pull request could have sent out what it read or changed the account.
   They are now switched off on every Codex run. Brian's own tools reach Codex as before. Codex's
   sub-agent tool cannot be switched off; a sub-agent has the run's sandbox and tools and no more.
+- **A Codex run that edits nothing cannot write to `/tmp`**: Codex left `/tmp` open, for writing
+  too, under the profile Brian passes, so a review pass or a chat turn with skills could read and
+  change other programs' files there. `/tmp` is now closed to runs that write nothing.
 - **Git hooks never run**: with a relative `core.hooksPath` (Husky sets one) git takes its hooks
   from the worktree it runs in, so a checked-out pull request could run its own hooks when Brian
   or an agent ran git there. Hooks and `core.fsmonitor` are now off for every subprocess. Brian's

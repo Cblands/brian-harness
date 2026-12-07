@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -33,6 +33,8 @@ describe('Codex permission profile', () => {
     expect(table).toContain('"/data/repos/acme/web/.git" = "read"');
     // Nothing is writable, the temporary folders included, and the home folder is not opened.
     expect(table).not.toContain('write');
+    // `/tmp` is closed by name: Codex's `:minimal` would leave it open, for writing too.
+    expect(table).toContain('":slash_tmp" = "deny"');
     expect(table).not.toContain(homedir());
     expect(args.join(' ')).not.toContain('sandbox_mode');
   });
@@ -42,6 +44,7 @@ describe('Codex permission profile', () => {
     expect(table).toContain('"/a" = "read"');
     expect(table).toContain('":tmpdir" = "write"');
     expect(table).toContain('":slash_tmp" = "write"');
+    expect(table).not.toContain('":slash_tmp" = "deny"');
     expect(table).toContain('"/a/secret" = "deny"');
     expect(table).toContain('"/b" = "deny"');
     expect(table).not.toContain('"/b" = "write"');
@@ -254,6 +257,13 @@ describe.skipIf(!installed)('Codex agent runs: the real sandbox', () => {
     expect(stolen.code).not.toBe(0);
     expect(sandboxed(false, 'ls "$HOME" >/dev/null').code).not.toBe(0);
     expect(sandboxed(false, 'echo x > b.txt').code).not.toBe(0);
+  });
+
+  it('a read-only run cannot write or list /tmp, which Codex would otherwise leave open', () => {
+    const marker = `/tmp/brian-codex-test-${process.pid}`;
+    expect(sandboxed(false, `echo x > ${marker}`).code).not.toBe(0);
+    expect(existsSync(marker)).toBe(false);
+    expect(sandboxed(false, 'ls /tmp >/dev/null').code).not.toBe(0);
   });
 
   it('the installed Codex accepts the settings that turn its own tools off, and lists each feature as off', () => {

@@ -539,6 +539,8 @@ so Brian passes a permission profile on every Codex run instead:
   such as a Node installed by nvm or `~/.cargo` (but not `~/.cargo/credentials.toml`). A `PATH`
   entry inside a credentials folder is never opened, and `~/.local/bin` opens only the tools it
   links to, as for a repository's commands above.
+- A run that edits nothing cannot write anywhere, and `/tmp` is closed to it. Codex would
+  otherwise leave `/tmp` open, for writing too.
 - Commands have no network.
 - A command the sandbox stops fails. Codex is told never to ask for approval, so nothing runs
   outside the sandbox.
