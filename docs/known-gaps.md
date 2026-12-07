@@ -106,9 +106,7 @@ limits you may run into. Each entry was checked against the code. Planned featur
   does not upload: a fix that adds a new LFS-tracked file pushes the pointer without the file.
 - **Checkouts hold Git LFS pointers, not the files.** Brian's git and the git an agent or a test
   command starts do not download LFS content, because the branch names the server it comes from.
-  A test that needs an LFS-tracked asset fails in a pipeline or an on-call fix. Git LFS itself
-  was not installed where this was added, so the setting was not tried against a real LFS
-  repository.
+  A test that needs an LFS-tracked asset fails in a pipeline or an on-call fix.
 - **Brian's git uses part of your global git configuration.** Identity, signing, proxy and
   certificate settings, URL rewrites, the SSH command, the global ignore file and Git LFS's
   filter are carried over; everything else is not. A filter or a merge driver you defined
