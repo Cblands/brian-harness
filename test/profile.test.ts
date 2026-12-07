@@ -24,6 +24,13 @@ describe('core profile', () => {
     expect(profileForPrompt(filled)).toBe('# About the user\n\n## Teams\nPlatform team.');
   });
 
+  it('leaves no hint behind when one comment is written inside another', () => {
+    const out = profileForPrompt('## Teams\nPlatform team. <!-<!-- inner -->- outer hint -->') ?? '';
+    expect(out).toContain('Platform team.');
+    expect(out).not.toContain('<!--');
+    expect(out).not.toContain('hint');
+  });
+
   it('seeds the template once and keeps edits', () => {
     const { repos } = testDb();
     expect(repos.brainProfile.markdown()).toBe(PROFILE_TEMPLATE);

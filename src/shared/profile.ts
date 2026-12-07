@@ -73,7 +73,13 @@ export function joinProfile(sections: ProfileSection[]): string {
  */
 export function profileForPrompt(markdown: string | null | undefined): string | null {
   if (!markdown) return null;
-  const sections = splitProfile(markdown.replace(/<!--[\s\S]*?-->/g, ''))
+  // Until nothing changes: taking one comment out can leave the two halves of another next to each other.
+  let text = markdown;
+  for (let before = ''; before !== text;) {
+    before = text;
+    text = text.replace(/<!--[\s\S]*?-->/g, '');
+  }
+  const sections = splitProfile(text)
     .map((s) => ({ ...s, content: s.content.replace(/\n{3,}/g, '\n\n').trim() }))
     .filter((s) => s.content);
   if (!sections.length) return null;

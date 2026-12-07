@@ -2,7 +2,7 @@ import { createServer, type RequestListener, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
-import { isOwnNetworkAddress, isPrivateAddress, webFetch } from '../src/main/tools/webFetch';
+import { isOwnNetworkAddress, isPrivateAddress, strippedText, webFetch } from '../src/main/tools/webFetch';
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -130,6 +130,13 @@ describe('isOwnNetworkAddress', () => {
       .map((n) => n!.address);
     expect(own.length).toBeGreaterThan(0);
     for (const ip of own) expect(isOwnNetworkAddress(ip), ip).toBe(true);
+  });
+});
+
+describe('strippedText', () => {
+  it('drops scripts and styles with their content, also when the end tag holds a space, a line break or an attribute', () => {
+    const html = '<p>one</p><script>steal()</script ><style>p{}</style x="y">two<SCRIPT>again()</SCRIPT\n>three';
+    expect(strippedText(html).replace(/\s+/g, ' ').trim()).toBe('one two three');
   });
 });
 

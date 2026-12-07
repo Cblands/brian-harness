@@ -185,8 +185,17 @@ export async function extractReadable(html: string, url: string): Promise<{ titl
     if (article?.textContent?.trim()) return { title: article.title ?? '', text: tidy(article.textContent) };
     return { title: document.title ?? '', text: tidy(document.body?.textContent ?? '') };
   } catch {
-    return { title: url, text: tidy(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ')) };
+    return { title: url, text: tidy(strippedText(html)) };
   }
+}
+
+/**
+ * A page's text without a parser: scripts and styles dropped with their content, then every tag. The
+ * result is text for a model and is never shown as HTML. An end tag may hold spaces or attributes
+ * (`</script >`), which browsers accept.
+ */
+export function strippedText(html: string): string {
+  return html.replace(/<script\b[\s\S]*?<\/script\b[^>]*>|<style\b[\s\S]*?<\/style\b[^>]*>/gi, ' ').replace(/<[^>]+>/g, ' ');
 }
 
 function tidy(s: string): string {
