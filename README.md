@@ -123,7 +123,7 @@ details.
 
 ## Status and licence
 
-Brian is at version 0.10.0 and is used daily by its author. It is a personal project: expect rough
+Brian is at version 0.11.0 and is used daily by its author. It is a personal project: expect rough
 edges, and check the [known gaps](docs/known-gaps.md) before relying on a feature.
 
 Brian is released under the [MIT licence](LICENSE).

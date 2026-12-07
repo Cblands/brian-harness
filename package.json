@@ -1,7 +1,7 @@
 {
   "name": "brian-harness",
   "productName": "Brian",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "description": "Brian: a local macOS assistant that chats across AI model accounts, reviews pull requests and investigates on-call alerts.",
   "main": "./out/main/index.js",

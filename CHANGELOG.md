@@ -4,6 +4,8 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
 (`npm run dist`) bumps the minor version.
 
 ## [Unreleased]
+
+## [0.11.0] - 2026-12-07
 ### Security
 - **Codex runs have only the tools Brian gives them**: signed in with ChatGPT, Codex gives every
   run tools of its own: a web tool that opens any address, the apps of the ChatGPT account (pages,
