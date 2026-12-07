@@ -5,7 +5,7 @@ import { parseAgentTail } from '../src/main/agents/runner';
 import { parseCommentReview } from '../src/main/github/commentReviews';
 import { parseReviewDraft } from '../src/main/github/reviews';
 import { lastFencedJson, splitFencedJson } from '../src/main/lib/fencedJson';
-import { parseApply, parseValidation } from '../src/main/pipeline/findings';
+import { findingsTable, parseApply, parseValidation } from '../src/main/pipeline/findings';
 
 const FENCE = '```';
 /** A Markdown string with a fenced code sample, as models put into JSON fields. */
@@ -145,5 +145,14 @@ describe('brian-review and brian-actions blocks (own parser)', () => {
     const thread: ReviewThread = { id: 't1', path: 'a.ts', line: 1, isOutdated: false, diffHunk: null, comments: [] };
     const actions = parseCommentReview(`Doc\n\n${block('brian-actions', [{ thread: 'T1', action: 'reply', reply: SAMPLE, rationale: 'r' }])}\n`, [thread]);
     expect(actions).toMatchObject({ doc: 'Doc', parseError: null, actions: [{ threadId: 't1', kind: 'reply', reply: SAMPLE }] });
+  });
+});
+
+describe('the findings table in a report', () => {
+  it('keeps a finding’s text in its own cell, whatever bars and backslashes it holds', () => {
+    const row = findingsTable([{ ...finding('F1'), body: 'a | b \\| c \\', reason: 'x\ny' }]).split('\n')[2]!;
+    expect(row).toContain('| a \\| b \\\\\\| c \\\\ | x y |');
+    // A bar with an even number of backslashes before it is a cell border: five cells have six.
+    expect(row.match(/(?<!\\)(?:\\\\)*\|/g)).toHaveLength(6);
   });
 });

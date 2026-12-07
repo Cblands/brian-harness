@@ -49,7 +49,8 @@ export function findingsJson(findings: Finding[]): string {
 /** Findings as a Markdown table for reports. */
 export function findingsTable(findings: Finding[]): string {
   if (!findings.length) return '_None._';
-  const cell = (s: string | null) => (s ?? '').replace(/\|/g, '\\|').replace(/\n+/g, ' ').slice(0, 300);
+  // The backslash is escaped with the bar: left alone, a text ending in one would take the escape off the bar that follows it.
+  const cell = (s: string | null) => (s ?? '').replace(/[\\|]/g, '\\$&').replace(/\n+/g, ' ').slice(0, 300);
   return [
     '| Id | Verdict | Where | Finding | Reason |',
     '| --- | --- | --- | --- | --- |',

@@ -9,6 +9,8 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   the name a model gave it but not a backslash, and the on-call query did the same with your user
   name, so a name ending in a backslash could end its own quotes and add terms to the search.
   Both are read-only searches of your own accounts. Quote and backslash are now escaped together.
+- **A finding's text stays in its cell of a report's table**: a bar in the text was escaped but a
+  backslash was not, so a finding could be written to spill into the next column.
 
 ### Fixed
 - **Rootly queries read a quoted value after its field**: `teams:"Platform Team"` was split at the
