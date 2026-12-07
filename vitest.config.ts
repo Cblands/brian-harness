@@ -11,5 +11,8 @@ export default defineConfig({
     include: ['test/**/*.test.ts'],
     environment: 'node',
     pool: 'forks',
+    // Several tests start real programs (git, the macOS sandbox). On a busy CI runner the first git
+    // call alone has taken more than the default 5 seconds; a test that hangs still fails.
+    testTimeout: 20_000,
   },
 });
