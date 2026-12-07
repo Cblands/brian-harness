@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { Account } from '@shared/types';
-import { codexAgentArgs, codexArgs } from '../src/main/backends/codex-cli';
+import { CODEX_OWN_TOOLS_OFF, codexAgentArgs, codexArgs } from '../src/main/backends/codex-cli';
 import { codexSandboxArgs, toolchainDirs } from '../src/main/backends/codexSandbox';
 import type { TurnRequest } from '../src/main/backends/types';
 
@@ -171,6 +171,27 @@ describe('Codex agent runs', () => {
   });
 });
 
+describe('Codex’s own tools', () => {
+  it('are off on every run: the web tool, the account’s apps, plugins, image generation, goals and sleep', () => {
+    const runs = [
+      codexArgs(req(), { cwd: '/data/cli-work', skillsDir: null }),
+      codexArgs(req({ resumeSessionId: 'T1' }), { cwd: '/data/cli-work', skillsDir: null }),
+      codexArgs(req(), { cwd: '/data/cli-work', skillsDir: '/data/codex-accounts/a1/skills' }),
+      codexAgentArgs({ cwd: '/data/worktrees/web', model: null, system: '', writable: false }),
+      codexAgentArgs({ cwd: '/data/worktrees/web', model: null, system: '', writable: true }),
+    ];
+    expect(CODEX_OWN_TOOLS_OFF).toEqual([
+      'web_search="disabled"',
+      'features.apps=false',
+      'features.plugins=false',
+      'features.image_generation=false',
+      'features.goals=false',
+      'features.sleep_tool=false',
+    ]);
+    for (const args of runs) for (const off of CODEX_OWN_TOOLS_OFF) expect(args[args.indexOf(off) - 1]).toBe('-c');
+  });
+});
+
 /** The Codex CLI, when it is installed. */
 const CODEX = 'codex';
 let installed: boolean;
@@ -233,6 +254,21 @@ describe.skipIf(!installed)('Codex agent runs: the real sandbox', () => {
     expect(stolen.code).not.toBe(0);
     expect(sandboxed(false, 'ls "$HOME" >/dev/null').code).not.toBe(0);
     expect(sandboxed(false, 'echo x > b.txt').code).not.toBe(0);
+  });
+
+  it('the installed Codex accepts the settings that turn its own tools off, and lists each feature as off', () => {
+    const r = spawnSync(CODEX, [...CODEX_OWN_TOOLS_OFF.flatMap((setting) => ['-c', setting]), 'features', 'list'], {
+      env: { ...gitEnv, CODEX_HOME: join(tmp, 'home') },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    expect(r.status).toBe(0);
+    const state = new Map(r.stdout.split('\n').map((line) => [line.split(/\s+/)[0]!, line.trim().split(/\s+/).at(-1)!]));
+    const features = CODEX_OWN_TOOLS_OFF.map((setting) => /^features\.(\w+)=false$/.exec(setting)?.[1]).filter((f): f is string => !!f);
+    expect(features.length).toBeGreaterThan(0);
+    // A feature this version of Codex does not have is not listed, and has no tool to give.
+    for (const feature of features) if (state.has(feature)) expect(`${feature} ${state.get(feature)}`).toBe(`${feature} false`);
+    expect(features.filter((feature) => state.has(feature)).length).toBeGreaterThan(0);
   });
 
   it('a writable run edits its worktree, and still cannot read the home folder or write the clone', () => {

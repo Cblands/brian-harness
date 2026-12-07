@@ -5,6 +5,14 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
 
 ## [Unreleased]
 ### Security
+- **Codex runs have only the tools Brian gives them**: signed in with ChatGPT, Codex gives every
+  run tools of its own: a web tool that opens any address, the apps of the ChatGPT account (pages,
+  sites and account settings, many of them writes), a request to install a plugin, image
+  generation, goals and sleep. Brian told Codex never to ask for approval, so they ran without
+  asking, on chat turns and agent runs alike, and none of them passed through the autonomy gate:
+  a model steered by a pull request could have sent out what it read or changed the account.
+  They are now switched off on every Codex run. Brian's own tools reach Codex as before. Codex's
+  sub-agent tool cannot be switched off; a sub-agent has the run's sandbox and tools and no more.
 - **Git hooks never run**: with a relative `core.hooksPath` (Husky sets one) git takes its hooks
   from the worktree it runs in, so a checked-out pull request could run its own hooks when Brian
   or an agent ran git there. Hooks and `core.fsmonitor` are now off for every subprocess. Brian's

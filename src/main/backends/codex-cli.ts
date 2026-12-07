@@ -139,6 +139,22 @@ export function codexMcpEnv(env: NodeJS.ProcessEnv, mcp: TurnRequest['mcp']): No
 }
 
 /**
+ * Tools Codex gives a run by itself, which no run of Brian's may have. Signed in with ChatGPT, Codex
+ * offers a web tool that opens any address it is asked to, the account's apps (pages, sites and
+ * settings on the ChatGPT account, many of them writes), a request to install a plugin, image
+ * generation, goals and a sleep tool. None of them is the sandbox's business, and with the approval
+ * policy `never` Codex runs them without asking: a model steered by a pull request could send out
+ * what it read, or change the account. A run gets the tools Brian gives it and nothing else.
+ *
+ * Written as `features.<name>=false`, not `--disable <name>`: Codex refuses to start on a feature
+ * name it does not know, and ignores an unknown one written this way.
+ */
+export const CODEX_OWN_TOOLS_OFF: readonly string[] = [
+  'web_search="disabled"',
+  ...['apps', 'plugins', 'image_generation', 'goals', 'sleep_tool'].map((feature) => `features.${feature}=false`),
+];
+
+/**
  * What every Codex run starts with. The account's config.toml (notify hooks, MCP servers) and any rules
  * files are not loaded, hooks are off, and `AGENTS.md` files are not read into the prompt: on a chat turn
  * there are none, and in a checkout they are the pull request author's text. Codex does not load a
@@ -156,6 +172,7 @@ const COMMON = [
   'project_doc_max_bytes=0',
   '-c',
   'approval_policy="never"',
+  ...CODEX_OWN_TOOLS_OFF.flatMap((setting) => ['-c', setting]),
 ];
 
 /**

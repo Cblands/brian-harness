@@ -400,7 +400,7 @@ in any of these runs becomes a proposal, as described above.
 | Chat on an API-key account | A request to the provider | Call the tools you selected, up to 25 calls a turn. No file or shell access. |
 | Chat on a Claude subscription | `claude` in a scratch folder | Claude Code's built-in tools are switched off. User settings and other MCP servers are not loaded. It may call the selected Brian tools through Brian's MCP server, up to 25 calls a turn. |
 | Chat on a Claude subscription with skills | The same | Adds the skill tool and Read, Write and Edit. Reads are limited to the account's skills folder and the conversation's attachments folder, writes to the attachments folder. No shell. |
-| Chat on a Codex subscription | `codex` in a scratch folder | Codex's command and image tools are switched off. Your Codex user configuration, rules and hooks are not loaded. It may call the selected Brian tools through Brian's MCP server, up to 25 calls a turn. |
+| Chat on a Codex subscription | `codex` in a scratch folder | Codex's command and image tools are switched off, and so are its web tool, the account's apps and plugins. Your Codex user configuration, rules and hooks are not loaded. It may call the selected Brian tools through Brian's MCP server, up to 25 calls a turn. |
 | Chat on a Codex subscription whose account has skills | The same | Codex reads a skill's files with its command tool, so that tool stays on, in a sandbox that reads the account's skills folder and the scratch folder, writes nothing and has no network. |
 | Prompt agent | A chat turn started by a schedule or an event | The tools chosen in the agent's editor |
 | On-call investigation | A chat turn | Read-only log tools and brain search, within the limits on tool calls, time and cost |
@@ -542,6 +542,11 @@ so Brian passes a permission profile on every Codex run instead:
 - Commands have no network.
 - A command the sandbox stops fails. Codex is told never to ask for approval, so nothing runs
   outside the sandbox.
+- Codex's own tools are off. Signed in with ChatGPT, Codex gives a run a web tool, the apps of
+  the ChatGPT account (pages, sites and account settings, many of them writes), a request to
+  install a plugin, image generation, goals and a sleep tool, and runs them without asking. None
+  of them passes through Brian, so every Codex run, chat turns included, starts with them
+  switched off. What a run can call is its commands, its patch tool and the tools Brian gives it.
 - Codex loads nothing from the checkout as configuration: not its `.codex` folder, its
   `AGENTS.md` files or its skills. Your Codex configuration, rules files and hooks are not loaded
   either.
