@@ -73,6 +73,35 @@ test/, e2e/            unit tests (helpers/, fixtures/); smoke suite and fakes/
   `testEnv()` or `testing()` from `src/main/platform/testMode.ts`, never from `process.env`; a
   release build compiles them out.
 
+## Code Review Rules
+
+For a reviewer of a pull request. Flag these first; each one breaks a limit the app depends on.
+
+### Limits on what Brian can do
+
+- A write to an outside system (GitHub, an alert provider, an MCP server) that does not go through
+  a task kind and `Proposals.propose`, or a new task kind that does not start at Observe.
+- A repository's command started any other way than `WorktreeAgent.runCommand`, or an agent run
+  that is given a shell.
+- Text from outside (a pull request, an alert, a log line, a web page, an MCP result, a model's
+  answer) used as a path, a command argument, an address or a git ref without being checked.
+- A subprocess started without the environment from `src/main/platform/shellEnv.ts`, or git run
+  without `src/main/platform/git.ts`.
+- A `BRIAN_*` switch read from `process.env` instead of `testEnv()` or `testing()`.
+- A secret, a personal path, a user name or a real organisation name in code, tests or docs.
+
+### Data and contracts
+
+- An existing file in `src/main/db/migrations/` changed, or a new migration without its entry in
+  `MIGRATIONS`, its hash line and the new `user_version` in `test/db.test.ts`.
+- A call from the renderer to the main process outside `src/shared/ipc/`, or a channel whose
+  payload has no zod schema.
+
+### Tests
+
+- Renderer text or a `data-testid` renamed while `e2e/` still looks for the old one.
+- A change to one of the limits above with no test that fails without it.
+
 ## Style and commits
 
 - Prettier-formatted TypeScript: single quotes, semicolons, lines up to 160 columns. Markdown
