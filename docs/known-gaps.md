@@ -172,20 +172,28 @@ What the sandbox is and why is in [Security](security.md#code-from-a-repository-
   removes it, Brian stops running repository commands instead of running them unconfined.
 - **The block on reads outside an agent's folders needs Claude Code 2.1.257 or later.** An older
   version ignores the setting, and then Glob and Grep can read outside the run's folders, apart
-  from the credential paths on the deny list. Brian does not check the version. The setting
-  itself was not run here: Claude Code was not installed where it was added.
-- **The block on writes outside an agent's folders needs Claude Code 2.1.314 or later**, and was
-  added from Claude Code's documentation, not run. With an older version, an `Edit` or `Write`
-  rule without a path in your own Claude Code settings lets an agent write outside its folders,
-  apart from the paths on the deny list.
-- **Deny rules are written in one letter case.** The home folder's file system usually ignores
-  case, and Claude Code's documentation does not say whether its path rules do. If they do not,
-  `.ENV` or `~/.SSH` names a denied file by another spelling. The blocks on reads and writes
-  outside the run's folders do not depend on this; the environment files inside a checkout do.
-- **The Codex sandbox was tested without a Codex login.** The limits on what Codex's commands
-  read were checked by running commands under Codex's own sandbox (`codex sandbox`, CLI 0.174) on
-  macOS, not in a turn with a model. Codex marks permission profiles as beta. Whether Codex's own
-  file tools follow the profile the way its commands do was not checked.
+  from the credential paths on the deny list. Brian does not check the version.
+- **The block on writes outside an agent's folders needs Claude Code 2.1.314 or later.** With an
+  older version, an `Edit` or `Write` rule without a path in your own Claude Code settings lets
+  an agent write outside its folders, apart from the paths on the deny list.
+- **Claude Code's limits are checked by hand, not by a test.** Checking them takes a signed-in
+  Claude Code and a turn with a model, which the test suites do not have. With Claude Code
+  2.1.332, an agent run started with Brian's settings was refused Read, Glob, Grep and Write
+  outside its folders, and Read, Edit and Write of an environment file inside them, also when
+  the name was spelled in another letter case (`.ENV`); Grep and Glob left such a file out of
+  their results. A later version of Claude Code is not checked until someone runs it again.
+- **Codex's limits in a turn with a model are checked by hand too.** The profile is tested
+  against Codex's own sandbox (`codex sandbox`) whenever the tests run where Codex is installed.
+  In turns with a model on Codex 0.174, read-only and writable, commands, the patch tool and the
+  image tool were all held by the profile, and so was a sub-agent the run started. Codex marks
+  permission profiles as beta.
+- **Codex's own tools are switched off by name.** Brian turns off the ones Codex 0.174 gives a
+  run signed in with ChatGPT: the web tool, the account's apps, plugins, image generation, goals
+  and sleep. A tool that a later Codex adds under another name is there until Brian names it.
+- **A Codex run can start sub-agents.** No setting of Codex 0.174 takes that tool away. A
+  sub-agent has the same sandbox and the same tools as the run that started it, so it can do
+  nothing the run could not, but it is not counted against the run's limits and uses the
+  account's allowance.
 - **A Codex run that edits code reads only the toolchains named on `PATH`.** A tool that needs
   another folder under the home folder, such as a version manager's settings file or a package
   cache in `~/.npm`, fails there with "Operation not permitted". The same holds for a
