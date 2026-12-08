@@ -13,6 +13,7 @@ import type { Repos } from '../src/main/db/repos/index';
 import { checksOf, GhClient } from '../src/main/github/client';
 import { Jobs } from '../src/main/jobs/jobs';
 import { PipelineEngine } from '../src/main/pipeline/engine';
+import { overBudget } from '../src/main/pipeline/budget';
 import { chooseModel } from '../src/main/pipeline/choose';
 import { parseApply, parseValidation } from '../src/main/pipeline/findings';
 import { eventCount, prRow, testDb } from './helpers/db';
@@ -534,6 +535,35 @@ describe('PipelineEngine', { timeout: 30_000 }, () => {
     await poll(() => t.repos.proposals.list({ status: 'proposed' }).length, 1);
     expect(t.repos.proposals.list({ status: 'proposed' })[0]!.id).not.toBe(prop.id);
     await t.ref.engine!.stop(r2.id);
+  });
+
+  it('pauses at its budget, and goes on once the budget of its pipeline is raised', async () => {
+    const s = setup('budget');
+    const { repos } = s;
+    repos.autonomy.set('github.push', 'act_with_approval');
+    // Each model run of the stand-in costs one cent. The review stage's two passes spend the two cents.
+    repos.pipelines.update(repos.pipelines.getDefault().id, { budgetUsd: 0.02 });
+    const run = s.ref.engine!.startRun('o/r#7', null);
+    await poll(() => status(repos, run.id), 'paused');
+    expect(repos.pipelineRuns.get(run.id)).toMatchObject({
+      currentStage: 1,
+      waitReason: 'Budget reached: $0.02 of $0.02. Raise it in the pipeline, then Resume.',
+    });
+    expect(s.claude.calls.map((c) => c.role)).toEqual(['reviewer', 'validator']);
+    // Resume alone changes nothing: the money is still spent.
+    s.ref.engine!.resume(run.id);
+    await poll(() => status(repos, run.id), 'paused');
+    expect(s.claude.calls).toHaveLength(2);
+    // The run took a copy of its pipeline when it started. The budget is read from the pipeline itself.
+    repos.pipelines.update(repos.pipelines.getDefault().id, { budgetUsd: 1 });
+    s.ref.engine!.resume(run.id);
+    await poll(() => status(repos, run.id), 'waiting_approval');
+    expect(s.claude.calls.map((c) => c.role)).toEqual(['reviewer', 'validator', 'apply']);
+    // With the budget taken off the pipeline there is no limit.
+    repos.pipelines.update(repos.pipelines.getDefault().id, { budgetUsd: 0.01 });
+    expect(overBudget({ repos }, run.id)).toMatch(/^Budget reached: \$0\.03 of \$0\.01/);
+    repos.pipelines.update(repos.pipelines.getDefault().id, { budgetUsd: null });
+    expect(overBudget({ repos }, run.id)).toBeNull();
   });
 
   it('turns a CI failure into a fix cycle with the failing logs', async () => {

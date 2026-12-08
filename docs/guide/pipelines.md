@@ -37,8 +37,9 @@ You can also turn on *auto-start* in a pipeline. It then starts when Brian first
 non-draft pull request of yours, or when one of your drafts is marked ready. An auto-started run
 waits for your **Continue** before its first stage.
 
-A run uses the pipeline as it was when the run started. Editing a pipeline never changes a run in
-progress.
+A run uses the pipeline as it was when the run started. Editing a pipeline never changes the
+stages of a run in progress. The one thing a run reads from the pipeline as it is now is the
+budget, so that a run paused at its budget can go on once you raise it.
 
 ## Stages
 
@@ -163,7 +164,9 @@ marked as proposed by a pipeline.
   provider from the stage before when an enabled account allows it, otherwise on a different
   model. The stage run records how its model was chosen.
 - **Budget**: a run pauses once its recorded model spend reaches the pipeline's limit. The limit
-  is checked between stages, so one stage can go over it. By default there is no limit.
+  is checked between stages, so one stage can go over it. By default there is no limit. To let a
+  paused run go on, raise the budget in the pipeline (or clear it), then **Resume**; stages that
+  finished are not run again.
 
 ## Results
 

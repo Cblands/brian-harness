@@ -5,6 +5,7 @@ import { JobCancelled } from '../jobs/jobs';
 import type { ExecCtx } from '../autonomy/proposals';
 import { removeWorktree } from '../github/workspace';
 import { applyStage } from './applyStage';
+import { overBudget } from './budget';
 import { ciWatchStage } from './ciWatchStage';
 import { commentsStage } from './commentsStage';
 import { gateStage } from './gateStage';
@@ -252,12 +253,9 @@ export class PipelineEngine {
           return;
         }
         const stage = stages[run.currentStage]!;
-        const budget = run.pipeline.budgetUsd;
-        if (budget !== null && run.costUsd >= budget) {
-          settle(this.deps, run, run.currentStage, {
-            type: 'pause',
-            reason: `Budget reached: $${run.costUsd.toFixed(2)} of $${budget.toFixed(2)}. Raise it in the pipeline, then Resume.`,
-          });
+        const spent = overBudget(this.deps, run.id);
+        if (spent) {
+          settle(this.deps, run, run.currentStage, { type: 'pause', reason: spent });
           return;
         }
         // A gate is a pause by itself; asking before it too would ask twice.

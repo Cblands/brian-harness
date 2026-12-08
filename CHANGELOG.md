@@ -21,6 +21,10 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   type, looking through the whole log, and **Older rows** pages back as far as the log goes.
 
 ### Fixed
+- **A pipeline run paused at its budget can be resumed**: the pause said to raise the budget in
+  the pipeline and then Resume, but a run checked the copy of the pipeline it took when it
+  started, so it paused again however high the budget was set, and the only way on was to stop
+  the run and start over. The budget is now read from the pipeline as it is.
 - **Rootly queries read a quoted value after its field**: `teams:"Platform Team"` was split at the
   space unless a space followed the colon.
 
