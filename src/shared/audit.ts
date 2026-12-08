@@ -2,6 +2,7 @@ import { oneLine } from './untrusted';
 
 /** One row of the audit log as the Autonomy page lists it. */
 export interface AuditEntry {
+  id: string;
   at: number;
   /** Who asked: the person at the keyboard, or an agent, a pipeline or a monitor. */
   actor: 'user' | 'agent';
@@ -14,8 +15,13 @@ export interface AuditEntry {
   proposalId: string | null;
 }
 
-/** How many rows the page asks for. */
+/** How many rows the page asks for at a time. A full page means there may be older rows. */
 export const AUDIT_PAGE = 200;
+
+/** The words of a search, at most eight: a row must hold every one of them. */
+export function auditTerms(query: string | undefined): string[] {
+  return (query ?? '').split(/\s+/).filter(Boolean).slice(0, 8);
+}
 
 /**
  * One line for what a row did. A repository command reads as the command; any other action as its

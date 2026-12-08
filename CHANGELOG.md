@@ -16,6 +16,9 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
 - **A mute can last a day, a month, or until you unmute it**: the menu on a pull request still
   mutes for a week, and each mute in **Settings › GitHub › Muted** now has a choice that gives it
   another length, counted from when you choose it.
+- **The audit log can be searched and paged**: the page in **Settings › Autonomy** showed the
+  newest 200 rows and nothing else. A search box now keeps the rows that hold every word you
+  type, looking through the whole log, and **Older rows** pages back as far as the log goes.
 
 ### Fixed
 - **Rootly queries read a quoted value after its field**: `teams:"Platform Team"` was split at the

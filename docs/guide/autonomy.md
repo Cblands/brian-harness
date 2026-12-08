@@ -140,7 +140,14 @@ the command, the worktree it ran in, whether it had network, and how it ended (t
 the time, or that it timed out or was stopped). A command that was refused because `code.run` is
 at Observe did not run and has no row.
 
-**Settings › Autonomy** lists the newest 200 rows under **Audit log**, at the bottom of the page.
-The log itself is a table (`audit_log`) in the database, `harness.db`, and older rows are read
-there with a SQLite tool. **Clear metrics and audit log** in **Settings › General › Danger zone**
-empties it.
+**Settings › Autonomy** lists the log under **Audit log**, at the bottom of the page: the newest
+200 rows, and **Older rows** adds the 200 before them, as far back as the log goes.
+
+The search box looks through the whole log, not only the rows on the page. It keeps the rows
+that hold every word you type, in any order and any case, in the kind, the integration, the
+stored action, the result's detail, who asked (`you` or `Brian`) and how it ended (`done` or
+`failed`). So `failed code.run` lists the repository commands that failed, and `acme/web#7`
+lists what was written to that pull request.
+
+The log itself is a table (`audit_log`) in the database, `harness.db`. **Clear metrics and audit
+log** in **Settings › General › Danger zone** empties it.

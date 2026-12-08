@@ -79,9 +79,10 @@ limits you may run into. Each entry was checked against the code. Planned featur
 
 ## Inbox and autonomy
 
-- **The audit log page shows the newest 200 rows, without search.** **Settings › Autonomy**
-  lists them; anything older, or a search, means opening the `audit_log` table in the database
-  with a SQLite tool. A row holds an action's stored fields in one line, cut at 300 characters.
+- **The audit log page shows a row in one line.** A row holds an action's stored fields cut at
+  300 characters; the search in **Settings › Autonomy** looks through the whole stored action,
+  but reading the rest of a long one means opening the `audit_log` table in the database with a
+  SQLite tool. The search matches words, not dates: to reach a day, page back with **Older rows**.
 - **A mute starts at a week.** The menu on a pull request mutes it, its repository or its author
   for a week. Another length (a day, a month, until unmuted) is set afterwards in
   **Settings › GitHub › Muted**; there is no custom end date.

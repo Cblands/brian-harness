@@ -269,6 +269,26 @@ export async function offCallAndAutoAck({ page, invoke, shot, nav, tab, harnessT
     stored.length > 0 && listed === stored.length && ackRows.length > 0 && ackRows.every((r) => /done|failed/.test(r)),
     `${listed} of ${stored.length} rows; ${ackRows[0]?.slice(0, 120) ?? 'no ack row'}`,
   );
+  // A search runs over the whole log in the main process, and the table shows what it found.
+  const search = log.getByLabel('Search the audit log');
+  await search.fill('OPSGENIE.ack');
+  await sleep(900);
+  const found = await invoke('audit:recent', { query: 'OPSGENIE.ack' });
+  const foundKinds = await log.locator('tbody tr').evaluateAll((trs) => trs.map((tr) => tr.getAttribute('data-kind')));
+  await search.fill('no-row-holds-this-word');
+  await sleep(900);
+  const none = await log.locator('tbody tr').count();
+  await search.fill('');
+  await sleep(900);
+  check(
+    'the audit log is searched: only the rows that hold every word are listed, none for a word no row holds, all again once the search is cleared',
+    found.length > 0 &&
+      foundKinds.length === found.length &&
+      foundKinds.every((k) => k === 'opsgenie.ack') &&
+      none === 0 &&
+      (await log.locator('tbody tr').count()) === (await invoke('audit:recent')).length,
+    `${foundKinds.length} of ${found.length} found, ${none} for no match`,
+  );
   await nav('On-call');
   await sleep(500);
   await shot('oncall-autoack');
