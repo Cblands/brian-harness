@@ -82,8 +82,9 @@ limits you may run into. Each entry was checked against the code. Planned featur
 - **The audit log page shows the newest 200 rows, without search.** **Settings › Autonomy**
   lists them; anything older, or a search, means opening the `audit_log` table in the database
   with a SQLite tool. A row holds an action's stored fields in one line, cut at 300 characters.
-- **Mutes last a week.** A pull request, a repository or an author can be muted for a week and
-  unmuted in **Settings › GitHub**. There is no other duration.
+- **A mute starts at a week.** The menu on a pull request mutes it, its repository or its author
+  for a week. Another length (a day, a month, until unmuted) is set afterwards in
+  **Settings › GitHub › Muted**; there is no custom end date.
 - **Placeholder task kinds.** `slack.post`, `gmail.label`, `gmail.send`, `jira.comment` and
   `jira.transition` appear in **Settings › Autonomy**, but nothing uses them yet.
 

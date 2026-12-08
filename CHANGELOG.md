@@ -12,6 +12,11 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
 - **A finding's text stays in its cell of a report's table**: a bar in the text was escaped but a
   backslash was not, so a finding could be written to spill into the next column.
 
+### Added
+- **A mute can last a day, a month, or until you unmute it**: the menu on a pull request still
+  mutes for a week, and each mute in **Settings › GitHub › Muted** now has a choice that gives it
+  another length, counted from when you choose it.
+
 ### Fixed
 - **Rootly queries read a quoted value after its field**: `teams:"Platform Team"` was split at the
   space unless a space followed the colon.

@@ -381,6 +381,27 @@ export async function inboxTiers({ app, page, invoke, shot, nav, tab, trayTitle,
   await page.locator('[data-testid="inbox-tiers"] tr[data-kind="pr_merged"]').getByRole('radio', { name: 'Activity' }).click();
   await sleep(300);
   await shot('settings-inbox-tiers');
+  // The mute made from the PR's Actions menu above lasts a week; its row here gives it another length.
+  const muteRow = page.locator('[data-testid="mutes"] [data-mute="pr:acme/web#40"]');
+  const weekLong = (await invoke('mutes:list')).find((m) => m.value === 'acme/web#40');
+  await muteRow.getByLabel('How long to mute acme/web#40').selectOption({ label: 'until unmuted' });
+  await sleep(400);
+  const open = (await invoke('mutes:list')).filter((m) => m.value === 'acme/web#40');
+  await muteRow.getByLabel('How long to mute acme/web#40').selectOption({ label: 'for a day' });
+  await sleep(400);
+  const dayLong = (await invoke('mutes:list')).filter((m) => m.value === 'acme/web#40');
+  const days = (m) => (m?.until ? (m.until - Date.now()) / 86_400_000 : null);
+  check(
+    'Settings › GitHub › Muted changes how long a mute lasts: a week from the menu, then until unmuted, then a day (one mute throughout)',
+    days(weekLong) > 6.9 &&
+      days(weekLong) <= 7 &&
+      open.length === 1 &&
+      open[0].until === null &&
+      dayLong.length === 1 &&
+      days(dayLong[0]) > 0.9 &&
+      days(dayLong[0]) <= 1,
+    `${days(weekLong)} ${JSON.stringify(open)} ${JSON.stringify(dayLong)}`,
+  );
   sync();
 }
 

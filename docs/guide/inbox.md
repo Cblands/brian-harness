@@ -112,7 +112,11 @@ To quieten one source without changing a tier, open a pull request's **Actions**
 tab and choose **Mute this PR for a week**, **Mute &lt;repo&gt; for a week** or
 **Mute @&lt;author&gt; for a week**. Events from a muted pull request, repository or author go to
 Activity only: no badge and no banner. Muting also moves the open attention rows that already
-exist. **Settings › GitHub › Muted** lists current mutes with an **Unmute** button.
+exist.
+
+**Settings › GitHub › Muted** lists current mutes. Each has an **Unmute** button and a
+**Mute from now…** choice that gives it another length: a day, a week, a month, or until you
+unmute it. The new length counts from the moment you choose it.
 
 ## Quiet hours
 

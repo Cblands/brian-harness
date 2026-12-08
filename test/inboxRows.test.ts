@@ -159,6 +159,12 @@ describe('mutes and quiet hours', () => {
     expect(repos.mutes.matches({ prId: 'acme/noise#2', repo: 'acme/noise', author: 'bob' })).toBe(true);
     expect(repos.mutes.matches({ prId: 'acme/noise#2', repo: 'acme/noise', author: 'bob' }, now + 120_000)).toBe(false);
     expect(repos.mutes.matches({ prId: 'acme/web#3', repo: 'acme/web', author: 'bob' })).toBe(false);
+    // Muting the same thing again gives the one mute a new end: a month, or none.
+    repos.mutes.add('repo', 'acme/noise', now + 30 * 86_400_000);
+    expect(repos.mutes.matches({ prId: 'acme/noise#2', repo: 'acme/noise', author: 'bob' }, now + 29 * 86_400_000)).toBe(true);
+    repos.mutes.add('repo', 'acme/noise', null);
+    expect(repos.mutes.matches({ prId: 'acme/noise#2', repo: 'acme/noise', author: 'bob' }, now + 3650 * 86_400_000)).toBe(true);
+    expect(repos.mutes.list().filter((m) => m.value === 'acme/noise')).toEqual([expect.objectContaining({ kind: 'repo', until: null })]);
     repos.notifications.create({
       sourceKind: 'pr_ci_failed',
       sourceId: 'acme/web#3',

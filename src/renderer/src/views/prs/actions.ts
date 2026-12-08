@@ -1,16 +1,17 @@
+import { DEFAULT_MUTE_DAYS } from '@shared/mutes';
 import type { PrListItem } from '@shared/types';
 import { api } from '../../api';
 import { levelOf, useData } from '../../stores/data';
 import { canWrite } from '../Autonomy';
 import type { MenuItem } from './shared';
 
-/** Mute this PR, its repo or its author for a week (its future events go to Activity). */
+/** Mute this PR, its repo or its author for a week (its future events go to Activity). Settings › GitHub › Muted changes how long. */
 export function muteItems(p: PrListItem): MenuItem[] {
   const { notify, showError } = useData.getState();
   const mute = (kind: 'pr' | 'repo' | 'author', value: string, label: string) =>
     api
-      .invoke('mutes:add', { kind, value, days: 7 })
-      .then(() => notify(`Muted ${label} for a week`))
+      .invoke('mutes:add', { kind, value, days: DEFAULT_MUTE_DAYS })
+      .then(() => notify(`Muted ${label} for a week (Settings › GitHub › Muted changes how long)`))
       .catch(showError);
   return [
     'sep',
