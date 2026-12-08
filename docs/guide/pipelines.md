@@ -164,7 +164,9 @@ marked as proposed by a pipeline.
   provider from the stage before when an enabled account allows it, otherwise on a different
   model. The stage run records how its model was chosen.
 - **Budget**: a run pauses once its recorded model spend reaches the pipeline's limit. The limit
-  is checked between stages, so one stage can go over it. By default there is no limit. To let a
+  is checked before each stage and before each pass of a review stage; a model run that has
+  started is not interrupted, so a run can go over by the cost of one. While a run is at its
+  budget, a new review comment starts no comments pass. By default there is no limit. To let a
   paused run go on, raise the budget in the pipeline (or clear it), then **Resume**; stages that
   finished are not run again.
 

@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { STAGE_WRITES, defaultStages, effectiveStageLevel, stageCap, type PipelineStage } from '@shared/pipelines';
-import type { Account, PrRow, StreamEvent } from '@shared/types';
+import type { BrianEvent } from '@shared/agents';
+import type { Account, PrRow, ReviewThread, StreamEvent } from '@shared/types';
 import { Proposals } from '../src/main/autonomy/proposals';
 import { registerGitHubExecutors } from '../src/main/github/actions';
 import { WorktreeAgent } from '../src/main/code/worktreeAgent';
@@ -170,8 +171,9 @@ class FakeGh extends GhClient {
   override async failedRunLog(_repo: string, id: string) {
     return `run ${id}: test.sh failed`;
   }
+  threads: ReviewThread[] = [];
   override async unresolvedThreads() {
-    return [];
+    return this.threads;
   }
 }
 
@@ -251,13 +253,31 @@ function setup(name: string, opts: { test?: string; maxFixCycles?: number; stage
     prActions: prActions as never,
     pipeline: { push: (id, sha, ctx) => ref.engine!.push(id, sha, ctx), prIdOfStageRun: (id) => ref.engine?.prIdOfStageRun(id) ?? null },
   });
+  // Comment reviews are not wired. What a test may ask is whether one was started.
+  const commentStarts: string[] = [];
+  const commentReviewer = {
+    start: (prId: string) => {
+      commentStarts.push(prId);
+      throw new Error('not wired');
+    },
+  };
+  const listeners: ((e: BrianEvent) => void)[] = [];
+  const bus = {
+    on: (fn: (e: BrianEvent) => void) => {
+      listeners.push(fn);
+      return () => {};
+    },
+  };
+  const newComment = () =>
+    listeners.forEach((fn) => fn({ name: 'pr.new_comment', at: Date.now(), key: `c${Date.now()}`, title: 'A comment', payload: { prId: 'o/r#7' } }));
   const make = () =>
     new PipelineEngine({
       repos,
       gh,
       orchestrator,
       worktree,
-      commentReviewer: unused as never,
+      commentReviewer: commentReviewer as never,
+      bus,
       prActions,
       proposals,
       jobs,
@@ -269,7 +289,25 @@ function setup(name: string, opts: { test?: string; maxFixCycles?: number; stage
       ciPollMs: 10,
     });
   ref.engine = make();
-  return { db, repos, origin, checkout, claude, gh, agentTools, proposals, jobs, acct, ref, make, merged, mergedAt, events: (k: string) => eventCount(db, k) };
+  return {
+    db,
+    repos,
+    origin,
+    checkout,
+    claude,
+    gh,
+    agentTools,
+    proposals,
+    jobs,
+    acct,
+    ref,
+    make,
+    merged,
+    mergedAt,
+    commentStarts,
+    newComment,
+    events: (k: string) => eventCount(db, k),
+  };
 }
 
 const status = (repos: Repos, id: string) => repos.pipelineRuns.get(id)!.status;
@@ -564,6 +602,70 @@ describe('PipelineEngine', { timeout: 30_000 }, () => {
     expect(overBudget({ repos }, run.id)).toMatch(/^Budget reached: \$0\.03 of \$0\.01/);
     repos.pipelines.update(repos.pipelines.getDefault().id, { budgetUsd: null });
     expect(overBudget({ repos }, run.id)).toBeNull();
+  });
+
+  it('checks the budget before each pass of a review stage, and Resume continues with the pass it stopped before', async () => {
+    const s = setup('budget-pass');
+    const { repos } = s;
+    repos.autonomy.set('github.push', 'act_with_approval');
+    // One cent is spent by the reviewer pass. The validator pass of the same stage must not start.
+    repos.pipelines.update(repos.pipelines.getDefault().id, { budgetUsd: 0.01 });
+    const run = s.ref.engine!.startRun('o/r#7', null);
+    await poll(() => status(repos, run.id), 'paused');
+    expect(repos.pipelineRuns.get(run.id)).toMatchObject({
+      currentStage: 0,
+      costUsd: 0.01,
+      waitReason: 'Budget reached: $0.01 of $0.01. Raise it in the pipeline, then Resume.',
+    });
+    expect(s.claude.calls.map((c) => c.role)).toEqual(['reviewer']);
+    expect(repos.stageRuns.forRun(run.id).map((x) => [x.stageKind, x.pass, x.status])).toEqual([['review', 1, 'done']]);
+    // No checkout of the pull request is left behind by the pause.
+    expect(repos.stageRuns.forRun(run.id).every((x) => !x.worktreePath || !existsSync(x.worktreePath))).toBe(true);
+
+    repos.pipelines.update(repos.pipelines.getDefault().id, { budgetUsd: 1 });
+    s.ref.engine!.resume(run.id);
+    await poll(() => status(repos, run.id), 'waiting_approval');
+    // The reviewer is not asked again: its findings are validated, then fixed.
+    expect(s.claude.calls.map((c) => c.role)).toEqual(['reviewer', 'validator', 'apply']);
+    expect(repos.stageRuns.forRun(run.id).map((x) => [x.stageKind, x.pass, x.status])).toEqual([
+      ['review', 1, 'done'],
+      ['review', 2, 'done'],
+      ['apply', 1, 'waiting'],
+    ]);
+    expect(repos.stageRuns.forRun(run.id)[1]!.findings!.map((f) => [f.id, f.verdict])).toEqual([
+      ['F1', 'confirmed'],
+      ['F2', 'dismissed'],
+    ]);
+  });
+
+  it('starts no comments pass for a new comment while the run is at its budget', async () => {
+    const [review, apply, ci, comments, final, gate] = stages() as [PipelineStage, PipelineStage, PipelineStage, PipelineStage, PipelineStage, PipelineStage];
+    // Comments first, so that the stage is behind the run when the run pauses in its review.
+    const s = setup('budget-comment', { stages: [comments, review, apply, ci, final, gate] });
+    const { repos } = s;
+    repos.pipelines.update(repos.pipelines.getDefault().id, { budgetUsd: 0.01 });
+    await s.ref.engine!.start();
+    const run = s.ref.engine!.startRun('o/r#7', null);
+    await poll(() => status(repos, run.id), 'paused');
+    expect(repos.pipelineRuns.get(run.id)).toMatchObject({ currentStage: 1, waitReason: expect.stringMatching(/^Budget reached/) });
+
+    s.gh.threads = [
+      { id: 'PRRT_1', path: 'calc.sh', line: 1, isOutdated: false, diffHunk: null, comments: [{ author: 'erin', body: 'Why?', createdAt: 1, url: null }] },
+    ];
+    s.newComment();
+    await new Promise((r) => setTimeout(r, 150));
+    expect(s.commentStarts).toEqual([]);
+    expect(
+      repos.stageRuns
+        .forRun(run.id)
+        .filter((x) => x.stageKind === 'comments')
+        .map((x) => x.status),
+    ).toEqual(['skipped']);
+    // The same comment once there is money again: the pass starts.
+    repos.pipelines.update(repos.pipelines.getDefault().id, { budgetUsd: 1 });
+    s.newComment();
+    await poll(() => s.commentStarts.length, 1);
+    s.ref.engine!.stopListening();
   });
 
   it('turns a CI failure into a fix cycle with the failing logs', async () => {

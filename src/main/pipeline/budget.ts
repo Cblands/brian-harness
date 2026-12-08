@@ -2,7 +2,9 @@ import type { PipelineEngineDeps } from './types';
 
 /**
  * Why a run may not start another model run: its recorded spend has reached its pipeline's budget.
- * Null while there is room, or no budget.
+ * Null while there is room, or no budget. Asked before each stage, before each pass of a review
+ * stage and before a comments pass that a new comment starts. A model run that has begun is not
+ * interrupted, so a run can go over by the cost of one.
  *
  * Both numbers are read when asked. The spend, because a stage adds to it while it runs. The
  * budget, from the pipeline as it is now and not from the copy the run took when it started: the

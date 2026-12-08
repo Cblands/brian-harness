@@ -498,7 +498,9 @@ The brief was written on 2026-09-29 and the feature built by 2026-10-01.
   tests, so they start another round. New findings from the last pass of the first review stay
   unvalidated and are not fixed.
 - **A running pipeline keeps the definition it started with.** The pipeline is copied into the run
-  at Start, so editing a pipeline never changes a run in progress.
+  at Start, so editing a pipeline never changes the stages of a run in progress. The budget is
+  the exception: it is read from the pipeline as it is now, because raising it is how a run that
+  paused at its budget is let go on.
 - **Runs survive a restart.** On launch, a run that was in progress re-enters its current stage.
 - **The final gate proposes the merge only when GitHub reports the PR mergeable.** Otherwise the
   user merges from the PR row. "Done" ends the run without merging.

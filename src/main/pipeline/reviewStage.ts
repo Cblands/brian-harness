@@ -9,6 +9,7 @@ import { readGitHubSettings } from '../github/monitor';
 import { buildReviewPrompt, parseReviewDraft } from '../github/reviewPrompt';
 import { REVIEW_PERSONA_KEY } from '../github/reviews';
 import { checkoutPrHead, removeWorktree, type PrCheckout } from '../github/workspace';
+import { overBudget } from './budget';
 import { buildValidatorPrompt, confirmedOf, findingsFromDraft, findingsTable, parseValidation, runHow } from './findings';
 import { chooseFor, modelPass, passMode, personaText, type PassMode } from './modelPass';
 import { applyIndex, loopBack, stageRunsOf } from './runState';
@@ -43,6 +44,9 @@ export async function reviewStage(deps: PipelineEngineDeps, checkouts: Map<strin
     for (let pass = prior.length + 1; pass <= maxPasses; pass++) {
       const reviewer = pass === 1 && !validatorOnly;
       if (!reviewer && p.stopWhenNoNewConfirmed !== false && added === 0 && pass > 1) break;
+      // The passes before this one have been paid for. Resume continues from here: finished passes are not repeated.
+      const spent = overBudget(deps, run.id);
+      if (spent) return { type: 'pause', reason: spent };
       const cfg = p.passes?.[pass - 1];
       const choice = chooseFor(
         deps,

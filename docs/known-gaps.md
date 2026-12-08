@@ -124,7 +124,9 @@ limits you may run into. Each entry was checked against the code. Planned featur
   and a local git remote, not on a real GitHub pull request.
 - **Stage skills and extra tools reach only passes on API-key accounts.** Passes on Claude Code
   and Codex ignore them.
-- **The budget is checked between stages,** so one stage can overshoot it.
+- **A pipeline's budget is checked before a model run, not during one.** That is before each
+  stage and before each pass of a review stage. A model run that has started is not interrupted,
+  so a run can overshoot by the cost of one: one review pass, one fix, or one comment review.
 - **An answer that cannot be parsed pauses the run.** This applies to reviewer and validator
   passes. **Resume** tries again.
 - **A fix is committed untested when the repository has no test command.** The lint command's

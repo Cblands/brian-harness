@@ -224,6 +224,8 @@ export class PipelineEngine {
         const index = run.pipeline.stages.findIndex((s) => s.kind === 'comments');
         if (index < 0 || index > run.currentStage) return;
         if (repos.stageRuns.forRun(run.id).some((s) => s.stageKind === 'comments' && s.status === 'running')) return;
+        // A run that has spent its budget starts no model run for a comment either. The comment stays in the Inbox.
+        if (overBudget(this.deps, run.id)) return;
         const pr = repos.prs.get(prId);
         if (pr) void commentsStage(this.deps, { run, pr, stage: run.pipeline.stages[index]!, index }, true).catch(() => {});
       }

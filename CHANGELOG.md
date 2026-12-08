@@ -20,6 +20,13 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   newest 200 rows and nothing else. A search box now keeps the rows that hold every word you
   type, looking through the whole log, and **Older rows** pages back as far as the log goes.
 
+### Changed
+- **A pipeline's budget is checked before each pass, not only between stages**: a review stage
+  with several passes ran them all once it had started, however much the first had spent. It now
+  pauses before the next pass, and Resume continues from that pass. A new review comment no
+  longer starts a comments pass on a run that is at its budget. A model run that has started is
+  still not interrupted.
+
 ### Fixed
 - **A pipeline run paused at its budget can be resumed**: the pause said to raise the budget in
   the pipeline and then Resume, but a run checked the copy of the pipeline it took when it
