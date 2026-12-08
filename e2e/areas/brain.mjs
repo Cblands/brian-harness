@@ -208,7 +208,8 @@ export async function brain({ outDir, launch, mock }) {
     await nav('Settings');
     await tab('Brain');
     await sleep(300);
-    await page.getByRole('checkbox', { name: 'Digests: agent' }).uncheck();
+    // A click, not uncheck(): the box changes when the saved settings come back, and uncheck() looks before that on a busy machine.
+    await page.getByRole('checkbox', { name: 'Digests: agent' }).click();
     await sleep(300);
     const sb = await invoke('brain:setSettings', { consolidationCron: '45 2 * * *', consolidationBudgetUsd: 0.5 });
     const consAgent = (await invoke('agents:list')).find((a) => a.action === 'consolidate');
