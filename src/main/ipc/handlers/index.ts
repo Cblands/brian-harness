@@ -15,6 +15,7 @@ import { githubHandlers } from './github';
 import { createHelpers } from './helpers';
 import { inboxHandlers } from './inbox';
 import { investigationsHandlers } from './investigations';
+import { issuesHandlers } from './issues';
 import { mcpHandlers } from './mcp';
 import { metricsHandlers } from './metrics';
 import { modelsHandlers } from './models';
@@ -57,6 +58,7 @@ export function createHandlers(d: HandlerDeps): Handlers {
     ...githubHandlers(d),
     ...inboxHandlers(d),
     ...investigationsHandlers(d),
+    ...issuesHandlers(d),
     ...mcpHandlers(d),
     ...metricsHandlers(d),
     ...modelsHandlers(d),

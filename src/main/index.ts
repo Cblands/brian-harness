@@ -186,7 +186,7 @@ app.whenReady().then(() => {
     onCallMonitor: oncall.onCallMonitor,
     discussionsRef,
   });
-  wireIssues({ core, gh, worktreeAgent, jobs, proposals, notifier, inbox, github: prs.github, issueWorkerRef });
+  const issues = wireIssues({ core, gh, worktreeAgent, jobs, proposals, notifier, inbox, github: prs.github, issueWorkerRef });
   const catalog = wireModelCatalog({ core, notifier });
   const retention = wireRetention({ core });
   const setup = wireSetup({
@@ -237,6 +237,7 @@ app.whenReady().then(() => {
     agents,
     pipeline,
     oncall,
+    issues,
     discussions,
     setup,
   });

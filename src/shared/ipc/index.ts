@@ -13,6 +13,7 @@ import { digestsRequests, type DigestsResponses } from './digests';
 import { discussionsRequests, type DiscussionsPushes, type DiscussionsResponses } from './discussions';
 import { githubRequests, type GithubResponses } from './github';
 import { inboxRequests, type InboxPushes, type InboxResponses } from './inbox';
+import { issuesRequests, type IssuesPushes, type IssuesResponses } from './issues';
 import { investigationsRequests, type InvestigationsResponses } from './investigations';
 import { mcpRequests, type McpPushes, type McpResponses } from './mcp';
 import { metricsRequests, type MetricsResponses } from './metrics';
@@ -52,6 +53,7 @@ export const requestSchemas = {
   ...githubRequests,
   ...inboxRequests,
   ...investigationsRequests,
+  ...issuesRequests,
   ...mcpRequests,
   ...metricsRequests,
   ...modelsRequests,
@@ -91,6 +93,7 @@ export interface InvokeResponses
     GithubResponses,
     InboxResponses,
     InvestigationsResponses,
+    IssuesResponses,
     McpResponses,
     MetricsResponses,
     ModelsResponses,
@@ -140,6 +143,7 @@ type _ContractChecks = Distinct<
       Area<typeof githubRequests, GithubResponses>,
       Area<typeof inboxRequests, InboxResponses>,
       Area<typeof investigationsRequests, InvestigationsResponses>,
+      Area<typeof issuesRequests, IssuesResponses>,
       Area<typeof mcpRequests, McpResponses>,
       Area<typeof metricsRequests, MetricsResponses>,
       Area<typeof modelsRequests, ModelsResponses>,
@@ -172,6 +176,7 @@ export interface PushPayloads
     ChatPushes,
     DiscussionsPushes,
     InboxPushes,
+    IssuesPushes,
     McpPushes,
     ModelsPushes,
     OncallPushes,

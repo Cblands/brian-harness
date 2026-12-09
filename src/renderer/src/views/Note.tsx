@@ -15,6 +15,8 @@ const KIND_LABEL: Record<string, string> = {
   investigation: 'Investigation',
   fix_plan: 'Fix plan',
   fix_report: 'Fix report',
+  issue_plan: 'Issue plan',
+  issue_report: 'Issue work report',
 };
 
 /** Notes an agent wrote: they can be discussed with it (person/service/decision notes are yours). */
@@ -45,6 +47,11 @@ export function NoteView({ id }: { id: string }) {
         {alertId && (
           <button className="link" onClick={() => navigate({ view: 'oncall', alertId })}>
             ← On-call
+          </button>
+        )}
+        {note.kind.startsWith('issue_') && (
+          <button className="link" onClick={() => navigate({ view: 'issues' })}>
+            ← Issues
           </button>
         )}
         <span className="spacer" />

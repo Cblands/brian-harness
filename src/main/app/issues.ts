@@ -24,7 +24,7 @@ export function wireIssues(d: {
   /** The proposals queue is built first and tells the worker when one of its pull requests is decided. */
   issueWorkerRef: Ref<IssueWorker>;
 }): IssueWorker {
-  const { repos, userDataDir, tracker } = d.core;
+  const { repos, userDataDir, tracker, push } = d.core;
   const { gh, worktreeAgent, jobs, proposals, notifier, inbox, github, issueWorkerRef } = d;
 
   const worker = (issueWorkerRef.current = new IssueWorker({
@@ -36,7 +36,10 @@ export function wireIssues(d: {
     notifier,
     userDataDir,
     tracker,
-    onChanged: () => inbox.changed(true),
+    onChanged: () => {
+      push.send('issues:changed', undefined);
+      inbox.changed(true);
+    },
     afterOpen: () => void github.poll({ manual: true }).catch(() => {}),
   }));
   void worker.recover().catch((e) => console.error('issue work: recovery failed', e));

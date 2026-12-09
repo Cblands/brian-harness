@@ -4,6 +4,7 @@ import type { InvokeResponse } from '@shared/ipc';
 import { api, formatRelative } from '../api';
 import { levelOf, useData } from '../stores/data';
 import { HowTo } from '../components/HowTo';
+import { IssueWorkCard } from './settings/IssueWorkCard';
 
 /** Settings › Repos: repositories Brian works in, their commands and pipeline. */
 export function ReposPanel() {
@@ -64,6 +65,7 @@ export function ReposPanel() {
         </div>
       )}
       <AutoRepos onChanged={load} />
+      <IssueWorkCard />
       <div className="row">
         <input aria-label="Repository" placeholder="owner/repo" value={slug} onChange={(e) => setSlug(e.target.value)} style={{ width: 260 }} />
         <button

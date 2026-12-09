@@ -25,6 +25,7 @@ const PUSH_CHANNEL_SET: Record<PushChannel, true> = {
   'oncall:changed': true,
   'oncall:polled': true,
   'discussions:changed': true,
+  'issues:changed': true,
 };
 const PUSH_CHANNELS = Object.keys(PUSH_CHANNEL_SET) as PushChannel[];
 

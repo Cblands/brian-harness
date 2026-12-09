@@ -5,6 +5,7 @@ import type { Consolidator } from '../brain/consolidation';
 import type { Digests } from '../brain/digests';
 import type { Orchestrator } from '../chat/orchestrator';
 import type { Discussions } from '../discussions/discussions';
+import type { IssueWorker } from '../issues/issueWorker';
 import type { GitHubWrites } from '../github/actions';
 import type { GhClient } from '../github/client';
 import type { ReviewThreads } from '../github/reviewThreads';
@@ -67,6 +68,7 @@ export interface IpcDeps {
   agents: AgentsWiring;
   pipeline: PipelineEngine;
   oncall: OnCallWiring;
+  issues: IssueWorker;
   discussions: Discussions;
   setup: SetupWiring;
 }
@@ -166,6 +168,7 @@ export function wireIpc(d: IpcDeps): void {
       runbooks,
       investigator,
       discussions,
+      issues: d.issues,
       reviewThreads,
       fixer: {
         plan: (id: string) => fixerRef.current!.plan(id, 'manual').fix,

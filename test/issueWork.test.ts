@@ -169,6 +169,8 @@ function setup(name: string, opts: Opts = {}) {
   const worker = (ref.worker = make());
   const waiting = () => repos.proposals.list({ status: 'proposed' }).filter((p) => p.taskKind === 'github.open_pr');
   const worktrees = () => sh(checkout, 'worktree', 'list').trim().split('\n').length - 1;
+  /** The folders issue work has left under the data folder. */
+  const folders = () => (existsSync(join(userDataDir, 'worktrees')) ? readdirSync(join(userDataDir, 'worktrees')) : []);
   return {
     db,
     repos,
@@ -183,6 +185,7 @@ function setup(name: string, opts: Opts = {}) {
     rows,
     waiting,
     worktrees,
+    folders,
     fail,
     read,
     hold,
@@ -352,7 +355,7 @@ describe('issue work (real git, scripted agents)', () => {
     expect(audit.every((x) => (x.action as { issue: string }).issue === 'acme/web#12')).toBe(true);
     expect(s.worktrees()).toBe(0);
     expect(repos.issueWork.paths(planned.id)).toEqual({ worktree: null, repoPath: null });
-    expect(existsSync(join(s.userDataDir, 'worktrees')) ? readdirSync(join(s.userDataDir, 'worktrees')) : []).toEqual([]);
+    expect(s.folders()).toEqual([]);
     expect(s.opened.polls).toBe(1);
     expect([s.db ? eventCount(s.db, 'ticket_picked_up') : 0, eventCount(s.db, 'pr_opened')]).toEqual([1, 1]);
     // An approval the user clicked needs no "Done" row.
@@ -367,7 +370,7 @@ describe('issue work (real git, scripted agents)', () => {
     expect(s.repos.brainNotes.get(failed.reportNoteId!)!.body).toContain('Not committed: the tests fail with the change.');
     expect(s.waiting()).toEqual([]);
     expect(branches(s.origin)).toEqual(['main']);
-    expect(s.worktrees()).toBe(0);
+    expect([s.worktrees(), s.folders()]).toEqual([0, []]);
     expect(s.rows.at(-1)).toMatchObject({ sourceKind: 'issue_work_ended', title: 'Issue work failed: acme/web#12 Totals are wrong for a refund' });
     // Trying again runs the coding agent again, not the planner.
     const again = await s.worker.implement(planned.id).done;
@@ -401,6 +404,7 @@ describe('issue work (real git, scripted agents)', () => {
       { sourceKind: 'issue_plan', title: 'No plan: acme/web#12 Totals are wrong for a refund', body: 'Which page shows the wrong total?' },
     ]);
     expect(() => s.worker.implement(work.id)).toThrow('This work has no plan to implement');
+    expect(s.folders()).toEqual([]);
 
     const bad = setup('badplan', { plan: 'I think total.conf is wrong.' });
     const none = await (await bad.worker.start({ repo: 'acme/web', number: 12 }, 'manual')).done;

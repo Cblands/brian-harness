@@ -34,7 +34,18 @@ export function chunkText(text: string, maxTokens = CHUNK_TOKENS, overlapTokens 
  * Notes that are mostly about source code. Their `name: value` pairs are code (`password: string`),
  * so only tokens with a known shape are replaced in them; every other note gets the full redaction.
  */
-const CODE_NOTE_KINDS = new Set(['review', 'validation', 'apply_report', 'comment_review', 'conflict_resolution', 'fix_plan', 'fix_report', 'exemplar']);
+const CODE_NOTE_KINDS = new Set([
+  'review',
+  'validation',
+  'apply_report',
+  'comment_review',
+  'conflict_resolution',
+  'fix_plan',
+  'fix_report',
+  'issue_plan',
+  'issue_report',
+  'exemplar',
+]);
 
 /** A note's text with secret-looking strings replaced, for storing a model's note and for sending any note on. */
 export function redactNote(kind: string, text: string): string {

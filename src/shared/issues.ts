@@ -1,3 +1,5 @@
+import type { ActionProposal } from './types';
+
 /** One comment on an issue, as GitHub returned it. Text from outside. */
 export interface IssueComment {
   author: string | null;
@@ -100,6 +102,13 @@ export interface IssueWork {
   costUsd: number;
   createdAt: number;
   updatedAt: number;
+}
+
+/** One piece of work as its page shows it. */
+export interface IssueWorkDetail {
+  work: IssueWork;
+  /** The proposal to open its pull request, while that waits for a decision. */
+  proposal: ActionProposal | null;
 }
 
 export interface IssueWorkSettings {

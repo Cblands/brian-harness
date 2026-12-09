@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { rm } from 'node:fs/promises';
+import { rm, rmdir } from 'node:fs/promises';
 import { z } from 'zod';
 import { issueBranchName, issueRef, issueWorkRunning, type IssuePlan, type IssueStub, type IssueWork, type IssueWorkSettings } from '@shared/issues';
 import type { Account, ActionProposal } from '@shared/types';
@@ -231,9 +231,17 @@ export class IssueWorker {
     } finally {
       if (made) await worktree.remove(made.repoPath, made.worktree).catch(() => {});
       await rm(dest, { recursive: true, force: true }).catch(() => {});
+      await this.tidy(work.id);
     }
     const plan = planned.plan!;
-    if (plan.doable && this.settings().implementAfterPlan && this.canOpen()) return this.implement(work.id).done;
+    if (plan.doable && this.settings().implementAfterPlan && this.canOpen()) {
+      try {
+        return await this.implement(work.id).done;
+      } catch (e) {
+        // It could not start (no account any more, say): the plan waits for a click like any other.
+        console.error('issue work: could not go on to implement', e);
+      }
+    }
     this.deps.notifier.notify({
       sourceKind: ROW.plan,
       sourceId: work.id,
@@ -373,6 +381,7 @@ export class IssueWorker {
       return end(kept ? { errorText: msg } : { status: 'failed', errorText: msg }, msg);
     } finally {
       if (made && !kept) await worktree.remove(made.repoPath, made.worktree).catch(() => {});
+      if (!kept) await this.tidy(work.id);
     }
   }
 
@@ -515,6 +524,11 @@ export class IssueWorker {
 
   private folder(workId: string): string {
     return join(this.deps.userDataDir, 'worktrees', `issue-${workId.slice(-8).toLowerCase()}`);
+  }
+
+  /** Removes the work's folder once nothing is in it (rmdir refuses a folder that still holds a worktree). */
+  private async tidy(workId: string): Promise<void> {
+    await rmdir(this.folder(workId)).catch(() => {});
   }
 
   /** An Inbox row for work that ended without the user watching. */

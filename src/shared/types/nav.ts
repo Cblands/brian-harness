@@ -20,6 +20,7 @@ export const NAV_VIEWS = [
   'processes',
   'search',
   'oncall',
+  'issues',
 ] as const satisfies readonly NavTarget['view'][];
 
 export type NavTarget =

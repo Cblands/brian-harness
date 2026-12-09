@@ -22,6 +22,7 @@ import { PrReviewView } from './views/PrReview';
 import { PrsView } from './views/Prs';
 import { UsageView } from './views/Usage';
 import { OnCallView } from './views/OnCall';
+import { IssuesView } from './views/Issues';
 import { BrainView } from './views/Brain';
 import { OnboardingView } from './views/Onboarding';
 import { api } from './api';
@@ -31,6 +32,7 @@ const NAV: { view: NavTarget['view']; label: string }[] = [
   { view: 'chat', label: 'Chat' },
   { view: 'agents', label: 'Agents' },
   { view: 'prs', label: 'PRs' },
+  { view: 'issues', label: 'Issues' },
   { view: 'oncall', label: 'On-call' },
   { view: 'processes', label: 'Processes' },
   { view: 'brain', label: 'Brain' },
@@ -183,6 +185,7 @@ function Shell() {
         {view.view === 'personas' && <PersonasView />}
         {view.view === 'agents' && <AgentsView focusId={view.agentId} />}
         {view.view === 'oncall' && <OnCallView focusId={view.alertId} />}
+        {view.view === 'issues' && <IssuesView focusId={view.workId} />}
       </main>
       {statusbar}
       {toastEl}

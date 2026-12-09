@@ -25,6 +25,7 @@ import type { GitHubPrMonitor } from '../../github/monitor';
 import type { ReviewThreads } from '../../github/reviewThreads';
 import type { PrReviewer } from '../../github/reviews';
 import type { Inbox } from '../../inbox/inbox';
+import type { IssueWorker } from '../../issues/issueWorker';
 import type { Jobs } from '../../jobs/jobs';
 import type { McpClients } from '../../mcp/client';
 import type { Tracker } from '../../metrics/metrics';
@@ -102,6 +103,8 @@ export interface HandlerDeps {
   reviewThreads: ReviewThreads;
   discussions: Pick<Discussions, 'open' | 'find' | 'forConversation' | 'updateFindings' | 'beforeTurn'>;
   fixer: { plan(alertId: string): AlertFix; openPrs(fixId: string, only: string[] | null): AlertFix };
+  /** Code work that starts from a GitHub issue. */
+  issues: IssueWorker;
   pickFiles(filters: { name: string; extensions: string[] }[]): Promise<string[]>;
   /** Danger zone: marker + restart, and the lighter clears with their side effects. */
   requestReset(): void;
