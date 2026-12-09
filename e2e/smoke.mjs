@@ -27,6 +27,7 @@ import { metrics } from './areas/metrics.mjs';
 import { modelCatalogue, writeTestPriceBundle } from './areas/model-catalogue.mjs';
 import { firstAlerts, offCallAndAutoAck } from './areas/on-call-alerts.mjs';
 import { burstAndStorm, reopenedIncident } from './areas/on-call-incidents.mjs';
+import { issues } from './areas/issues.mjs';
 import { oncallLive } from './areas/on-call-live.mjs';
 import { oncallProviders } from './areas/on-call-providers.mjs';
 import { alertDrawer, expiredLoginAndSettings } from './areas/on-call-view.mjs';
@@ -68,6 +69,8 @@ const flags = {
   pipeline: has('--pipeline') || has('--gh-events'),
   // On-call against e2e/fakes/fake-opsgenie.mjs, fake-aws.mjs and fake-newrelic.mjs.
   oncall: has('--oncall'),
+  // Code work from a GitHub issue, against the fake gh, a local git origin and a scripted Claude Code.
+  issues: has('--issues'),
   // The whole setup wizard: skips, resuming after a quit, and its model, GitHub and logs tests.
   onboarding: has('--onboarding'),
   // Full reset in its own profile: the dialogs, the restart into an emptied folder, a foreign marker refused.
@@ -179,6 +182,7 @@ if (flags.oncall) {
   if (flags.live) await oncallLive({ ...ctx, ...world });
   world.close();
 }
+if (flags.issues) await issues(ctx);
 if (flags.onboarding) await onboarding(ctx);
 if (flags.reset) await reset(ctx);
 if (flags.hostile) await hostileContent(ctx);

@@ -102,6 +102,24 @@ else if (args[0] === 'api' && /^orgs\/[^/]+\/teams\/[^/]+\/members$/.test(args[1
 } else if (args[0] === 'pr' && args[1] === 'view' && args.includes('headRefOid,statusCheckRollup')) {
   // Checks for the pipeline's CI watch: state.checks[url] = { headRefOid, statusCheckRollup }.
   out(state.checks?.[args[2]] ?? { headRefOid: 'sha1', statusCheckRollup: [] });
+} else if (args[0] === 'issue' && args[1] === 'view') {
+  // gh issue view N --repo R --json …: state.issues = [{ repo, number, title, body, state, url, … }].
+  // As on GitHub, the number of a pull request answers too, with a /pull/ link.
+  const repo = args[args.indexOf('--repo') + 1];
+  const issue = (state.issues ?? []).find((i) => i.repo === repo && String(i.number) === args[2]);
+  if (!issue) {
+    process.stderr.write(`GraphQL: Could not resolve to an issue or pull request with the number of ${args[2]}. (repository.issue)\n`);
+    process.exit(1);
+  }
+  out(issue);
+} else if (args[0] === 'search' && args[1] === 'issues') {
+  // gh search issues --assignee @me --state open --repo R…: the open ones assigned to state.login in those repositories.
+  const repos = args.flatMap((a, i) => (a === '--repo' ? [args[i + 1]] : []));
+  out(
+    (state.issues ?? [])
+      .filter((i) => repos.includes(i.repo) && i.state === 'OPEN' && (i.assignees ?? []).some((a) => a.login === state.login))
+      .map((i) => ({ ...i, repository: { nameWithOwner: i.repo }, isPullRequest: i.url.includes('/pull/') })),
+  );
 } else if (args[0] === 'pr' && args[1] === 'create') {
   // gh pr create --repo R --base B --head H --title T --body-file - [--draft]: recorded in state.createdPrs.
   const opt = (name) => args[args.indexOf(name) + 1];

@@ -135,6 +135,7 @@ combined.
 | `--gh-events` | PR events played through the fake `gh`: inbox rows and tiers, reviews and drafts, posting, comment reviews, review follow-up, discussions, merge and close, the Processes tab, the tools card. Also runs `--pipeline`. | `git`, `claude` (the tools card compares its version). |
 | `--pipeline` | A PR pipeline against the fake `gh` and a local git origin: review, validation with a test run, pauses and Continue, stop, and resuming a run after a restart. | `git`. |
 | `--oncall` | Alerts from the fake on-call server through all three providers; on-call status; investigations that read logs and New Relic; proposals and audit rows; automatic acknowledgement; incidents and the storm limit; expired AWS logins; discussions. | The `aws` command-line tool, version 2.32.14 or newer. |
+| `--issues` | Code work from a GitHub issue, in the window: the fake `gh` serves the issues, a local git origin is the repository, and a scripted Claude Code plans and edits. The Issues tab and what it refuses, a read-only plan, Implement, the proposal and its preview, Approve (the push and the draft PR happen only then), an issue with no plan, a change that fails the tests, the straight-through switch, a changed test file, Discard. | `git`. |
 | `--agent-minutes` | An agent on a literal every-minute schedule. Adds about three minutes. | Nothing extra. |
 | `--hostile` | Content written by an attacker, read by a model that obeys it: a pull request, an alert and its logs, an MCP server and config files. See [The hostile-content checks](#the-hostile-content-checks). | `git`. |
 | `--only` | Leaves out the default suite, so that only the areas named by the other flags run: `npm run smoke -- --only --hostile`. | Nothing extra. |
@@ -152,7 +153,7 @@ missing. This is expected on a machine without the tool; it is not a bug in the 
 
 | Tool | Needed by |
 | --- | --- |
-| `git` | `--gh-events`, `--pipeline`, and `--oncall --live` (the fix checks). |
+| `git` | `--gh-events`, `--pipeline`, `--issues`, and `--oncall --live` (the fix checks). |
 | `claude` | The default suite (logged in), `--gh-events`, and every `--live` and `--github` run. |
 | `codex` | `--live` only. The default suite reads the Codex session log if there is one and passes without it. |
 | `gh` | `--github` only. Everywhere else the fake `gh` is used, or `gh` is deliberately logged out through an empty `GH_CONFIG_DIR`. |
@@ -163,6 +164,7 @@ missing. This is expected on a machine without the tool; it is not a bug in the 
 | File in `e2e/fakes/` | Stands in for | How the app is pointed at it |
 | --- | --- | --- |
 | `fake-gh.mjs` | The GitHub command-line tool. Answers only the `gh` calls Brian makes, from a JSON state file the suite edits between polls. | `BRIAN_GH_BIN`, `BRIAN_FAKE_GH_STATE` |
+| `fake-claude.mjs` | Claude Code as a coding agent. Answers a run from a script chosen by what the prompt contains (a plan as text, or files to write), and records the tools, permissions, prompt and environment Brian gave it. It enforces none of Claude Code's own permissions. | `BRIAN_CLAUDE_BIN`, through a launcher file that names its state file |
 | `fake-opsgenie.mjs` | OpsGenie's alert API, and the same state served as Jira Service Management Operations and as Rootly. | `BRIAN_OPSGENIE_URL`, `BRIAN_ATLASSIAN_URL`, `BRIAN_ROOTLY_URL` |
 | `fake-aws.mjs` | CloudWatch Logs and metrics. Also writes an isolated AWS configuration with one working profile and one expired single sign-on session. | `AWS_ENDPOINT_URL_CLOUDWATCH_LOGS`, `AWS_ENDPOINT_URL_CLOUDWATCH`, `AWS_CONFIG_FILE`, `HOME` |
 | `fake-newrelic.mjs` | New Relic's NerdGraph endpoint. | `BRIAN_NEWRELIC_URL` |
@@ -205,7 +207,7 @@ fixed order: the default suite first, then one block per flag. It holds no check
 | Folder | What is in it |
 | --- | --- |
 | `e2e/areas/` | The checks, one file per feature. A file exports one or more async functions that take a context object. |
-| `e2e/lib/` | The shared harness: `check.mjs` (reporting), `app.mjs` (`launch` and `withApp`), `wait.mjs` (`sleep`, `waitFor`, `waitTurn`), `ipc.mjs` and `ui.mjs` (small helpers), `git.mjs`, and the two scripted worlds, `github-world.mjs` for the fake `gh` and `oncall-world.mjs` for the on-call fakes. |
+| `e2e/lib/` | The shared harness: `check.mjs` (reporting), `app.mjs` (`launch` and `withApp`), `wait.mjs` (`sleep`, `waitFor`, `waitTurn`), `ipc.mjs` and `ui.mjs` (small helpers), `git.mjs`, and the three scripted worlds, `github-world.mjs` for the fake `gh`, `oncall-world.mjs` for the on-call fakes and `issues-world.mjs` for issue work (a git origin, the fake `gh` and the fake Claude Code). |
 | `e2e/fakes/` | The mock model and the fake servers above. |
 | `e2e/perf/` | Scripts that measure, not check. See [Measuring performance](#measuring-performance). |
 
@@ -230,12 +232,13 @@ The areas, in the order they first run:
 | `pipelines.mjs` | A PR pipeline from start to a resumed run. | `--pipeline`, `--gh-events` |
 | `on-call-alerts.mjs`, `on-call-view.mjs`, `on-call-incidents.mjs`, `on-call-providers.mjs` | Alerts, investigations, acknowledgement and on-call status; the On-call view; incidents and the storm limit; JSM Operations and Rootly. | `--oncall` |
 | `on-call-live.mjs` | A real investigation and a fix PR against a local origin. | `--oncall --live` |
+| `issues.mjs` | Code work from an issue: the Issues tab, plan, implement, proposal, the draft PR. | `--issues` |
 | `onboarding.mjs` | The whole setup wizard. | `--onboarding` |
 | `reset.mjs` | Full reset. | `--reset` |
 | `hostile-content.mjs` | A hostile pull request, alert, MCP server and config files, and what got through. | `--hostile` |
 
 There are two kinds of area. One launches its own app and closes it: `brain.mjs`,
-`startup.mjs`, `pipelines.mjs`, `onboarding.mjs`, `reset.mjs`, `hostile-content.mjs`, `github.mjs`,
+`startup.mjs`, `pipelines.mjs`, `issues.mjs`, `onboarding.mjs`, `reset.mjs`, `hostile-content.mjs`, `github.mjs`,
 `on-call-live.mjs` and the import half of `config-export-import.mjs`. The others share one launched app with their neighbours,
 because each builds on what the one before left behind: the runner opens the app in a
 `withApp(...)` block and calls them in order. The PR areas share one app and one fake GitHub; the
@@ -381,6 +384,7 @@ never from `process.env` directly. `test/testMode.test.ts` fails on a switch rea
 | `BRIAN_AWS_BIN` | Test builds | Path to use for the `aws` command-line tool. |
 | `BRIAN_NO_RELAUNCH` | Test builds | `1` makes a full reset exit without relaunching, because Playwright cannot follow a relaunch. |
 | `BRIAN_GH_BIN` | Test builds | Path to use for `gh`. |
+| `BRIAN_CLAUDE_BIN` | Test builds | Path to use for Claude Code (`claude`). |
 | `BRIAN_PRICES_BUNDLE` | Test builds | Path to a price table to use instead of the shipped one. |
 | `BRIAN_MCP_TOKEN` | Internal | Set by Brian in a Codex run's environment: that turn's token for Brian's MCP server. Brian does not read it. |
 

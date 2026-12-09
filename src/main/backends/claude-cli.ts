@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { Account, LoginState, ModelInfo, StreamEvent } from '@shared/types';
 import { serializeForCli } from '../chat/transcript';
 import { cliBaseEnv, directLoopback, which, envForUntrustedCode } from '../platform/shellEnv';
+import { testEnv } from '../platform/testMode';
 import { windowsFromUnified } from '../usage/planUsage';
 import { runCapture, runNdjson } from './cliRunner';
 import { cliExitEvent, errorEventFromText } from './errors';
@@ -295,7 +296,8 @@ export class ClaudeCliBackend implements ChatBackend {
   constructor(private readonly ctx: BackendContext) {}
 
   private async binary(): Promise<string | null> {
-    return which('claude', await this.ctx.shellPath());
+    // Smoke tests run agents on a scripted stand-in (e2e/fakes/fake-claude.mjs).
+    return testEnv('BRIAN_CLAUDE_BIN') ?? which('claude', await this.ctx.shellPath());
   }
 
   async availability() {
