@@ -12,7 +12,7 @@ type Fake = { url: string; base: string; stats: Record<string, number>; revokeAl
 type FakeOptions = { authorizationEndpoint?: string };
 const fakeOAuth = async (opts: FakeOptions = {}): Promise<Fake> => {
   const path = resolve(__dirname, '../e2e/fakes/fake-mcp-oauth.mjs');
-  return ((await import(path)) as { startFakeOAuthMcp(port: number, opts: FakeOptions): Promise<Fake> }).startFakeOAuthMcp(0, opts);
+  return ((await import(path)) as { startFakeOAuthMcp(opts: FakeOptions): Promise<Fake> }).startFakeOAuthMcp(opts);
 };
 
 class MemorySecrets implements KeyedSecrets {
