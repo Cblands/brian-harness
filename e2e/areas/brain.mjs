@@ -222,7 +222,6 @@ export async function brain({ outDir, launch, mock }) {
         !(await invoke('brain:digests')).some((x) => x.kind === 'agent'),
       JSON.stringify({ digests: sb.digests, cron: consAgent?.trigger.expr }),
     );
-    await invoke('brain:setSettings', { digests: { agent: true } });
     await nav('Metrics');
     await sleep(800);
     const bm = (await page.getByTestId('brain-metrics').textContent()) ?? '';

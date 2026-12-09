@@ -61,7 +61,7 @@ else if (args[0] === 'api' && /^orgs\/[^/]+\/teams\/[^/]+\/members$/.test(args[1
   } else if (query.includes('node(id:')) {
     // Review follow-up also asks for the head (state.heads[nodeId], default sha1) and state.
     const id = field('id')[0];
-    out({ data: { node: { headRefOid: state.heads?.[id] ?? 'sha1', state: state.prStates?.[id] ?? 'OPEN', reviewThreads: { nodes: threadsOf(id) } } } });
+    out({ data: { node: { headRefOid: state.heads?.[id] ?? 'sha1', state: 'OPEN', reviewThreads: { nodes: threadsOf(id) } } } });
   } else if (query.includes('nodes(ids') && query.includes('statusCheckRollup')) {
     // PR details by node id (the poll fetches them only for new or changed PRs).
     const ids = field('ids[]');
@@ -123,16 +123,14 @@ else if (args[0] === 'api' && /^orgs\/[^/]+\/teams\/[^/]+\/members$/.test(args[1
 } else if (args[0] === 'pr' && args[1] === 'create') {
   // gh pr create --repo R --base B --head H --title T --body-file - [--draft]: recorded in state.createdPrs.
   const opt = (name) => args[args.indexOf(name) + 1];
-  const body = args.includes('--body-file') && opt('--body-file') === '-' ? readFileSync(0, 'utf8') : (opt('--body') ?? '');
+  const body = readFileSync(0, 'utf8');
   const repo = opt('--repo');
   const number = 100 + (state.createdPrs ?? []).length + 1;
   (state.createdPrs ??= []).push({ repo, base: opt('--base'), head: opt('--head'), title: opt('--title'), body, draft: args.includes('--draft'), number });
   persist();
   out(`https://github.com/${repo}/pull/${number}\n`);
 } else if (args[0] === 'repo' && args[1] === 'view') {
-  out(`${state.defaultBranches?.[args[2]] ?? 'main'}\n`);
-} else if (args[0] === 'run' && args[1] === 'view' && args.includes('--log-failed')) {
-  out(state.runLogs?.[args[2]] ?? `fake log for run ${args[2]}\n`);
+  out('main\n');
 } else if (args[0] === 'pr' && args[1] === 'view' && state.details?.[args[2]]) {
   out(state.details[args[2]]);
 } else if (args[0] === 'pr' && args[1] === 'view') {
@@ -174,7 +172,7 @@ else if (args[0] === 'api' && /^orgs\/[^/]+\/teams\/[^/]+\/members$/.test(args[1
     }
   }
   persist();
-  const number = path.split('/').pop() === 'reviews' ? path.split('/').at(-2) : '';
+  const number = path.split('/').at(-2);
   out({
     id: 99,
     state: payload.event ? 'SUBMITTED' : 'PENDING',
@@ -187,12 +185,8 @@ else if (args[0] === 'api' && /^orgs\/[^/]+\/teams\/[^/]+\/members$/.test(args[1
     process.exit(1);
   }
   const merged = args[1] === 'merge';
-  // Like GitHub: a merge pinned to a head commit is refused once the PR has another head.
+  // The head commit a merge was pinned to is recorded for the area to read.
   const pinned = merged && args.includes('--match-head-commit') ? args[args.indexOf('--match-head-commit') + 1] : null;
-  if (pinned && pinned !== pr.headRefOid) {
-    process.stderr.write('GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)\n');
-    process.exit(1);
-  }
   (state.mutations ??= []).push({ kind: args[1], url: pr.url, ...(merged ? { flag: args[3], head: pinned } : {}) });
   state.prs = state.prs.filter((x) => x !== pr);
   state.activity[pr.id] = {

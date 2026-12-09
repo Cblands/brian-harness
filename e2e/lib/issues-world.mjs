@@ -51,7 +51,6 @@ export function createIssuesWorld(root) {
   const claude = installFakeClaude(root);
 
   return {
-    root,
     origin,
     checkout,
     issue,

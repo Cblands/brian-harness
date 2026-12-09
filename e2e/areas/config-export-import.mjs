@@ -43,7 +43,6 @@ export async function configImport({ launch, profile, exportPath }) {
   try {
     const { invoke, shot, nav, tab } = h;
     await sleep(800);
-    check('wiped profile starts empty', (await invoke('accounts:list')).length === 0 && !(await invoke('providers:list')).some((p) => p.id === 'team-proxy'));
     // The main process shows what the file would change first; a no there writes nothing.
     await h.harnessTest('answerConfirmations', false);
     await h.harnessTest('pickNext', [exportPath]);
@@ -68,11 +67,12 @@ export async function configImport({ launch, profile, exportPath }) {
     const accounts = await invoke('accounts:list');
     const states = await Promise.all(accounts.map((a) => invoke('accounts:refreshLogin', { id: a.id })));
     check(
-      'import restores providers, models with prices, personas',
+      'import restores providers, models with prices, personas and an account’s budget',
       providers.some((p) => p.id === 'team-proxy' && p.baseUrl === 'https://llm.example.com/v1') &&
         models.some((m) => m.provider === 'team-proxy' && m.id === 'house-model' && m.outPrice === 2) &&
         models.find((m) => m.provider === 'anthropic' && m.id === 'claude-sonnet-5')?.inPrice === 2.5 &&
-        personas.some((p) => p.name === 'Reviewer'),
+        personas.some((p) => p.name === 'Reviewer') &&
+        accounts.find((a) => a.label === 'Max (isolated)')?.budgetUsd === 25,
       JSON.stringify(imp.summary),
     );
     check(

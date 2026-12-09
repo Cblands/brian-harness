@@ -41,7 +41,7 @@ export async function providersAndModels({ page, invoke, shot, nav, mock }) {
     `status=${mt.status} "${textOf(mt)}" cost=$${ev?.costUsd} (${ev?.costSource}), expected $${expected}`,
   );
   const hitChat = mock.requests.find((r) => r.url === '/v1/chat/completions');
-  check('custom provider is called via Chat Completions at its base URL', hitChat?.body?.model === 'mock-large');
+  check('the turn names the chosen model to the provider', hitChat?.body?.model === 'mock-large', hitChat?.body?.model);
   await nav('Chat');
   await sleep(500);
   await shot('chat-custom-provider');

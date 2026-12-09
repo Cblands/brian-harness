@@ -2,7 +2,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { awsFiles, startFakeAws } from '../fakes/fake-aws.mjs';
 import { check } from '../lib/check.mjs';
-import { sleep } from '../lib/wait.mjs';
+import { reaches, sleep } from '../lib/wait.mjs';
 
 /** The onboarding wizard: skip everything, Run setup again, model / GitHub / logs tests, quit and resume, finish. */
 export async function onboarding({ outDir, launch, mock }) {
@@ -125,12 +125,13 @@ export async function onboarding({ outDir, launch, mock }) {
     await sleep(500);
     const s = await invoke('oncall:getSettings');
     await page.locator('.ob-body').getByRole('button', { name: 'Test', exact: true }).click();
-    await sleep(2500);
-    const logsText =
+    const testResult = async () =>
       (await page
         .getByTestId('ob-test-result')
         .textContent()
         .catch(() => '')) ?? '';
+    await reaches(async () => /fake-static/.test(await testResult()), 15_000);
+    const logsText = await testResult();
     await shot('onboarding-logs');
     check(
       'onboarding: Logs lists ~/.aws profiles with their region; a ticked one is saved and Test checks it against fake AWS',
@@ -138,15 +139,15 @@ export async function onboarding({ outDir, launch, mock }) {
       `${JSON.stringify(s.aws)} · ${logsText}`,
     );
     await click(page, 'Continue'); // logs
-    const levelsBefore = await invoke('autonomy:list');
     await click(page, 'Continue'); // autonomy (nothing raised without a confirm)
     await click(page, 'Continue'); // notify
     await click(page, 'Open the Inbox');
+    const levelsAfter = await invoke('autonomy:list');
     const ob = await invoke('onboarding:get');
     const steps = JSON.parse((await h.app.evaluate(() => globalThis.__harnessTest.lastEventMeta('onboarding_finished'))) ?? '{}');
     check(
       'onboarding: finishing after skipping two steps hides the banner; autonomy stays at Observe',
-      !!ob.state.finishedAt && !ob.banner.show && (await page.getByTestId('setup-banner').count()) === 0 && levelsBefore.every((t) => t.autonomy === 'observe'),
+      !!ob.state.finishedAt && !ob.banner.show && (await page.getByTestId('setup-banner').count()) === 0 && levelsAfter.every((t) => t.autonomy === 'observe'),
       `${JSON.stringify(ob.banner)} skipped=${JSON.stringify(steps.skipped ?? null)}`,
     );
     const m = await invoke('onboarding:metrics');

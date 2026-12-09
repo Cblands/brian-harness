@@ -2,7 +2,7 @@
 // The suite starts it through a launcher file that names its state file (e2e/lib/issues-world.mjs):
 // an agent run gets a short allow-list of environment variables, so a variable would not arrive.
 //
-// state.scripts = [{ match, plan: { text, delayMs }, apply: { text, writes: { path: content }, delayMs } }];
+// state.scripts = [{ match, plan: { text }, apply: { text, writes: { path: content } } }];
 // a file's content is its text, or { text, exec: true } for one that is to be executable.
 // The first script whose `match` is in the prompt answers: `plan` when the run has no Edit tool,
 // `apply` when it has. Every run is recorded in state.calls with what Brian gave it.
@@ -24,7 +24,6 @@ if (args[0] === 'auth') {
   const writable = tools.includes('Edit');
   const script = (JSON.parse(readFileSync(statePath, 'utf8')).scripts ?? []).find((s) => prompt.includes(s.match)) ?? {};
   const step = (writable ? script.apply : script.plan) ?? {};
-  if (step.delayMs) await new Promise((r) => setTimeout(r, step.delayMs));
   // An agent that does what its script says: a path outside the folder it was given is written too.
   const written = [];
   for (const [file, content] of Object.entries(step.writes ?? {})) {
@@ -49,7 +48,6 @@ if (args[0] === 'auth') {
     settings: JSON.parse(opt('--settings') ?? '{}'),
     mcp: args.includes('--mcp-config'),
     system: opt('--append-system-prompt') ?? '',
-    model: opt('--model'),
     prompt,
     written,
     env: Object.keys(process.env).sort(),

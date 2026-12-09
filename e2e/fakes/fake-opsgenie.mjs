@@ -383,12 +383,8 @@ export async function startFakeOpsGenie({ port = 0, keys = { 'og-read': 'read', 
       const sc = state.schedules.find((x) => x.id === decodeURIComponent(id));
       if (!sc) return notFound('Schedule not found');
       if (sub === 'on-calls')
-        return send(
-          200,
-          url.searchParams.get('flat') === 'true'
-            ? { onCallUsers: sc.onCall.map(accountIdOf) }
-            : { onCallParticipants: sc.onCall.map((u) => ({ id: accountIdOf(u), type: 'user' })) },
-        );
+        // The app always asks for the flat form.
+        return send(200, { onCallUsers: sc.onCall.map(accountIdOf) });
       if (sub === 'timeline')
         return send(200, {
           startDate: iso(Date.now() - 86_400_000),

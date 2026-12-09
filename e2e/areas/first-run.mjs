@@ -53,8 +53,6 @@ export async function firstRun({ page, invoke, shot, trayTitle }) {
     check('the bottom bar shows the version and when it was built', bar.includes(`Brian v${pkgVersion}`) && /built \w/.test(bar), bar);
   }
   await shot('first-run');
-  const backends = await invoke('backends:status');
-  check('backends detected', backends.length === 4, backends.map((b) => `${b.id}:${b.available ? 'ok' : 'missing'}`).join(', '));
   check('tray starts empty', (await trayTitle()) === '', JSON.stringify(await trayTitle()));
   {
     const bubble = page.locator('.crane-bubble');

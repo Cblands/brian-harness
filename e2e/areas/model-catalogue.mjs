@@ -58,7 +58,6 @@ export async function modelCatalogue({ page, invoke, shot, nav, fakeOpenAI }) {
   await sleep(600);
   const highlighted = await page.locator('tr.highlight[data-model="fake-new-model"]').count();
   await invoke('models:update', { provider: 'anthropic', id: 'claude-sonnet-5', patch: { inPrice: 9 } });
-  await invoke('models:update', { provider: 'fakeai', id: 'fake-new-model', patch: { enabled: true } });
   await page.getByLabel('Only models added by the last check').uncheck();
   await sleep(500);
   const hint = await page

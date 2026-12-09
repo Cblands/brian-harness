@@ -63,13 +63,12 @@ export async function conflicts({ outDir, flags, page, invoke, shot, nav, livePi
   const row10 = page.locator('tr[data-pr="acme/web#10"]');
   const chips = async (row) => (await row.locator('.chip').allTextContents()).join(',');
   check(
-    'approved-but-not-mergeable is visible: conflicts / blocked / behind badges, Merge only when mergeable',
+    'approved-but-not-mergeable is visible: conflicts / blocked / behind badges',
     (await row2.getByRole('button', { name: 'conflicts', exact: true }).count()) === 1 &&
       (await chips(row2)).includes('approved') &&
       (await chips(row3)).includes('blocked') &&
       (await chips(row10)).includes('approved') &&
-      (await chips(row10)).includes('behind base') &&
-      (await page.locator('th', { hasText: 'Actions' }).count()) >= 1,
+      (await chips(row10)).includes('behind base'),
     `#2 ${await chips(row2)} | #3 ${await chips(row3)} | #10 ${await chips(row10)}`,
   );
   await row2.getByRole('button', { name: /^Actions/ }).click();

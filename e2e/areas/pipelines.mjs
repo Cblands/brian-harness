@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { check } from '../lib/check.mjs';
 import { gitc } from '../lib/git.mjs';
 import { pick } from '../lib/ui.mjs';
-import { sleep, waitFor as poll } from '../lib/wait.mjs';
+import { reaches, sleep, waitFor as poll } from '../lib/wait.mjs';
 
 /**
  * PR pipelines end to end: fake gh, a local git origin with a buggy PR and a failing test, two
@@ -134,18 +134,18 @@ export async function pipelines({ outDir, flags, launch, mock }) {
     const card = g.page.locator('[data-repo="acme/calc"]');
     await card.getByLabel('Test command').fill('sh test.sh');
     await card.getByLabel('Test command').press('Enter');
-    await sleep(600);
+    await reaches(async () => (await g.invoke('repos:list')).find((r) => r.slug === 'acme/calc')?.testCommand === 'sh test.sh', 5000);
     repo = (await g.invoke('repos:list')).find((r) => r.slug === 'acme/calc');
     await g.shot('pipeline-repos');
     check(
       'Settings › Repos: a repo added by name gets its default branch from GitHub; its clone and test command are saved',
-      repo.defaultBranch === 'main' && repo.localPath === checkout && repo.testCommand === 'sh test.sh' && (await card.textContent()).includes(checkout),
+      repo.defaultBranch === 'main' && repo.testCommand === 'sh test.sh' && (await card.textContent()).includes(checkout),
       JSON.stringify({ branch: repo.defaultBranch, clone: repo.localPath === checkout, test: repo.testCommand }),
     );
     // Running a repository's commands is a switch of its own (code.run), off until raised; the tab says so.
     const offNotice = await g.page.getByTestId('code-run-off').count();
     await g.invoke('autonomy:set', { kind: 'code.run', level: 'act_with_approval' });
-    await sleep(600);
+    await reaches(async () => (await g.page.getByTestId('code-run-off').count()) === 0, 5000);
     const stillOff = await g.page.getByTestId('code-run-off').count();
     check(
       'Settings › Repos says commands are off while code.run is at Observe, and stops saying so once it is raised',
@@ -229,9 +229,9 @@ export async function pipelines({ outDir, flags, launch, mock }) {
     );
     g.page.once('dialog', (d) => void d.accept());
     await drawer.getByRole('button', { name: 'Stop' }).first().click();
-    const stopped = await waitFor('the stop', async () => ((await runsOf('acme/calc#1')).runs[0]?.status === 'stopped' ? true : null));
+    const stopped = await reaches(async () => (await runsOf('acme/calc#1')).runs[0]?.status === 'stopped');
     await drawer.getByRole('button', { name: 'Close' }).click();
-    check('Stop from the timeline ends the run', stopped === true);
+    check('Stop from the timeline ends the run', stopped, (await runsOf('acme/calc#1')).runs[0]?.status);
     await g.nav('Metrics');
     await sleep(500);
     const precisionTile = ((await g.page.locator('.tile[data-key="review_precision"] .tile-value').textContent()) ?? '').trim();

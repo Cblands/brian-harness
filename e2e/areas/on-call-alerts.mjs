@@ -53,8 +53,6 @@ export async function firstAlerts({ invoke, harnessTest: test, mock, og, aws, nr
     reinvestigateOnUpdate: false,
     autoClose: false,
   });
-  const q = await invoke('oncall:testQuery', { query: 'status:open AND (owner:<me> OR recipients:<me>)' });
-  check('on-call: Test query runs the filter against OpsGenie', q.count === 0, JSON.stringify(q));
   await invoke('oncall:pollNow');
   const st0 = await invoke('oncall:status');
   check('on-call: first poll records a baseline, OpsGenie ok', st0.opsgenie.health === 'ok' && st0.opsgenie.lastPollAt, JSON.stringify(st0.opsgenie));
@@ -80,6 +78,9 @@ export async function firstAlerts({ invoke, harnessTest: test, mock, og, aws, nr
     async () => (await invoke('alerts:list')).find((a) => a.id === a1.id),
     12_000,
   );
+  // With one alert of mine open: a filter that matched nothing would not count it.
+  const q = await invoke('oncall:testQuery', { query: 'status:open AND (owner:<me> OR recipients:<me>)' });
+  check('on-call: Test query runs the filter against OpsGenie', q.count === 1, JSON.stringify(q));
   const st1 = await invoke('oncall:status');
   check(
     'new P2 alert → On-call (badge counts it) within one poll; not in the Inbox',
@@ -155,7 +156,7 @@ export async function firstAlerts({ invoke, harnessTest: test, mock, og, aws, nr
     JSON.stringify(audit[0] ?? null),
   );
   check(
-    'alert_acked tracked; the acknowledged alert no longer counts as needing me',
+    'alert_acked tracked; the alert is listed as acknowledged',
     (await test('eventCount', 'alert_acked')) === 1 && (await invoke('alerts:list')).find((a) => a.id === a1.id)?.acknowledged === true,
   );
 

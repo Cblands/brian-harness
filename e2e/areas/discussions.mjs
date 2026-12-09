@@ -58,7 +58,7 @@ export async function investigationDiscussion({ page, invoke, shot, a1 }) {
   const disc = await waitFor('the discussion', async () =>
     invoke('discussions:find', { kind: 'investigation', refId: invsBefore.find((i) => i.noteId)?.id ?? '' }),
   );
-  await sleep(600);
+  await waitFor('the opening message', async () => (await invoke('conversations:get', { id: disc.conversationId })).messages.length > 0);
   const seededConv = await invoke('conversations:get', { id: disc.conversationId });
   const openingText = seededConv.messages[0]?.content.blocks[0]?.text ?? '';
   const reportNote = invsBefore.find((i) => i.noteId)?.noteId;

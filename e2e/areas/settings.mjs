@@ -110,9 +110,14 @@ export async function settingsPages({ page, invoke, shot, nav, tab, harnessTest 
     });
     await tab('Autonomy');
   }
+  // Light first: on a Mac that is already dark, dark alone would show nothing.
+  const dark = () => page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
+  await invoke('settings:setTheme', { theme: 'light' });
+  await sleep(400);
+  const whileLight = await dark();
   await invoke('settings:setTheme', { theme: 'dark' });
   await sleep(400);
-  check('dark theme applies to renderer', await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches));
+  check('the theme setting reaches the renderer: light, then dark', !whileLight && (await dark()), `dark while light: ${whileLight}`);
   await tab('Providers');
   await shot('settings-providers-dark');
   await invoke('settings:setTheme', { theme: 'system' });

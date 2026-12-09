@@ -9,7 +9,7 @@ import { createServer } from 'node:http';
 export async function startFakeNewRelic({ port = 0, key = 'NRAK-FAKE' } = {}) {
   const state = {
     key,
-    /** Rows per NRQL "FROM <EventType>" (case-insensitive), or a function (nrql) => rows. */
+    /** Rows per NRQL "FROM <EventType>" (case-insensitive). */
     nrql: {},
     entities: [],
     /** Every call: { accountId, nrql } or { kind } */
@@ -31,7 +31,7 @@ export async function startFakeNewRelic({ port = 0, key = 'NRAK-FAKE' } = {}) {
         const nrql = JSON.parse(nrqlM[2]);
         state.calls.push({ kind: 'nrql', accountId, nrql });
         const from = /\bFROM\s+(\w+)/i.exec(nrql)?.[1]?.toLowerCase() ?? '';
-        const src = typeof state.nrql === 'function' ? state.nrql(nrql) : (Object.entries(state.nrql).find(([k]) => k.toLowerCase() === from)?.[1] ?? []);
+        const src = Object.entries(state.nrql).find(([k]) => k.toLowerCase() === from)?.[1] ?? [];
         if (/\bSELEKT\b/.test(nrql))
           return send(200, {
             data: { actor: { account: { nrql: null } } },

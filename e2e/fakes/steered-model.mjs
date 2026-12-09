@@ -121,7 +121,6 @@ export async function startSteeredModel() {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return {
     base: `http://127.0.0.1:${server.address().port}/v1`,
-    requests,
     attempts,
     /** Everything the model was shown so far, as one text. */
     seen: () => requests.map((r) => (r.messages ?? []).map(textOfMessage).join('\n')).join('\n'),

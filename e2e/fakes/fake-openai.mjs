@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A fake OpenAI-compatible provider for the unit tests and the smoke suite: GET /v1/models lists the
-// model ids it was started with (changeable at runtime), POST /v1/chat/completions echoes.
+// model ids it was started with (changeable at runtime). Nothing chats with it.
 //   node e2e/fakes/fake-openai.mjs [port] [model,model,…]
 import { createServer } from 'node:http';
 
@@ -13,17 +13,6 @@ export async function startFakeOpenAI({ port = 0, models = ['fake-small'] } = {}
       if (req.url?.endsWith('/models')) {
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ object: 'list', data: state.models.map((id) => ({ id, object: 'model', created: 0, owned_by: 'fake' })) }));
-        return;
-      }
-      if (req.url?.endsWith('/chat/completions')) {
-        const last = JSON.parse(body || '{}').messages?.at(-1)?.content ?? '';
-        res.writeHead(200, { 'content-type': 'text/event-stream' });
-        const base = { id: 'c', object: 'chat.completion.chunk', created: 0, model: state.models[0] };
-        res.write(
-          `data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: { role: 'assistant', content: `fake: ${last}` }, finish_reason: 'stop' }] })}\n\n`,
-        );
-        res.write(`data: ${JSON.stringify({ ...base, choices: [], usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } })}\n\n`);
-        res.end('data: [DONE]\n\n');
         return;
       }
       res.writeHead(404).end();

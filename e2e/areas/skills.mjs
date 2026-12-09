@@ -30,7 +30,7 @@ export async function skills({ outDir, page, invoke, shot, nav, tab, acct }) {
     `${written} ${skill?.syncs[0]?.status} ${skill?.syncs[0]?.error ?? ''}`,
   );
 
-  const conv = await invoke('conversations:create', { accountId: acct.id, providerId: 'mockai', modelId: 'mock-large' });
+  await invoke('conversations:create', { accountId: acct.id, providerId: 'mockai', modelId: 'mock-large' });
   await nav('Chat');
   await page.locator('.convs li').first().click();
   await sleep(400);
@@ -59,5 +59,4 @@ export async function skills({ outDir, page, invoke, shot, nav, tab, acct }) {
   await invoke('skills:delete', { id: skill.id });
   check('deleting a skill removes its synced folder', !existsSync(join(cliDir, 'skills', 'release-notes')));
   await invoke('accounts:delete', { id: cli.id });
-  void conv;
 }

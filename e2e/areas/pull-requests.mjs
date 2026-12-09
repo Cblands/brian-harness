@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { check } from '../lib/check.mjs';
 import { prInboxItems } from '../lib/ipc.mjs';
 import { openPopover, pick } from '../lib/ui.mjs';
-import { sleep } from '../lib/wait.mjs';
+import { reaches, sleep } from '../lib/wait.mjs';
 
 /**
  * Settings › GitHub and the PR list: the team picker, the tools card (which shows the fake gh),
@@ -17,7 +17,8 @@ export async function githubSettingsAndPrList({ page, invoke, shot, nav, tab }) 
   await page.getByRole('checkbox', { name: 'acme/web' }).check();
   await sleep(400);
   await tab('General');
-  await sleep(2500);
+  // The versions are read by running each tool, which takes a moment.
+  await reaches(async () => (await page.locator('[data-testid="tools-card"] tr[data-tool]').allTextContents()).join(' ').includes('9.9.9'), 15_000);
   const toolRows = await page.locator('[data-testid="tools-card"] tr[data-tool]').allTextContents();
   const localClaude = (() => {
     try {
@@ -74,11 +75,12 @@ export async function githubSettingsAndPrList({ page, invoke, shot, nav, tab }) 
   const starredSection = page.locator('h2', { hasText: 'Starred' });
   const starredTable = starredSection.locator('xpath=following-sibling::*[1]');
   const inStarred = await starredTable.locator('tr[data-pr="acme/web#20"]').count();
-  const teamHeader = await page.locator('h2', { hasText: /^Team/ }).textContent();
+  const headings = await page.locator('h2').allTextContents();
+  const at = (re) => headings.findIndex((h) => re.test(h));
   check(
     'starring a teammate moves their PRs to Starred, above Team',
-    inStarred === 1 && (await invoke('github:getSettings')).starred.includes('erin'),
-    `inStarred=${inStarred} ${teamHeader}`,
+    inStarred === 1 && at(/Starred/) >= 0 && at(/Starred/) < at(/^Team/) && (await invoke('github:getSettings')).starred.includes('erin'),
+    `inStarred=${inStarred} ${headings.join(' | ')}`,
   );
   await shot('prs-starred');
   {

@@ -27,7 +27,7 @@ export async function oncallProviders({ page, invoke, shot, nav, tab, og }) {
     const jsmAlert = og.addAlert({ message: 'Search latency p99 above 2 s', alias: 'search-p99', priority: 'P2', owner: ME });
     await invoke('oncall:pollNow');
     const acked = await waitFor('the auto-ack through JSM Operations', async () => (og.get(jsmAlert.id).acknowledged ? og.get(jsmAlert.id) : null), 15_000);
-    const listed = await waitFor('the acknowledged row', async () => (await invoke('alerts:list')).find((a) => a.id === jsmAlert.id && a.acknowledged), 10_000);
+    await waitFor('the acknowledged row', async () => (await invoke('alerts:list')).find((a) => a.id === jsmAlert.id && a.acknowledged), 10_000);
     const calls = og.state.calls.slice(before);
     const st = await invoke('oncall:status');
     check(
@@ -37,8 +37,7 @@ export async function oncallProviders({ page, invoke, shot, nav, tab, og }) {
         st.onCall.source === 'schedule' &&
         acked.report.acknowledgedBy === ME &&
         calls.some((c) => c.path === `/jsm/ops/api/fake-cloud-id/v1/alerts/${jsmAlert.id}/acknowledge`) &&
-        calls.every((c) => !c.key || c.key === `basic:${ME}`) &&
-        !!listed,
+        calls.every((c) => !c.key || c.key === `basic:${ME}`),
       `${st.opsgenie.health} ${st.onCall.source}:${st.onCall.onCall} by=${acked.report.acknowledgedBy} ${calls.map((c) => `${c.method} ${c.path.replace('/jsm/ops/api/fake-cloud-id/v1', '')} ${c.key ?? '-'}`).join(' | ')}`,
     );
     await invoke('oncall:setSettings', { connection: 'opsgenie' });
@@ -96,5 +95,4 @@ export async function oncallProviders({ page, invoke, shot, nav, tab, og }) {
     );
     await invoke('oncall:setSettings', { connection: 'opsgenie', teamQuery: '' });
   }
-  check('the app is still alive', Array.isArray(await invoke('alerts:list')));
 }

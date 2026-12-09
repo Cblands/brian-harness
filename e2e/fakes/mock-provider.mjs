@@ -371,7 +371,7 @@ export async function startMockProvider() {
       }
       const reply = lastUser.includes('```brian-agent')
         ? 'Checked the queue.\n\n```brian-agent\n{"needs_attention": true, "summary": "Mock agent flagged this"}\n```'
-        : lastUser.startsWith('This is my own pull request') && !lastUser.includes('SLOW-AGENT')
+        : lastUser.startsWith('This is my own pull request')
           ? CANNED_PIPELINE_REVIEW
           : lastUser.startsWith('Recommend an action for each unresolved review thread')
             ? CANNED_COMMENT_REVIEW

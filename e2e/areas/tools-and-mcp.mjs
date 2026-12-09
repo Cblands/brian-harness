@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { check } from '../lib/check.mjs';
 import { textOf } from '../lib/ipc.mjs';
-import { sleep, waitTurn } from '../lib/wait.mjs';
+import { reaches, sleep, waitTurn } from '../lib/wait.mjs';
 
 /** Built-in tools in chat on an API account (the OpenAI-compatible Chat Completions tool loop), the Tools chip and the registry. */
 export async function chatTools({ app, page, invoke, shot, nav, acct }) {
@@ -105,7 +105,8 @@ export async function mcpServers({ page, invoke, shot, nav, tab, acct, fakeOAuth
   );
 
   const remote = await invoke('mcp:create', { name: 'remote', transport: 'http', url: fakeOAuth.url });
-  await sleep(1500);
+  // The first connection is refused for want of a login; the banner follows from that.
+  await reaches(async () => (await invoke('mcp:list')).find((x) => x.id === remote.id)?.status === 'needs_login', 15_000);
   await nav('Settings');
   await tab('Tools & skills');
   await sleep(500);

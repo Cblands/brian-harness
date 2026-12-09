@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // A remote (Streamable HTTP) MCP server behind OAuth 2.1, for tests and smoke: RFC 9728
 // protected-resource metadata, RFC 8414 authorization-server metadata, dynamic client
-// registration, PKCE (S256), refresh tokens, and a /revoke-all hook to simulate the server
-// revoking every token. /authorize approves at once (no login page) and redirects back.
+// registration, PKCE (S256), refresh tokens, and revokeAll() to simulate the server revoking
+// every token. /authorize approves at once (no login page) and redirects back.
 // `authorizationEndpoint` makes the server name another sign-in page than its own, and
 // `stats.bearers` counts the requests to /mcp that carried a token, accepted or not.
 //   node e2e/fakes/fake-mcp-oauth.mjs [port]   → prints the MCP URL
@@ -17,7 +17,7 @@ export async function startFakeOAuthMcp(port = 0, { authorizationEndpoint } = {}
   const codes = new Map();
   const access = new Set();
   const refresh = new Set();
-  const stats = { registrations: 0, tokenGrants: 0, refreshes: 0, authorizes: 0, bearers: 0 };
+  const stats = { registrations: 0, tokenGrants: 0, authorizes: 0, bearers: 0 };
   let base = '';
   const tok = () => randomBytes(16).toString('hex');
   const json = (res, status, body, headers = {}) => {
@@ -107,15 +107,9 @@ export async function startFakeOAuthMcp(port = 0, { authorizationEndpoint } = {}
       }
       if (f.get('grant_type') === 'refresh_token') {
         if (!refresh.delete(f.get('refresh_token'))) return json(res, 400, { error: 'invalid_grant' });
-        stats.refreshes++;
         return json(res, 200, issue());
       }
       return json(res, 400, { error: 'unsupported_grant_type' });
-    }
-    if (url.pathname === '/revoke-all' && req.method === 'POST') {
-      access.clear();
-      refresh.clear();
-      return json(res, 200, { revoked: true });
     }
     if (url.pathname === '/mcp') {
       const bearer = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1];

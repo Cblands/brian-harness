@@ -53,7 +53,6 @@ export async function prEvents({ page, invoke, shot, nav, mock, gh }) {
   world.prs[0].commits = { nodes: [{ commit: { statusCheckRollup: { state: 'FAILURE' } } }] };
   save();
   await invoke('prs:refresh');
-  await invoke('prs:refresh');
   items = await prItems();
   check(
     'failing commit → pr_ci_failed exactly once',
@@ -327,15 +326,12 @@ export async function inboxTiers({ app, page, invoke, shot, nav, tab, trayTitle,
     // No Snooze or Mute on Inbox rows; muting lives in the PR's Actions menu.
     const row40 = page.locator('.inbox-item', { hasText: 'acme/web#40' });
     check(
-      'Inbox rows other than proposals are acknowledged with Ack (no Resolve / Seen)',
+      'Inbox rows offer Ack and nothing like it: no Resolve, Seen, Snooze or Mute',
       (await page
         .locator('.inbox-item')
         .getByRole('button', { name: /^(Resolve|Seen)$/ })
-        .count()) === 0,
-    );
-    check(
-      'Inbox rows offer Ack (not Seen) and no Snooze or Mute',
-      (await row40.getByRole('button', { name: 'Ack' }).count()) === 1 &&
+        .count()) === 0 &&
+        (await row40.getByRole('button', { name: 'Ack' }).count()) === 1 &&
         (await row40.getByRole('button', { name: /Snooze|^1h$/ }).count()) === 0 &&
         (await row40.getByLabel('Mute').count()) === 0,
     );
@@ -413,6 +409,7 @@ export async function mergedPr({ invoke, gh }) {
   world.activity.N1 = activity({ state: 'MERGED', merged: true });
   save();
   await invoke('prs:refresh');
-  const merged = (await prItems()).find((i) => i.sourceKind === 'pr_merged');
+  // The item of this pull request: another area's merged pull request has left one of its own.
+  const merged = (await prItems()).find((i) => i.sourceKind === 'pr_merged' && i.prId === 'acme/web#1');
   check('merged PR → low-priority item', merged?.priority === 'low', merged?.title ?? 'none');
 }
