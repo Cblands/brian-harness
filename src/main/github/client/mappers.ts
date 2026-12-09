@@ -1,3 +1,4 @@
+import type { Issue, IssueStub } from '@shared/issues';
 import type { CiState, PrReviewer, PrReviewers, ReviewDecision, ReviewThread } from '@shared/types';
 import type { GhPrActivity, GhPrStub, GhSearchPr, PrChecks, ReviewRequestInfo } from './types';
 
@@ -228,4 +229,60 @@ export function toThread(t: RawThread): ReviewThread {
 
 export function toThreadWithState(t: RawThread): ReviewThread & { isResolved: boolean } {
   return { id: t.id, isResolved: t.isResolved, ...threadBody(t) };
+}
+
+export interface RawIssue {
+  number: number;
+  title: string;
+  body?: string | null;
+  state: string;
+  url: string;
+  author?: { login?: string | null } | null;
+  labels?: { name: string }[] | null;
+  assignees?: { login: string }[] | null;
+  comments?: { author?: { login?: string | null } | null; body?: string | null; createdAt?: string | null }[] | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RawIssueStub {
+  number: number;
+  title: string;
+  url: string;
+  repository: { nameWithOwner: string };
+  author?: { login?: string | null } | null;
+  labels?: { name: string }[] | null;
+  updatedAt: string;
+  isPullRequest?: boolean;
+}
+
+const time = (s: string | null | undefined): number => (s ? Date.parse(s) || 0 : 0);
+
+export function toIssue(repo: string, r: RawIssue): Issue {
+  return {
+    repo,
+    number: r.number,
+    title: r.title,
+    body: r.body ?? '',
+    state: r.state.toUpperCase() === 'OPEN' ? 'open' : 'closed',
+    url: r.url,
+    author: r.author?.login ?? null,
+    labels: (r.labels ?? []).map((l) => l.name),
+    assignees: (r.assignees ?? []).map((a) => a.login),
+    comments: (r.comments ?? []).map((c) => ({ author: c.author?.login ?? null, body: c.body ?? '', createdAt: time(c.createdAt) })),
+    createdAt: time(r.createdAt),
+    updatedAt: time(r.updatedAt),
+  };
+}
+
+export function toIssueStub(r: RawIssueStub): IssueStub {
+  return {
+    repo: r.repository.nameWithOwner,
+    number: r.number,
+    title: r.title,
+    url: r.url,
+    author: r.author?.login ?? null,
+    labels: (r.labels ?? []).map((l) => l.name),
+    updatedAt: time(r.updatedAt),
+  };
 }

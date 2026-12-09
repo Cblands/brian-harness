@@ -1,9 +1,12 @@
+import type { Issue, IssueStub } from '@shared/issues';
 import type { ReviewThread, PrReviewers } from '@shared/types';
 import { mapLimit } from '../lib/mapLimit';
 import { GhError, runGh, type Exec, type GhExecOpts } from './client/exec';
 import {
   checksOf,
   toActivity,
+  toIssue,
+  toIssueStub,
   toRequestInfo,
   toReviewers,
   toSearchPr,
@@ -12,6 +15,8 @@ import {
   toThreadWithState,
   type RawActivity,
   type RawCheck,
+  type RawIssue,
+  type RawIssueStub,
   type RawPr,
   type RawRequest,
   type RawReviewers,
@@ -366,6 +371,31 @@ export class GhClient {
     const url = /https:\/\/\S+\/pull\/\d+/.exec(out)?.[0];
     if (!url) throw new Error(`gh pr create gave no PR link: ${out.trim().slice(0, 300)}`);
     return url;
+  }
+
+  /**
+   * One issue with its comments. `gh issue view` also answers for a pull request's number, which is
+   * refused here: a pull request is not a task to start from.
+   */
+  async issue(repo: string, number: number): Promise<Issue> {
+    const fields = 'number,title,body,state,url,author,labels,assignees,comments,createdAt,updatedAt';
+    const raw = JSON.parse(await this.exec(['issue', 'view', String(number), '--repo', repo, '--json', fields])) as RawIssue;
+    if (/\/pull\/\d+$/.test(raw.url)) throw new Error(`${repo}#${number} is a pull request, not an issue`);
+    return toIssue(repo, raw);
+  }
+
+  /** The open issues assigned to me in these repositories, most recently changed first. */
+  async assignedIssues(repos: string[]): Promise<IssueStub[]> {
+    const valid = repos.filter((s) => /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(s));
+    const out: IssueStub[] = [];
+    // A search takes a limited number of terms, so the repositories go in groups.
+    for (let i = 0; i < valid.length; i += 20) {
+      const args = ['search', 'issues', '--assignee', '@me', '--state', 'open', '--sort', 'updated', '--limit', '100'];
+      for (const r of valid.slice(i, i + 20)) args.push('--repo', r);
+      const rows = JSON.parse(await this.exec([...args, '--json', 'number,title,repository,url,labels,updatedAt,author,isPullRequest'])) as RawIssueStub[];
+      out.push(...rows.filter((r) => !r.isPullRequest).map(toIssueStub));
+    }
+    return out.sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
   /** The repo's default branch (owner/repo). */
