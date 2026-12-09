@@ -41,6 +41,7 @@ src/main/jobs/         background jobs shown in the Processes tab
 src/main/tools/, mcp/  tool registry, Brian's MCP server and bridge, external MCP client
 src/main/github/, code/, pipeline/    PR monitor, reviews, worktree agents, PR pipelines
 src/main/oncall/       alert monitor, investigations, fixes; providers/ and logs/
+src/main/issues/       code work from a GitHub issue: plan, implement, propose the PR
 src/main/brain/        notes, embeddings, hybrid search, digests, consolidation
 src/main/{providers,usage,inbox,agents,skills,discussions,metrics,retention,setup,personas,lib}/
 src/preload/           exposes window.harness (invoke, on)

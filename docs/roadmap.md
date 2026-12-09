@@ -84,20 +84,22 @@ on the user's own pull requests, and draft fix pull requests from on-call invest
 
 What remains:
 
-- **A code agent that starts from a ticket.** It runs Claude Code or Codex with tools inside a
-  worktree of a configured repository, and its output is a branch plus a proposal to open a pull
-  request.
+- **Automatic pick-up.** Work from a GitHub issue is built and starts by hand: see
+  [Issues](guide/issues.md). Planned: the GitHub poll also lists the issues assigned to you, a
+  new one becomes an Inbox row, and with a switch and a label you name the plan starts by itself.
 - **Jira through an Atlassian MCP server.** Brian picks up a ticket, and comments and status
   transitions are proposals. Their task kinds, `jira.comment` and `jira.transition`, already exist
   as placeholders at Observe.
 - **The loop after the pull request opens.** Brian reads review comments, pushes fixes as
   proposals and watches CI. Pipelines already do this for pull requests the user starts them on;
   the planned work is to run the same loop for pull requests Brian opened from a ticket.
-- **Metrics.** Tickets picked up and pull requests opened from them.
+- **Questions for the reporter.** A comment on the issue as a proposal, under a new task kind
+  that starts at Observe.
 
 ### Checks for calling it done
 
-- A small Jira ticket results in a branch and a pull-request proposal with passing CI.
+- A small Jira ticket results in a branch and a pull-request proposal with passing CI. A GitHub
+  issue already does, short of CI.
 - A review comment on that pull request results in a proposal for a follow-up commit.
 - A teammate's pull request results in a draft review in the inbox. Local reviews, and the agent
   that reviews pull requests requested of the user, already meet this one.

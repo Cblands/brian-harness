@@ -12,6 +12,7 @@ keeps noise out of it.
 - **Agent runs** that flagged themselves as needing attention, or failed. See
   [Agents](agents.md).
 - **Pipeline runs** that are waiting for you or paused. See [Pipelines](pipelines.md).
+- **Work from an issue**: a plan that is ready, or work that failed. See [Issues](issues.md).
 - **Brian's own notices**: a budget at 80% or exceeded, a chat turn no account could serve, an
   account that needs a login or key, new models found, an MCP server that needs a sign-in or
   changed a tool you had turned on, the daily briefs, and profile suggestions from the nightly

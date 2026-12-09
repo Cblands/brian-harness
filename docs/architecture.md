@@ -75,8 +75,9 @@ Code is grouped by feature. The path alias `@shared` points at `src/shared` in a
 | `src/main/mcp/` | Brian's MCP server, the bridge it talks to, the client for external servers, OAuth. |
 | `src/main/skills/` | Custom skills and their sync to each account kind. |
 | `src/main/github/` | The `gh` client, the PR monitor, reviews, comment reviews, review follow-up, conflict resolution, PR writes. |
-| `src/main/code/` | Worktree agents, agent permission rules, the sandbox for repository commands, repository discovery. |
+| `src/main/code/` | Worktree agents, agent permission rules, the sandbox for repository commands, repository discovery, and the steps fixes and issue work share: one change to one repository (`prepareChange.ts`) and the push with its draft pull request (`openPr.ts`). |
 | `src/main/pipeline/` | The PR pipeline engine, its prompts and parsers, model choice, repository tools. |
+| `src/main/issues/` | Code work from a GitHub issue: the planner's and the coding agent's prompts, and the worker that plans, implements and proposes the pull request. |
 | `src/main/oncall/` | The alert monitor, investigations, fixes, runbooks, automatic acknowledgement; `providers/` for OpsGenie, JSM and Rootly; `logs/` for the AWS CLI, CloudWatch, New Relic and alert logs. |
 | `src/main/discussions/` | "Discuss" chats with the agent behind a review, investigation or plan. |
 | `src/main/brain/` | Embeddings, hybrid search, digests, episodic notes, consolidation, briefs. |
@@ -379,11 +380,15 @@ the security properties in [security.md](security.md).
 A button in the user interface follows the same path: the click and its confirm dialog arrive as
 `confirmed: true`, which counts as the approval at Act with approval. Proposals have an `onDecided`
 hook (executed, failed, rejected or expired), which is how a pipeline run resumes after its push
-or merge is decided. A proposal that was mid-execution when the app quit is marked failed at the
-next launch with a note to check the target, because the write may or may not have happened.
+or merge is decided, and how issue work gives up a commit whose pull request was turned down. A
+proposal that was mid-execution when the app quit is marked failed at the next launch with a note
+to check the target, because the write may or may not have happened.
 
-Commits that Brian makes (conflict resolutions and fixes) are local until a `github.push` or
-`github.open_pr` proposal runs. They use the user's git identity, skip hooks and never force-push.
+Commits that Brian makes (conflict resolutions, fixes and issue work) are local until a
+`github.push` or `github.open_pr` proposal runs. They use the user's git identity, skip hooks and
+never force-push. Two features open pull requests, and a task kind has one executor: each
+registers an origin with `registerOpenPrOrigin` (`src/main/code/openPr.ts`), and the executor
+sends an action to the feature whose record it names (`fixId` or `workId`).
 
 ## Tools and MCP
 
@@ -466,6 +471,7 @@ engine from recording the cancelled stages as stopped. Keep that order.
 | Agent run | `src/main/agents/runner.ts` | One orchestrator turn that ends with a fenced `brian-agent` JSON block, or a call that starts an existing job (review, investigation, consolidation, brief). |
 | Investigation | `src/main/oncall/investigator.ts` | One turn with log-source tools under call, time and cost limits; the report is a brain note. |
 | Fix | `src/main/oncall/fixer.ts` | A read-only planning run, then a coding agent per repository, then a `github.open_pr` proposal. |
+| Issue work | `src/main/issues/issueWorker.ts` | A read-only planning run from the issue, then on the user's go a coding agent, the tests and a local commit, then a `github.open_pr` proposal. The worktree of a commit is kept until that proposal is decided. |
 | Coding agent | `src/main/code/worktreeAgent.ts` | A worktree per job under the data folder, a Claude Code or Codex run, verification commands, a local commit. Never touches the user's checkout. `runCommand` is the only place a repository's command is started: it refuses while `code.run` is at Observe and wraps the command with `src/main/code/sandbox.ts`. |
 
 Models return structured results as fenced JSON blocks (`brian-review`, `brian-agent`,

@@ -48,7 +48,7 @@ drafted, which agents are trusted, and which read-only tools exist.
 | `github.merge` | Merge your pull request |
 | `github.close` | Close your pull request |
 | `github.push` | Push a local commit (a conflict resolution or pipeline fix) to your pull request's branch |
-| `github.open_pr` | Open a draft pull request with a fix for an alert. This pushes a new branch. |
+| `github.open_pr` | Open a draft pull request with a fix for an alert, or with the work for an [issue](issues.md). This pushes a new branch. |
 | `brain.write` | Let a model save a note to the brain. The note is local only. |
 | `code.run` | Run a repository's setup, test and lint commands on this Mac, in a [sandbox](../security.md#code-from-a-repository-runs-in-a-sandbox). A switch: off at Observe, on at any other level. No proposal is made for a command. |
 | `skills.use` | Use skills in chats and agents. On Claude Code this also turns on its skill and file tools, limited to the chat's attachments folder. |

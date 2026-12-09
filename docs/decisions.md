@@ -514,6 +514,36 @@ The brief was written on 2026-09-29 and the feature built by 2026-10-01.
 - **The coding stage may use Claude Code or Codex.** Codex's commands write only the worktree and
   have no network. Conflict resolution still uses Claude Code only.
 
+## Issues
+
+The brief was written on 2026-12-07 and the feature built by 2026-12-09.
+
+- **GitHub issues before Jira tickets.** The roadmap describes code work from a Jira ticket. `gh`
+  is already signed in, so issues need no new credential and no server; the work item records
+  where it came from, so a Jira source can be added.
+- **Plan first, implement on a click.** The plan costs a few minutes of a read-only agent and
+  catches a misread issue before half an hour of a coding agent. A switch goes straight through
+  for those who want it; the pull request waits for approval either way.
+- **No new task kind.** Opening a pull request is the same write whoever prepared it, so issue
+  work shares `github.open_pr` with on-call fixes. A task kind has one executor: each feature
+  registers an origin, and the executor sends an action to the feature whose record it names.
+- **The fixer's steps are shared, not copied.** Making one change in one repository (worktree,
+  setup, agent, lint, tests, commit) and pushing a branch with a draft pull request moved to
+  `src/main/code/`, and both features call them.
+- **Test files the agent touches are allowed and flagged.** A pipeline fix may not change a test
+  that no finding is about. An issue usually needs a new or changed test, so the same guard would
+  refuse most honest work. The commit is made, and the proposal says first which test files and
+  test settings changed, and when nothing was tested. (2026-12-08)
+- **A draft pull request, and no comments on the issue.** A draft does not start a pipeline until
+  it is marked ready. `Closes #n` in the description links the two on GitHub; a comment would be
+  a second kind of write for little gain.
+- **Its own tab.** The PRs tab is already dense, and an issue has no pull request until the end.
+- **The smoke suite runs the flow on a scripted Claude Code.** A coding agent ran in the suite
+  only with `--live`, on a real subscription. A stand-in that answers from a script, behind a
+  test switch like the one for `gh`, lets an ordinary run drive plan, implement, proposal and
+  pull request through the window. It checks what Brian gives the agent and does with its
+  output, not what a real agent would do.
+
 ## On-call
 
 The brief was written and the feature built on 2026-10-07.

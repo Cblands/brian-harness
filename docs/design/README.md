@@ -10,8 +10,8 @@ Names in them reflect the time of writing. The app had a working title before it
 the data folder and the environment variables have been renamed since, and source paths have since
 been reorganised by feature area. The briefs refer to each other by phase number,
 which the list below gives for each file. Where the build departed from a brief, the reasons are in
-[../decisions.md](../decisions.md). Phases 4 and 6 were not built and are described in
-[../roadmap.md](../roadmap.md).
+[../decisions.md](../decisions.md). Phase 4 and the rest of phase 6 were not built and are
+described in [../roadmap.md](../roadmap.md).
 
 | File | Written | Phase | What it decided |
 | --- | --- | --- | --- |
@@ -27,5 +27,6 @@ which the list below gives for each file. Where the build departed from a brief,
 | [On-call](10-on-call.md) | 2026-10-07 | 5 | OpsGenie alerts, log sources (CloudWatch, New Relic), runbooks, the investigation agent, and a first profile editor. |
 | [Brain](11-brain.md) | 2026-10-14 | 3 | Prompt caching, context trimming, hybrid retrieval, digests, nightly consolidation, and the morning and end-of-day briefs. |
 | [Onboarding and reset](12-onboarding-and-reset.md) | 2026-10-15 | 1.7 | A ten-step setup wizard, a guarded full reset, and lighter clears. |
+| [Code work from a GitHub issue](13-issue-work.md) | 2026-12-07 | 6, first part | An issue is planned read-only, implemented on a click, tested and committed, and offered as a draft pull request under `github.open_pr`. |
 
-Phases were built in this order: 1, 1.5, 1.6, 2, 2.5, 5, 3, 1.7.
+Phases were built in this order: 1, 1.5, 1.6, 2, 2.5, 5, 3, 1.7, and the first part of 6.

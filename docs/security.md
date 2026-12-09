@@ -42,6 +42,7 @@ model, and that a model can be steered.
 | Source | What it controls |
 | --- | --- |
 | Anyone who can open a pull request, push to its branch or comment on it | The title, description, comments and diff; branch and file names; every file in the checkout, among them git hooks, `.gitattributes`, `.gitmodules` and `.lfsconfig`, the scripts a test command runs, and the files an agent would load as configuration (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/`, `.mcp.json`) |
+| Anyone who can open an issue or comment on it | The issue's title, body, labels and comments. On a public repository that is anyone with a GitHub account. |
 | Anyone who can raise an alert or write a log line | The alert's text, tags and notes, and whatever a log query returns |
 | A web page | What `web_fetch` returns, and where it redirects |
 | An MCP server | Its list of tools, their descriptions and inputs, every result, and the addresses it names for sign-in |
@@ -155,6 +156,10 @@ Three things are not on this ladder:
 - **A repository command can reach anything that listens on this Mac.**
 - **Marking outside text does not make a model immune to it**, and redaction catches only the
   shapes it knows.
+- **An issue can steer the change that is made for it.** Work from an issue turns a stranger's
+  text into a commit. The commit is local until you approve its pull request, the tests ran in
+  the sandbox, and the proposal names changed test files, but what the change does is for you to
+  read in the diff.
 
 The full list, with the details, is in [Known gaps](known-gaps.md).
 
@@ -407,9 +412,10 @@ in any of these runs becomes a proposal, as described above.
 | Discussion | A chat turn | The original run's read-only tools. For code, file-reading tools over a read-only checkout. On your own pull requests also `run_tests`, which runs the repository's test command in the sandbox; never on someone else's. |
 | Pull request review (agent mode) | `claude` in a checkout of the pull request | Read, Glob and Grep, and Brian's git tools `repo_diff`, `repo_log`, `repo_show` and `repo_blame`, each of which runs one git command with fixed options. No shell and no edits. 30-minute limit. |
 | Pipeline review or validation pass (your own pull requests) | `claude` or `codex` in a worktree | On Claude: Read, Glob, Grep, Brian's git tools (`repo_diff`, `repo_log`, `repo_show`, `repo_blame`) and, when tests may be run, `run_tests`. No shell and no edits. On Codex, commands in Codex's sandbox, which reads the worktree, or also writes it when tests may be run. |
-| Pipeline fix, on-call fix | `claude` or `codex` in a worktree | On Claude: Read, Edit, Write, Glob, Grep, Brian's git tools (`repo_changes`, `repo_log`, `repo_show`, `repo_blame`), and `run_tests` and `run_lint`. No shell. On Codex: commands in Codex's sandbox, which writes the worktree only. Brian, not the agent, commits and pushes, and the push is a write under `github.push`. |
+| Pipeline fix, on-call fix, issue work | `claude` or `codex` in a worktree | On Claude: Read, Edit, Write, Glob, Grep, Brian's git tools (`repo_changes`, `repo_log`, `repo_show`, `repo_blame`), and `run_tests` and `run_lint`. No shell. On Codex: commands in Codex's sandbox, which writes the worktree only. Brian, not the agent, commits and pushes, and the push is a write: under `github.push` for a pipeline fix, under `github.open_pr` for an on-call fix and for issue work. |
 | Conflict resolution | `claude` in a worktree | Read, Edit, Write, Glob, Grep, and Brian's git tools `repo_changes`, `repo_log`, `repo_show` and `repo_blame`. No shell. 20-minute limit. The push is a separate, gated step. |
 | Fix planning | `claude` or `codex` over the mapped checkouts | Read, Glob and Grep only on Claude; commands in a sandbox that reads those checkouts on Codex. 20-minute limit. |
+| Issue planning | `claude` or `codex` in a read-only worktree of the default branch | The same as fix planning. 20-minute limit. |
 
 An agent run in a checkout or worktree, a Codex chat turn, and every setup, test and lint command of
 a repository, starts with a short list of variables from Brian's environment and nothing else: the
@@ -578,11 +584,12 @@ Brian reads text that other people and systems wrote, and puts it into prompts. 
 | Content | How it is handled |
 | --- | --- |
 | Pull request descriptions, diffs, review comments and replies | Wrapped. Titles, authors, branch names, file paths and commit headlines are flattened. |
+| Issue bodies and comments | Wrapped. The title, author and labels are flattened. |
 | Alert descriptions, details, notes and activity | Wrapped. The alert's message, alias, source and tags are flattened. |
 | Alert values a runbook asks for (`{{alert.message}}` and the like) | Flattened to one line of at most 500 characters. The investigator follows your runbook, so a value fills its place and cannot add steps. |
 | What an earlier investigation concluded | Wrapped, and introduced as a model's conclusions that nobody reviewed. |
 | Investigation reports given to the fix planner | Wrapped |
-| Fix plans and pipeline findings given to an agent that edits code | These are the agent's task, so they are not wrapped. The agent is told they came from a model, CI output or reviewers, to carry them out only as changes to the repository's code and tests, and to stop and say so when one asks for anything else. Test output and earlier attempts are wrapped. |
+| Fix plans, issue plans and pipeline findings given to an agent that edits code | These are the agent's task, so they are not wrapped. The agent is told they came from a model, CI output or reviewers, or from an issue other people wrote, to carry them out only as changes to the repository's code and tests, and to stop and say so when one asks for anything else. Test output and earlier attempts are wrapped. |
 | Material summarised into digests, episodic notes and consolidation | Wrapped |
 | Brain notes added by automatic context | Wrapped, and introduced as reference material, possibly out of date. A note a model wrote that you have not saved since is marked "written by a model, not reviewed", there and in `brain_get`. |
 | Events that start an agent | Fields are flattened; the event's free text is wrapped. |

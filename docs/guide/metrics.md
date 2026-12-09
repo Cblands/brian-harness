@@ -27,7 +27,7 @@ The selector at the top right sets the period: **7d**, **30d**, **90d** or **All
 | Days active | Days, in local time, on which anything was recorded |
 | Chat turns | Finished chat turns |
 | Drafts created | Message drafts. Stays at zero until Slack support is built. |
-| PRs opened | Stays at zero: nothing records this event yet. Pull requests opened by on-call fixes are counted as `fix_pr_opened` in the Events table. |
+| PRs opened | Pull requests opened from [issues](issues.md). Pull requests opened by on-call fixes are counted as `fix_pr_opened` in the Events table. |
 | PRs reviewed | Reviews posted to GitHub |
 | Alerts investigated | Finished on-call investigations |
 | Median time to finding | From an alert opening to its investigation report |
@@ -88,7 +88,7 @@ equal time buckets across the range.
 
 Areas are Chat, Setup, Agents, Pipelines, Brain, Slack & email, On-call and Code. Every kind is
 listed from the first day, so features you have not used show rows of zeros. So do the kinds that
-nothing records yet: the Slack and email kinds, `pr_opened` and `ticket_picked_up`.
+nothing records yet: the Slack and email kinds.
 
 Some definitions that are not obvious from the names:
 

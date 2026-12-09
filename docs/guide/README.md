@@ -14,6 +14,7 @@ start the app, see [Build and run](../../README.md#build-and-run) in the README.
 | [Autonomy](autonomy.md) | The per-task-kind dial that gates every write, proposals, the first-run choice and the audit log. |
 | [Pull requests](pull-requests.md) | The PRs tab, local reviews, posting a review, review follow-up, comment reviews, conflict resolution, merge and close, repositories, and the Processes tab. |
 | [Pipelines](pipelines.md) | Staged review, validation, fixing, CI watching and comment handling on your own pull requests. |
+| [Issues](issues.md) | From a GitHub issue to a draft pull request: the plan, the change, the tests, and the proposal you approve. |
 | [Agents](agents.md) | Prompts that run on a schedule, on an event or by hand, and the agents Brian ships with. |
 | [Discussions](discussions.md) | Chatting with the agent behind a review, investigation or fix plan, and updating its findings. |
 | [Brain](brain.md) | The profile, notes, search, automatic context, digests, what Brian learns from its own work, the daily briefs and context cost. |

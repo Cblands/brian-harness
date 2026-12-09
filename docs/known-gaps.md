@@ -134,6 +134,27 @@ limits you may run into. Each entry was checked against the code. Planned featur
 - **Files a test or lint run leaves in the worktree are committed with the fix,** unless the
   repository's `.gitignore` covers them.
 
+## Issues
+
+- **Not yet run with a real coding agent.** Work from an issue was verified end to end in the
+  window with a scripted stand-in for Claude Code, against a scripted `gh` and a local git remote,
+  and with unit tests on real git. It has not been run on a real Claude Code or Codex
+  subscription. The agent run, the test run, the commit and the push are the code the pipeline
+  and on-call fixes use.
+- **GitHub issues only, one repository per issue.** The branch is pushed to that repository;
+  Brian does not push to a fork, so where you cannot push the proposal fails and says so.
+- **Brian does not pick issues up by itself and does not comment on them.** A planner's question
+  for the reporter is shown to you and goes no further.
+- **The issue is read once.** The plan is made from the issue as it was when you pressed **Plan
+  it**. A comment added later is seen only by **Plan again**.
+- **Only test files are called out.** The proposal names the test files and test settings a
+  change touched. Other files that run code later (a CI workflow, a build script, a new
+  dependency) are in the list of changed files and in the diff, and are not flagged.
+- **A repository with no test command gets an untested commit.** The proposal's title says
+  "(untested)".
+- **The assigned list is capped.** At most 100 issues are listed for each 20 repositories of
+  **Settings › Repos**.
+
 ## Agents and sandboxing
 
 - **A test command does not see your shell's variables.** Repository commands and agents start

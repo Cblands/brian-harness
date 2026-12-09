@@ -23,6 +23,8 @@ it unless you have allowed that kind of action.
   comments, resolves merge conflicts, and follows up on reviews you have posted.
 - **Pipelines for your own PRs.** Review, validate with a second model, fix, run the tests, push,
   wait for CI and handle comments, stopping at "ready to merge". Merging is left to you.
+- **Issues.** Pick a GitHub issue: an agent plans the change, a coding agent makes it in a fresh
+  checkout, the tests run, and a draft PR waits for your approval.
 - **On-call.** Alerts from OpsGenie, Jira Service Management or Rootly arrive already investigated
   against your runbooks, CloudWatch and New Relic. Brian can acknowledge alerts while you are on
   call, group lookalike alerts into one incident, and plan a fix as a draft PR.

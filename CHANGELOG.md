@@ -13,6 +13,16 @@ All notable changes to Brian. Newest first. Versions follow the build number: ev
   backslash was not, so a finding could be written to spill into the next column.
 
 ### Added
+- **Work from a GitHub issue**: the new **Issues** tab lists the open issues assigned to you in
+  the repositories of **Settings › Repos** and takes a pasted link for any other. **Plan it** has
+  a read-only agent plan the change. **Implement** has a coding agent make it in a fresh checkout;
+  the repository's tests run in the sandbox, a change that fails them is never committed, and
+  Brian commits as you. A proposal then offers to push the branch and open a draft pull request
+  that closes the issue, and nothing reaches GitHub before you approve it. The proposal says
+  first when test files or test settings were changed, and when nothing was tested. It uses the
+  task kind `github.open_pr`, which starts at Observe; while it is there the tab makes plans and
+  implements nothing. Needs a Claude Code or Codex subscription account. See
+  [Issues](docs/guide/issues.md).
 - **A mute can last a day, a month, or until you unmute it**: the menu on a pull request still
   mutes for a week, and each mute in **Settings › GitHub › Muted** now has a choice that gives it
   another length, counted from when you choose it.
