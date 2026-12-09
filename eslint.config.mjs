@@ -5,7 +5,7 @@ import prettier from 'eslint-config-prettier';
 import globals from 'globals';
 
 export default tseslint.config(
-  { ignores: ['out/', 'dist/', 'dist-test/', 'out-smoke/', 'smoke-out/', 'coverage/', 'node_modules/', '.claude/'] },
+  { ignores: ['out/', 'dist/', 'dist-test/', 'out-smoke/', 'coverage/', 'node_modules/', '.claude/'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

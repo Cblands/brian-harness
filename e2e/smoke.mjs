@@ -53,7 +53,7 @@ import { summary } from './lib/check.mjs';
 import { createGitHubWorld } from './lib/github-world.mjs';
 import { startOncallWorld } from './lib/oncall-world.mjs';
 
-const outDir = resolve(process.argv[2] ?? 'smoke-out');
+const outDir = resolve(process.argv[2] ?? 'out-smoke');
 const has = (flag) => process.argv.includes(flag);
 const flags = {
   // Real model turns on the CLIs' existing default logins (~/.claude, ~/.codex), added to whichever areas run.

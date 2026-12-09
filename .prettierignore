@@ -3,7 +3,6 @@ out/
 dist/
 dist-test/
 out-smoke/
-smoke-out/
 coverage/
 .claude/
 package-lock.json
