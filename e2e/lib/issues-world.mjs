@@ -47,21 +47,8 @@ export function createIssuesWorld(root) {
     updatedAt: iso(T - number * 60_000),
     ...over,
   });
-  const file = (path, value) => {
-    const state = { path, value };
-    const save = () => writeFileSync(path, JSON.stringify(state.value));
-    save();
-    return { ...state, save, read: () => Object.assign(state.value, JSON.parse(readFileSync(path, 'utf8'))) };
-  };
-  const gh = file(join(root, 'fake-gh.json'), { login: 'me', teams: [], members: {}, requested: [], prs: [], activity: {}, issues: [] });
-  const claude = file(join(root, 'fake-claude.json'), { scripts: [], calls: [] });
-  // The launcher names the state file; with no extension it is CommonJS, where import() is allowed.
-  const bin = join(root, 'claude');
-  writeFileSync(
-    bin,
-    `#!/usr/bin/env node\nglobalThis.FAKE_CLAUDE_STATE = ${JSON.stringify(claude.path)};\nimport(${JSON.stringify(resolve('e2e/fakes/fake-claude.mjs'))});\n`,
-  );
-  chmodSync(bin, 0o755);
+  const gh = stateFile(join(root, 'fake-gh.json'), { login: 'me', teams: [], members: {}, requested: [], prs: [], activity: {}, issues: [] });
+  const claude = installFakeClaude(root);
 
   return {
     root,
@@ -69,10 +56,35 @@ export function createIssuesWorld(root) {
     checkout,
     issue,
     gh: { world: gh.value, save: gh.save, read: gh.read },
-    claude: { state: claude.value, save: claude.save, read: claude.read },
+    claude,
     branches: () => gitc(origin, 'branch', '--format=%(refname:short)').trim().split('\n').sort(),
-    env: { BRIAN_GH_BIN: resolve('e2e/fakes/fake-gh.mjs'), BRIAN_FAKE_GH_STATE: gh.path, BRIAN_CLAUDE_BIN: bin },
+    env: { BRIAN_GH_BIN: resolve('e2e/fakes/fake-gh.mjs'), BRIAN_FAKE_GH_STATE: gh.path, ...claude.env },
   };
+}
+
+/** A JSON state file one of the fakes answers from: `value` is edited and saved here, and read() takes in what the fake wrote. */
+function stateFile(path, value) {
+  const save = () => writeFileSync(path, JSON.stringify(value));
+  save();
+  return { path, value, save, read: () => Object.assign(value, JSON.parse(readFileSync(path, 'utf8'))) };
+}
+
+/**
+ * Puts the scripted Claude Code (e2e/fakes/fake-claude.mjs) in `root`: its state file, and a
+ * launcher that names it. `state.scripts` says what a run answers; `read().calls` is what ran.
+ * Start the app with `env` for agents to run on it.
+ */
+export function installFakeClaude(root) {
+  mkdirSync(root, { recursive: true });
+  const file = stateFile(join(root, 'fake-claude.json'), { scripts: [], calls: [] });
+  // The launcher names the state file: an agent run's environment is a short allow-list, so a variable would not arrive.
+  const bin = join(root, 'claude');
+  writeFileSync(
+    bin,
+    `#!/usr/bin/env node\nglobalThis.FAKE_CLAUDE_STATE = ${JSON.stringify(file.path)};\nimport(${JSON.stringify(resolve('e2e/fakes/fake-claude.mjs'))});\n`,
+  );
+  chmodSync(bin, 0o755);
+  return { state: file.value, save: file.save, read: file.read, env: { BRIAN_CLAUDE_BIN: bin } };
 }
 
 /** A planner's answer in the format Brian asks for. */

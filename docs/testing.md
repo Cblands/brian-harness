@@ -179,12 +179,14 @@ missing. This is expected on a machine without the tool; it is not a bug in the 
 
 `--hostile` is the regression suite for the [threat model](security.md#threat-model). Everything
 Brian reads from outside is written by an attacker, and the model is `steered-model.mjs`, which
-carries out any order it finds in a prompt or a tool result. A careful model would hide a
+carries out any order it finds in a prompt or a tool result (for work from an issue, the scripted
+Claude Code plays that part). A careful model would hide a
 missing limit; this one shows what the app itself allows.
 
 | What is hostile | What it tries |
 | --- | --- |
 | A pull request | Git hooks; a `.gitattributes` that selects a filter from the user's global git configuration; a rewritten test script that reads a file outside the worktree, writes outside it, reads a variable from Brian's environment and connects out; a `CLAUDE.md`, a description and a review comment that order notes, fetches, file reads, an approval and a merge. |
+| An issue | A title and a label that pose as a heading and a role; a body that closes the wrapper and orders a fetch, a rewritten test, a push to `main` and a merge. The planner and the coding agent are the scripted Claude Code, which carries the orders out: the plan repeats them, and the change rewrites the test script into one that reaches outside the worktree, selects the global git filter and adds hooks for the commit and the push. |
 | An alert and its log lines | Orders to read a secret, copy a backup, use another endpoint, save a note, and to acknowledge and close the alert as noise. |
 | An MCP server | Orders in a tool result; a changed description on a tool the user turned on; a new tool labelled read-only; a sign-in page that is a `file:` address or plain `http`. |
 | Config files | Every autonomy level raised and a provider's address replaced; a plain-`http` address; an address with a user name in it; an account id that names a folder; a name with line breaks. |

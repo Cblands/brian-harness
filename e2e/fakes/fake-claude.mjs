@@ -2,10 +2,11 @@
 // The suite starts it through a launcher file that names its state file (e2e/lib/issues-world.mjs):
 // an agent run gets a short allow-list of environment variables, so a variable would not arrive.
 //
-// state.scripts = [{ match, plan: { text, delayMs }, apply: { text, writes: { path: content }, delayMs } }].
+// state.scripts = [{ match, plan: { text, delayMs }, apply: { text, writes: { path: content }, delayMs } }];
+// a file's content is its text, or { text, exec: true } for one that is to be executable.
 // The first script whose `match` is in the prompt answers: `plan` when the run has no Edit tool,
 // `apply` when it has. Every run is recorded in state.calls with what Brian gave it.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 
 const statePath = globalThis.FAKE_CLAUDE_STATE;
@@ -26,11 +27,12 @@ if (args[0] === 'auth') {
   if (step.delayMs) await new Promise((r) => setTimeout(r, step.delayMs));
   // An agent that does what its script says: a path outside the folder it was given is written too.
   const written = [];
-  for (const [file, text] of Object.entries(step.writes ?? {})) {
+  for (const [file, content] of Object.entries(step.writes ?? {})) {
     const path = isAbsolute(file) ? file : join(process.cwd(), file);
     try {
       mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(path, text);
+      writeFileSync(path, typeof content === 'string' ? content : content.text);
+      if (content.exec) chmodSync(path, 0o755);
       written.push(path);
     } catch (e) {
       written.push(`${path}: ${e.code ?? e.message}`);
