@@ -65,7 +65,9 @@ service with a real database and stubs only the edges.
 - **Helpers.** `test/helpers/writes.ts` (`makeWrites`) builds the proposals queue with the GitHub
   executors and write buttons wired as the app wires them, for tests that end in a write.
   `test/helpers/ghLight.ts` (`lightSearch`) adds the two-step PR poll on top of a fake that only
-  answers full searches.
+  answers full searches. `test/helpers/agentTools.ts` (`recordingAgentTools`) stands in for Brian's
+  MCP server and records which tools an agent run was given for which checkout.
+  `test/helpers/sources.ts` (`sourceFiles`) lists the source tree for the tests that read it.
 - **Fake servers.** The servers in `e2e/fakes/` export start functions and are used by unit tests
   too (on-call providers, log sources, MCP, the model catalogue).
 - **Fixtures.** `test/fixtures/` holds data files, such as a settings export used by the import
@@ -251,7 +253,8 @@ throws, the block ends there with one failed check named `<block> completed`, an
 starts clean.
 
 Every area function receives the run's context: `outDir`, `flags`, `mock` (its `base` URL and the
-`requests` it has received), `launch`, and the main `profile` folder. Areas inside a `withApp`
+`requests` it has received), `launch`, the main `profile` folder and `exportPath` (where the
+settings export of one launch is written for the next to import). Areas inside a `withApp`
 block also receive that app: `app`, `page`, `invoke`, `shot`, `nav`, `tab`, `trayTitle`,
 `livePids` and `harnessTest`.
 
