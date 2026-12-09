@@ -170,6 +170,8 @@ function setup() {
   repos.settings.set('oncall_aws_envs', JSON.stringify([{ label: 'prod', profile: 'p', region: 'us-east-1' }]));
   repos.settings.set('newrelic_account_ids', '[111]');
   const runbooks = new Runbooks(repos);
+  /** Digest text by scope, as the brain would hand it over. */
+  const digests = new Map<string, string>();
   const investigator = new Investigator({
     repos,
     orchestrator,
@@ -181,11 +183,12 @@ function setup() {
     writes: new OnCallWrites(proposals, repos),
     tracker,
     onChanged: () => {},
+    digest: (scope) => digests.get(scope) ?? null,
   });
   const count = (k: string) => eventCount(db, k);
   const meta = (k: string) =>
     (db.prepare('SELECT meta_json FROM app_events WHERE kind = ? ORDER BY created_at DESC LIMIT 1').get(k) as { meta_json: string } | undefined)?.meta_json;
-  return { repos, backend, investigator, proposals, writerCalls, count, meta, orchestrator, jobs, tracker, tools };
+  return { repos, backend, investigator, proposals, writerCalls, count, meta, orchestrator, jobs, tracker, tools, digests };
 }
 
 const open = (repos: Repos, p: Partial<AlertInput> = {}) => {
@@ -291,6 +294,29 @@ describe('investigator', () => {
     expect(JSON.parse(meta('investigation_time_to_finding_ms')!).durationMs).toBeGreaterThan(4 * 60_000);
     expect(JSON.parse(meta('runbook_matched')!)).toMatchObject({ runbook: 'Default', isDefault: true });
     expect(repos.proposals.list({})).toHaveLength(0);
+  });
+
+  it("is given its runbook's digest, marked as a model's text, and no other runbook's", async () => {
+    const { repos, backend, investigator, digests } = setup();
+    const runbook = (name: string, aliasPrefix: string) =>
+      repos.runbooks.create({
+        name,
+        match: { aliasPrefix },
+        body: 'Check the cluster.',
+        logEnv: null,
+        enabled: true,
+        reinvestigateOnUpdate: false,
+        autoClose: false,
+      });
+    digests.set(`alert:${runbook('Orders CPU', 'db-cpu').id}`, 'Four of the last five were the nightly batch.');
+    digests.set(`alert:${runbook('Queue depth', 'queue-').id}`, 'Usually a stuck consumer.');
+    open(repos);
+    await investigator.start('A1', { trigger: 'manual' }).done;
+    expect(backend.prompts[0]).toContain(
+      "## Recently with this runbook (Brian's digest; leads, not facts)\n" +
+        '<untrusted-data source="digest, written by a model">\nFour of the last five were the nightly batch.\n</untrusted-data>',
+    );
+    expect(backend.prompts[0]).not.toContain('stuck consumer');
   });
 
   it('proposes an ack (agent proposal, waits for approval) once opsgenie.ack is raised', async () => {
