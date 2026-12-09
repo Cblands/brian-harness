@@ -9,7 +9,7 @@ import { JobCancelled, type JobHandle, type Jobs } from '../jobs/jobs';
 import type { Tracker } from '../metrics/metrics';
 import type { ExecCtx, Proposals } from '../autonomy/proposals';
 import type { GhClient } from '../github/client';
-import { OPEN_PR_KIND, pushAndOpenDraftPr } from '../code/openPr';
+import { OPEN_PR_KIND, pullRequestFields, pushAndOpenDraftPr, registerOpenPrOrigin } from '../code/openPr';
 import { prepareChange } from '../code/prepareChange';
 import { agentKind, READ_TOOLS, type AgentVia, type WorktreeAgent } from '../code/worktreeAgent';
 import { fileTier } from '../github/reviews';
@@ -23,15 +23,7 @@ import { rankRepos } from '../code/rankRepos';
  * Everything a draft PR is opened with. The proposal shows all of it and the executor sends it as it
  * is: the commit, the branches, the title and the whole description.
  */
-const openPr = z.object({
-  fixId: z.string().min(1),
-  repo: z.string().min(1),
-  sha: z.string().regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/),
-  branch: z.string().min(1),
-  base: z.string().min(1),
-  title: z.string().min(1).max(300),
-  body: z.string().max(100_000),
-});
+const openPr = z.object({ fixId: z.string().min(1), ...pullRequestFields });
 const PLAN_TIMEOUT_MS = 20 * 60_000;
 const MAX_REPOS = 5;
 
@@ -183,16 +175,16 @@ export interface FixerDeps {
  */
 export class Fixer {
   constructor(private readonly deps: FixerDeps) {
-    deps.proposals.register({
-      taskKind: OPEN_PR_KIND,
-      integration: 'github',
+    registerOpenPrOrigin(deps.proposals, {
+      key: 'fixId',
       schema: openPr,
       target: (a) => {
         const f = deps.repos.alertFixes.get(a.fixId);
         return f ? { view: 'oncall', alertId: f.alertId } : null;
       },
       run: (a, ctx) => this.pushAndOpen(a, ctx),
-      describe: (a, r) => `Opened ${(r as { url?: string } | null)?.url ?? `a draft PR in ${a.repo}`}`,
+      describe: (a, url) => `Opened ${url ?? `a draft PR in ${a.repo}`}`,
+      // A fix's pull request is reported in On-call, not in the Inbox.
       report: () => deps.onChanged(),
     });
   }
