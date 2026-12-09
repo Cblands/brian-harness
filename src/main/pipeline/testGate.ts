@@ -15,6 +15,15 @@ const TEST_SETTINGS = [
 ];
 
 /**
+ * The changed files a reader should look at first when the tests passing is the reason to trust a
+ * change: the tests themselves, and the files that decide what the test command runs.
+ */
+export function testFilesAmong(changed: string[]): { tests: string[]; settings: string[] } {
+  const settings = changed.filter((f) => TEST_SETTINGS.some((re) => re.test(f.toLowerCase())));
+  return { tests: changed.filter((f) => !settings.includes(f) && fileTier(f) === 1), settings };
+}
+
+/**
  * The changed files a fix may not touch unless a finding is about them: test files, and the files
  * that decide what the test command runs. The fix is committed only when the tests pass, and a fix
  * that edits a test, or points `npm test` at something else, would pass by changing the question.

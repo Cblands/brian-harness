@@ -45,7 +45,9 @@ export type NavTarget =
   | { view: 'processes'; focusId?: string }
   | { view: 'search'; q?: string }
   /** On-call: the alerts table, optionally with one alert's drawer open. */
-  | { view: 'oncall'; alertId?: string };
+  | { view: 'oncall'; alertId?: string }
+  /** Issues: the issues assigned to me and the work started from them, optionally with one piece of work open. */
+  | { view: 'issues'; workId?: string };
 
 /** 'mcp' and 'skills' are sections of the 'tools' tab (kept so older links still land there). */
 export type SettingsTab =

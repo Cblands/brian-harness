@@ -9,6 +9,7 @@ import { createProfileRepo } from './profile';
 import { createRetentionRepo } from './retention';
 import { createOnCallRepo } from './oncall';
 import { createRunbooksRepo } from './runbooks';
+import { createIssueWorkRepo } from './issueWork';
 import { createReviewThreadsRepo } from './reviewThreads';
 import { createProvidersRepo } from './providers';
 import { createAccountsRepo } from './accounts';
@@ -58,6 +59,7 @@ export function createRepos(db: DB) {
     ...createProfileRepo(db),
     ...createRetentionRepo(db),
     ...createOnCallRepo(db),
+    ...createIssueWorkRepo(db),
     ...createRunbooksRepo(db),
     ...createReviewThreadsRepo(db),
     providers,

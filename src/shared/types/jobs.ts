@@ -12,6 +12,7 @@ export type JobKind =
   | 'pipeline_stage'
   | 'investigation'
   | 'alert_fix'
+  | 'issue_work'
   | 'review_followup'
   | 'brain_backfill'
   | 'brain_digest';

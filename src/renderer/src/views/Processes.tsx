@@ -17,6 +17,7 @@ const KIND_LABEL: Record<JobKind, string> = {
   pipeline_stage: 'Pipeline stage',
   investigation: 'Alert investigation',
   alert_fix: 'Alert fix',
+  issue_work: 'Issue work',
   review_followup: 'Review follow-up',
   brain_backfill: 'Brain: embedding notes',
   brain_digest: 'Brain: digest',

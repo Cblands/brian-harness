@@ -46,3 +46,81 @@ export function parseIssueRef(text: string): { repo: string; number: number } | 
 }
 
 export const issueRef = (i: { repo: string; number: number }): string => `${i.repo}#${i.number}`;
+
+/**
+ * Where a piece of issue work stands.
+ * - `planning`, `implementing`: an agent is running.
+ * - `planned`: the plan is ready and waits for the user's go.
+ * - `no_plan`: the planner found nothing it could do, and says why.
+ * - `committed`: a tested commit waits in a worktree for its pull request to be approved.
+ * - `opened`: the branch is pushed and the draft pull request exists.
+ * - `no_change`: the agent changed nothing.
+ * - `failed`, `stopped`: ended without a commit; can be tried again.
+ */
+export const ISSUE_WORK_STATUSES = ['planning', 'planned', 'no_plan', 'implementing', 'committed', 'opened', 'no_change', 'failed', 'stopped'] as const;
+export type IssueWorkStatus = (typeof ISSUE_WORK_STATUSES)[number];
+
+/** What the planner proposes to do about an issue. A model wrote it from the issue's text. */
+export interface IssuePlan {
+  /** False when no change to this repository would settle the issue, or it cannot be told what is wanted. */
+  doable: boolean;
+  summary: string;
+  /** The pull request's title. */
+  title: string;
+  /** What to change and why, in Markdown: the task the implementing agent is given. */
+  description: string;
+  files: string[];
+  /** How the change is to be checked. */
+  tests: string;
+  /** What the planner would ask the reporter, when the issue does not say enough. */
+  question: string | null;
+}
+
+export interface IssueWork {
+  id: string;
+  repo: string;
+  number: number;
+  /** The issue as it was read when this work started. */
+  issue: Issue;
+  status: IssueWorkStatus;
+  trigger: 'manual' | 'auto';
+  accountId: string | null;
+  modelId: string | null;
+  plan: IssuePlan | null;
+  planNoteId: string | null;
+  reportNoteId: string | null;
+  /** The branch the pull request goes into. */
+  base: string | null;
+  /** The branch the commit is pushed to. */
+  branch: string | null;
+  commit: string | null;
+  prUrl: string | null;
+  processId: string | null;
+  errorText: string | null;
+  costUsd: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface IssueWorkSettings {
+  /** A Claude Code or Codex subscription account (null = the first Claude Code one). */
+  accountId: string | null;
+  /** Null = the account's own default model. */
+  modelId: string | null;
+  /** Make the change straight after a plan that says it can be done, without waiting for a click. */
+  implementAfterPlan: boolean;
+}
+
+/** Work an agent is running on right now. */
+export const issueWorkRunning = (w: Pick<IssueWork, 'status'>): boolean => w.status === 'planning' || w.status === 'implementing';
+
+/** The branch a change for an issue is pushed to: `issue/12-totals-are-wrong-ab12cd`. The tail keeps two attempts apart. */
+export function issueBranchName(number: number, title: string, workId: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40)
+    .replace(/-$/, '');
+  return `issue/${number}-${slug ? `${slug}-` : ''}${workId.slice(-6).toLowerCase()}`;
+}

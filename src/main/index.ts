@@ -8,6 +8,7 @@ import type { Discussions } from './discussions/discussions';
 import { GhClient } from './github/client';
 import type { ReviewThreads } from './github/reviewThreads';
 import type { Investigator } from './oncall/investigator';
+import type { IssueWorker } from './issues/issueWorker';
 import type { PipelineEngine } from './pipeline/engine';
 import { MonitorScheduler } from './platform/monitors';
 import { ProcessRegistry } from './platform/procs';
@@ -25,6 +26,7 @@ import { wireGitHub, wireGitHubPolling, wireGitHubWrites } from './app/github';
 import { hardenBrowser } from './app/hardening';
 import { wireInbox } from './app/inbox';
 import { wireIpc } from './app/ipc';
+import { wireIssues } from './app/issues';
 import { wireJobs } from './app/jobs';
 import { wireShutdown } from './app/lifecycle';
 import { wireAgentTools, wireMcpBridge, wireMcpClients } from './app/mcp';
@@ -95,6 +97,7 @@ app.whenReady().then(() => {
   const proposalsRef: Ref<Proposals> = { current: null };
   // Pipelines need the proposals queue, and proposals tell pipelines when a push is decided.
   const pipelineRef: Ref<PipelineEngine> = { current: null };
+  const issueWorkerRef: Ref<IssueWorker> = { current: null };
   const { inbox, notifier } = wireInbox({ core, proposalsRef, pipelineRef, openMain: windows.openMain, setTrayCount: (count) => tray.setCount(count) });
   const { accounts, usageSync } = wireAccounts({ core });
   const tools = wireToolRegistry({ core });
@@ -114,7 +117,7 @@ app.whenReady().then(() => {
   // Review follow-up is created after the proposals it writes through; the reviewer reaches it by ref.
   const threadsRef: Ref<ReviewThreads> = { current: null };
   const prs = wireGitHub({ core, gh, bus, notifier, exemplars, orchestrator, jobs, pipelineRef, threadsRef, agentTools: agentTools.open });
-  const proposals = wireProposals({ core, jobs, notifier, inbox, proposalsRef, pipelineRef, confirm: confirms.confirm });
+  const proposals = wireProposals({ core, jobs, notifier, inbox, proposalsRef, pipelineRef, issueWorkerRef, confirm: confirms.confirm });
   const { reviewThreads, threadCheckouts } = wireReviewThreads({ core, gh, proposals, jobs, orchestrator, exemplars, episodes, inbox, threadsRef });
   const githubWrites = wireGitHubWrites({ core, prs, proposals, reviewThreads, pipelineRef });
   wireBuiltinTools({ core, tools, proposals, gh, brain });
@@ -183,6 +186,7 @@ app.whenReady().then(() => {
     onCallMonitor: oncall.onCallMonitor,
     discussionsRef,
   });
+  wireIssues({ core, gh, worktreeAgent, jobs, proposals, notifier, inbox, github: prs.github, issueWorkerRef });
   const catalog = wireModelCatalog({ core, notifier });
   const retention = wireRetention({ core });
   const setup = wireSetup({
