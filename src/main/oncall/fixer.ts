@@ -7,18 +7,18 @@ import { oneLine, untrusted } from '@shared/untrusted';
 import type { Repos } from '../db/repos/index';
 import { JobCancelled, type JobHandle, type Jobs } from '../jobs/jobs';
 import type { Tracker } from '../metrics/metrics';
-import type { Proposals } from '../autonomy/proposals';
+import type { ExecCtx, Proposals } from '../autonomy/proposals';
 import type { GhClient } from '../github/client';
-import { agentKind, agentVia, CODE_RUN_OFF, EDIT_TOOLS, READ_TOOLS, type AgentVia, type WorktreeAgent } from '../code/worktreeAgent';
+import { OPEN_PR_KIND, pushAndOpenDraftPr } from '../code/openPr';
+import { prepareChange } from '../code/prepareChange';
+import { agentKind, READ_TOOLS, type AgentVia, type WorktreeAgent } from '../code/worktreeAgent';
 import { fileTier } from '../github/reviews';
-import { codingAgentTools } from '../pipeline/tools';
 import { runHow } from '../pipeline/findings';
 import type { Runbooks } from './runbooks';
 import { lastFencedJson } from '../lib/fencedJson';
 import fixPlanner from '../personas/fix-planner.md?raw';
 import { rankRepos } from '../code/rankRepos';
 
-export const OPEN_PR_KIND = 'github.open_pr';
 /**
  * Everything a draft PR is opened with. The proposal shows all of it and the executor sends it as it
  * is: the commit, the branches, the title and the whole description.
@@ -33,8 +33,6 @@ const openPr = z.object({
   body: z.string().max(100_000),
 });
 const PLAN_TIMEOUT_MS = 20 * 60_000;
-const APPLY_TIMEOUT_MS = 30 * 60_000;
-const TEST_TIMEOUT_MS = 15 * 60_000;
 const MAX_REPOS = 5;
 
 /** The planner's instructions (also the built-in Fix Planner persona, so a discussion talks to the same agent). */
@@ -459,18 +457,6 @@ export class Fixer {
     job: JobHandle,
   ): Promise<void> {
     const { repos, worktree } = this.deps;
-    const code = repos.codeRepos.bySlug(part.repo);
-    // A repository with commands is not changed while Brian may not run them: the fix would go out untested.
-    if ((code?.setupCommand || code?.testCommand || code?.lintCommand) && !worktree.canRunCode()) {
-      this.setPr(fix.id, part.repo, { status: 'failed', error: CODE_RUN_OFF });
-      job.log(`${part.repo}: ${CODE_RUN_OFF}`, 'error');
-      return;
-    }
-    const commands = { testCommand: code?.testCommand ?? null, lintCommand: code?.lintCommand ?? null };
-    const branch = code?.defaultBranch ?? (await this.deps.gh.defaultBranch(part.repo).catch(() => null)) ?? 'main';
-    const dest = join(this.deps.userDataDir, 'worktrees', `fix-${fix.id.slice(-8).toLowerCase()}`, `${dirName(part.repo)}-${Date.now().toString(36)}`);
-    const wt = await worktree.detachedWorktree(part.repo, branch, dest, (t) => job.progress(t));
-    let keep = false;
     const report = (title: string, extra: string) =>
       repos.brainNotes.create({
         kind: 'fix_report',
@@ -478,68 +464,47 @@ export class Fixer {
         body: `## ${part.title}\n\n${part.description}${extra}`,
         sourceRef: alert.url ?? `opsgenie:${alert.id}`,
       });
+    // The worktree of a commit that was made is kept for the push; anything that fails after that point leaves it too.
+    let made: { repoPath: string; worktree: string } | null = null;
+    let kept = false;
     try {
-      if (code?.setupCommand) {
-        job.progress(`Setup: ${code.setupCommand}`);
-        // Setup downloads dependencies, so it alone has the network; the checkout is still the default branch as pushed.
-        const s = await worktree.runCommand(wt.worktree, code.setupCommand, { timeoutMs: TEST_TIMEOUT_MS, signal: job.signal, network: true });
-        if (s.code !== 0) throw new Error(`The setup command failed (exit ${s.code}): ${s.output.slice(-1500)}`);
-      }
-      const r = await worktree.run(
-        account,
+      const r = await prepareChange(
+        this.deps,
         {
-          cwd: wt.worktree,
-          prompt: buildFixApplyPrompt({
-            alert,
-            plan: fix.plan!,
-            part,
-            cause: inv?.cause ?? null,
-            ...commands,
-            via: agentVia(account),
-          }),
-          model: modelId,
+          repo: part.repo,
+          dest: join(this.deps.userDataDir, 'worktrees', `fix-${fix.id.slice(-8).toLowerCase()}`, `${dirName(part.repo)}-${Date.now().toString(36)}`),
+          account,
+          modelId,
           system: FIX_APPLY_SYSTEM,
-          tools: EDIT_TOOLS,
-          repoTools: { names: codingAgentTools(commands), base: null, ...commands },
-          effort: 'high',
-          writable: true,
-          timeoutMs: APPLY_TIMEOUT_MS,
+          prompt: (commands) => buildFixApplyPrompt({ alert, plan: fix.plan!, part, cause: inv?.cause ?? null, ...commands }),
+          commit: [part.title, `${part.description.slice(0, 2000)}`],
           label: 'fix agent',
           progress: `Implementing in ${part.repo}`,
+          onCost: (usd) => repos.alertFixes.update(fix.id, { costUsd: (repos.alertFixes.get(fix.id)!.costUsd ?? 0) + usd }),
         },
         job,
       );
-      repos.alertFixes.update(fix.id, { costUsd: (repos.alertFixes.get(fix.id)!.costUsd ?? 0) + r.costUsd });
-      if (!r.ok) throw new Error(r.error);
-      const changed = await worktree.changedFiles(wt.worktree);
-      if (!changed.length) {
+      if (r.status === 'refused') {
+        this.setPr(fix.id, part.repo, { status: 'failed', error: r.error });
+        job.log(`${part.repo}: ${r.error}`, 'error');
+        return;
+      }
+      if (r.status === 'no_change') {
         const note = report('No change', `\n\n## The agent\n${r.final}`);
         this.setPr(fix.id, part.repo, { status: 'no_change', error: 'The agent changed nothing', noteId: note.id });
         return;
       }
-      let checks = '';
-      if (code?.lintCommand) {
-        const l = await worktree.runCommand(wt.worktree, code.lintCommand, { timeoutMs: TEST_TIMEOUT_MS, signal: job.signal });
-        checks += `\n\n## Lint (\`${code.lintCommand}\`): exit ${l.code}\n\`\`\`\n${l.output.slice(-3000)}\n\`\`\``;
+      if (r.status === 'tests_failed') {
+        const note = report('Tests fail', `${r.checks}\n\nNot committed: the tests fail with the change.`);
+        this.setPr(fix.id, part.repo, { status: 'failed', error: `Tests fail with the change (exit ${r.exit})`, noteId: note.id });
+        return;
       }
-      if (code?.testCommand) {
-        job.progress(`Tests: ${code.testCommand}`);
-        const t = await worktree.runCommand(wt.worktree, code.testCommand, { timeoutMs: TEST_TIMEOUT_MS, signal: job.signal });
-        job.check();
-        checks += `\n\n## Tests (\`${code.testCommand}\`): ${t.code ? `failed (exit ${t.code})` : 'passed'}\n\`\`\`\n${t.output.slice(-5000)}\n\`\`\``;
-        if (t.code !== 0) {
-          const note = report('Tests fail', `${checks}\n\nNot committed: the tests fail with the change.`);
-          this.setPr(fix.id, part.repo, { status: 'failed', error: `Tests fail with the change (exit ${t.code})`, noteId: note.id });
-          return;
-        }
-      } else checks += '\n\nNo test command is configured for this repo (Settings › Repos), so nothing was run.';
-      const touchedTests = changed.filter((f) => fileTier(f) === 1);
-      const sha = await worktree.commitAll(wt.worktree, [part.title, `${part.description.slice(0, 2000)}`]);
-      if (!sha) throw new Error('Nothing was committed, so there is no PR to open');
-      const diff = await worktree.showHead(wt.worktree, 'stat');
+      made = r;
+      const { sha, base: branch, checks } = r;
+      const touchedTests = r.changed.filter((f) => fileTier(f) === 1);
       const note = report(
         'Fix',
-        `\n\n## What the agent did\n${r.final}${checks}\n\n## Commit ${sha.slice(0, 12)}${touchedTests.length ? ` (tests changed: ${touchedTests.join(', ')})` : ''}\n\`\`\`\n${diff}\n\`\`\``,
+        `\n\n## What the agent did\n${r.final}${checks}\n\n## Commit ${sha.slice(0, 12)}${touchedTests.length ? ` (tests changed: ${touchedTests.join(', ')})` : ''}\n\`\`\`\n${r.stat}\n\`\`\``,
       );
       const prBranch = fixBranchName(part.title, fix.id);
       this.setPr(fix.id, part.repo, {
@@ -547,10 +512,10 @@ export class Fixer {
         commit: sha,
         branch: prBranch,
         noteId: note.id,
-        worktree: wt.worktree,
-        repoPath: wt.repoPath,
+        worktree: r.worktree,
+        repoPath: r.repoPath,
       } as Partial<FixPr>);
-      keep = true;
+      kept = true;
       const body = this.prBody(fix, alert, part, checks);
       // Open PR started this run some time ago, and nobody has seen the commit or the description yet.
       // So the pull request waits for approval in On-call unless the level is Act and report.
@@ -567,7 +532,7 @@ export class Fixer {
       this.setPr(fix.id, part.repo, { status: 'failed', error: e instanceof Error ? e.message : String(e) });
       job.log(`${part.repo}: ${e instanceof Error ? e.message : String(e)}`, 'error');
     } finally {
-      if (!keep) await worktree.remove(wt.repoPath, wt.worktree).catch(() => {});
+      if (made && !kept) await worktree.remove(made.repoPath, made.worktree).catch(() => {});
     }
   }
 
@@ -592,7 +557,7 @@ export class Fixer {
    * github.open_pr: push the committed branch and open a draft PR (then drop the worktree). The
    * commit, branches, title and description are the proposal's own, sent as they were shown.
    */
-  private async pushAndOpen(a: z.infer<typeof openPr>, ctx: Parameters<Parameters<Proposals['register']>[0]['run']>[1]): Promise<{ url: string }> {
+  private async pushAndOpen(a: z.infer<typeof openPr>, ctx: ExecCtx): Promise<{ url: string }> {
     const { repos, worktree } = this.deps;
     const { fixId, repo } = a;
     const fix = repos.alertFixes.get(fixId);
@@ -600,31 +565,11 @@ export class Fixer {
     if (!fix || !pr || pr.status !== 'committed' || !pr.worktree || !pr.branch) throw new Error('Nothing committed to open a PR from; run Open PR again');
     if (pr.commit !== a.sha || pr.branch !== a.branch) throw new Error('The fix was prepared again since this PR was proposed; approve the newer proposal');
     const alert = repos.alerts.get(fix.alertId)!;
-    await worktree.pushNewBranch(pr.worktree, a.branch, a.sha, ctx, { taskKind: OPEN_PR_KIND, action: { fixId, repo } });
-    let url: string;
-    try {
-      url = await this.deps.gh.createPr(repo, { base: a.base, head: a.branch, title: a.title, body: a.body, draft: true });
-    } catch (e) {
-      repos.audit.record({
-        actor: ctx.actor,
-        taskKind: OPEN_PR_KIND,
-        integration: 'github',
-        action: { fixId, repo, branch: a.branch, sha: a.sha },
-        proposalId: ctx.proposalId,
-        result: 'error',
-        detail: e instanceof Error ? e.message : String(e),
-      });
-      throw e;
-    }
-    repos.audit.record({
-      actor: ctx.actor,
-      taskKind: OPEN_PR_KIND,
-      integration: 'github',
-      action: { fixId, repo, branch: a.branch, sha: a.sha, url },
-      proposalId: ctx.proposalId,
-      result: 'ok',
-    });
-    ctx.job.log(`Opened ${url}`);
+    const url = await pushAndOpenDraftPr(
+      this.deps,
+      { worktree: pr.worktree, repo, branch: a.branch, sha: a.sha, base: a.base, title: a.title, body: a.body, origin: { fixId } },
+      ctx,
+    );
     this.setPr(fixId, repo, { status: 'opened', url, worktree: null, repoPath: null } as Partial<FixPr>);
     const f = repos.alertFixes.get(fixId)!;
     repos.alertFixes.update(fixId, { status: f.prs.some((p) => p.status === 'committed' || p.status === 'implementing') ? f.status : 'opened' });
