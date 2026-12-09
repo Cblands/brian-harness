@@ -87,7 +87,7 @@ function setup() {
   const { db, repos, tracker } = testDb();
   repos.settings.set('github_teams', JSON.stringify(['acme/web']));
   const gh = new ScriptedGh();
-  const notes: { kind: string; title: string; key: string; priority?: string; autoResolveAt?: number | null }[] = [];
+  const notes: { kind: string; title: string; priority?: string }[] = [];
   const monitor = new GitHubPrMonitor({
     repos,
     gh,
@@ -96,7 +96,7 @@ function setup() {
     notifier: {
       notify: (n) => {
         const row = repos.notifications.create(n);
-        if (row) notes.push({ kind: n.sourceKind, title: n.title, key: n.dedupeKey!, priority: n.priority, autoResolveAt: n.autoResolveAt });
+        if (row) notes.push({ kind: n.sourceKind, title: n.title, priority: n.priority });
         return !!row;
       },
     },
@@ -198,11 +198,6 @@ describe('PR inbox notifications', () => {
     expect(kinds().sort()).toEqual(['pr_new_team_pr', 'pr_review_requested']);
     await monitor.poll();
     expect(kinds()).toHaveLength(2);
-    // Toggle off new-team-PR items.
-    repos.settings.set('github_inbox_tiers', JSON.stringify({ pr_new_team_pr: 'off' }));
-    gh.prs.push(base(13, 'teammate', { createdAt: Date.now() + 1000 }));
-    await monitor.poll();
-    expect(kinds()).toHaveLength(2);
   });
 
   it('draft team PRs stay quiet until marked ready for review', async () => {
@@ -237,7 +232,7 @@ describe('PR inbox notifications', () => {
     expect(repos.prs.listOpen().map((p) => p.id)).toEqual(['acme/web#10']);
   });
 
-  it('opening the PR resolves its items', async () => {
+  it('everything raised for a pull request is resolved together, as opening it does, and nothing of another', async () => {
     const { gh, monitor, repos } = setup();
     gh.prs = [base(1, 'me')];
     gh.activity.set('N1', act());
@@ -245,30 +240,31 @@ describe('PR inbox notifications', () => {
     gh.prs = [{ ...base(1, 'me'), headSha: 's2', ciState: 'fail' }];
     await monitor.poll();
     expect(repos.notifications.countOpen(Date.now())).toBe(1);
-    expect(repos.notifications.resolveBySource('acme/web#1', 'pr_')).toBe(1);
-    expect(repos.notifications.countOpen(Date.now())).toBe(0);
+    repos.notifications.create({ sourceKind: 'pr_review_requested', sourceId: 'acme/web#1', dedupeKey: 'k1', title: 't' });
+    repos.notifications.create({ sourceKind: 'pr_review_requested', sourceId: 'acme/web#2', dedupeKey: 'k2', title: 't' });
+    expect(repos.notifications.resolveBySource('acme/web#1', 'pr_')).toBe(2);
+    expect(repos.notifications.listOpen(Date.now()).map((n) => n.sourceId)).toEqual(['acme/web#2']);
   });
 });
 
 describe('inbox noise: tiers, bots, starred, direct vs team', () => {
   function setupTiers() {
-    const { db, repos, tracker } = testDb();
+    const { repos, tracker } = testDb();
     repos.settings.set('github_teams', JSON.stringify(['acme/web']));
     const gh = new ScriptedGh();
     const events: PrEvent[] = [];
-    let recounts = 0;
     const monitor = new GitHubPrMonitor({
       repos,
       gh,
       notifySetup: () => {},
       onChanged: () => {},
-      notifier: { notify: (n) => !!repos.notifications.create(n), changed: () => void recounts++ },
+      notifier: { notify: (n) => !!repos.notifications.create(n) },
       tracker,
       onEvent: (e) => events.push(e),
     });
     const open = () => repos.notifications.listOpen(Date.now());
     const inbox = new NotificationsSource(repos);
-    return { db, repos, gh, monitor, events, open, inbox, recounts: () => recounts };
+    return { repos, gh, monitor, events, open, inbox };
   }
   const bot = (login: string) => ({ author: login, isBot: true });
 

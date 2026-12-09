@@ -9,7 +9,7 @@ import { codexSandboxArgs, toolchainDirs } from '../src/main/backends/codexSandb
 import type { TurnRequest } from '../src/main/backends/types';
 
 const req = (over: Partial<TurnRequest> = {}): TurnRequest => ({
-  account: { id: 'a1', kind: 'subscription', family: 'openai' } as unknown as Account,
+  account: {} as Account,
   secret: null,
   model: null,
   system: null,

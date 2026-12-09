@@ -1,16 +1,10 @@
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { sourceFiles } from './helpers/sources';
 
 const MAIN = join(__dirname, '..', 'src', 'main');
-
-function sources(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    return statSync(path).isDirectory() ? sources(path) : /\.ts$/.test(name) ? [path] : [];
-  });
-}
 
 describe('startup', () => {
   const shell = process.env.SHELL;
@@ -39,7 +33,7 @@ describe('startup', () => {
     // A static import of one of these is evaluated before the window is made (docs/architecture.md, "Startup").
     // Types are free: `import type` leaves nothing in the bundle.
     const lazy = /^import\s+(?!type\b)[^;]*?\sfrom\s+'(openai|@anthropic-ai\/sdk|linkedom|@aws-sdk\/[^']+|@modelcontextprotocol\/[^']+)';/gm;
-    const eager = sources(MAIN).flatMap((path) => [...readFileSync(path, 'utf8').matchAll(lazy)].map((m) => `${relative(MAIN, path)}: ${m[1]}`));
+    const eager = sourceFiles(MAIN, /\.ts$/).flatMap((path) => [...readFileSync(path, 'utf8').matchAll(lazy)].map((m) => `${relative(MAIN, path)}: ${m[1]}`));
     expect(eager).toEqual([]);
   });
 });

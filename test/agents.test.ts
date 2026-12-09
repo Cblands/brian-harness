@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { StreamEvent } from '@shared/types';
 import type { BrianEvent } from '@shared/agents';
 import { filterMatches } from '@shared/agents';
-import { AgentRunner, MAX_QUEUED_RUNS, buildAgentPrompt, parseAgentTail } from '../src/main/agents/runner';
+import { AgentRunner, MAX_QUEUED_RUNS, buildAgentPrompt } from '../src/main/agents/runner';
 import { AgentScheduler, seedAgents, validateTrigger } from '../src/main/agents/scheduler';
 import type { TurnRequest } from '../src/main/backends/types';
 import { EventBus } from '../src/main/agents/events';
@@ -93,21 +93,6 @@ describe('agent prompt and tail', () => {
     expect(p).toContain('```brian-agent');
   });
 
-  it('parses the last brian-agent block and falls back to the first line', () => {
-    expect(parseAgentTail('Hi\n```brian-agent\n{"needs_attention": true, "summary": "x"}\n```')).toMatchObject({
-      needsAttention: true,
-      summary: 'x',
-      body: 'Hi',
-      parseError: null,
-    });
-    expect(parseAgentTail('## Nothing to do\nok')).toMatchObject({
-      needsAttention: false,
-      summary: 'Nothing to do',
-      parseError: expect.stringMatching(/did not include/),
-    });
-    expect(parseAgentTail('x\n```brian-agent\nnot json\n```').parseError).toMatch(/Could not read/);
-  });
-
   it('filters by repo glob, author and label', () => {
     expect(filterMatches({ repos: ['o/*'], authors: ['BOB'], labels: ['payments'] }, event())).toBe(true);
     expect(filterMatches({ repos: ['acme/*'] }, event())).toBe(false);
@@ -145,7 +130,7 @@ describe('agent runs', () => {
     expect(inbox.count()).toBe(0);
   });
 
-  it('a cron agent (every second) runs 3 times into one conversation; runs never overlap', async () => {
+  it('a cron agent (every second) runs 3 times into one conversation, one reply per run', async () => {
     const { repos, scheduler, count } = setup();
     const a = repos.agents.create({ ...base, name: 'Tick', trigger: { kind: 'cron', expr: '* * * * * *', tz: null } });
     scheduler.start();

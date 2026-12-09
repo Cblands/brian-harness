@@ -82,7 +82,7 @@ const withKey = (a: Account) => (globalThis as unknown as { __secretIds: Set<str
 describe('account policy', () => {
   it('orders preferred, then subscriptions by priority, then API keys; skips ineligible', () => {
     const max1 = addAccount('Max 1', 'cli');
-    const max2 = addAccount('Max 2', 'cli');
+    addAccount('Max 2', 'cli');
     const api = addAccount('API', 'api');
     const noKey = addAccount('API no key', 'api');
     const r = orderCandidates({
@@ -98,7 +98,6 @@ describe('account policy', () => {
       [max1.id, 'cooldown'],
       [noKey.id, 'no'],
     ]);
-    expect(max2).toBeTruthy();
   });
 });
 
@@ -184,7 +183,7 @@ describe('orchestrator', () => {
     const api = addAccount('API', 'api');
     withKey(api);
     repos.accounts.update(api.id, { budgetUsd: 0.01, budgetPeriod: 'day' });
-    // 3000 in + 100 out at Sonnet 5 = $0.007 per turn; 2nd turn crosses 80%... first turn is 70%.
+    // 3000 in + 100 out at Sonnet 5 = $0.007 a turn, 70% of the budget. The row added below takes it to 82%; the next turn passes 100%.
     anthropicApi.scripts.set(api.id, ok('a', { input: 3000, output: 100, cacheRead: 0, cacheWrite: 0 }));
     const conv = repos.conversations.create({});
     await orch.send({ conversationId: conv.id, text: 'q', accountId: api.id, modelId: 'claude-sonnet-5' }).done;
@@ -253,11 +252,13 @@ describe('orchestrator', () => {
     ]);
   });
 
-  it('rejects a model the chosen account cannot serve', () => {
+  it('rejects a model the chosen account cannot serve, before any backend is called', async () => {
     const max = addAccount('Max 1', 'cli');
     const conv = repos.conversations.create({});
-    return expect(orch.send({ conversationId: conv.id, text: 'q', accountId: max.id, modelId: 'gpt-6-sol' }).done).resolves.toMatchObject({
+    expect(await orch.send({ conversationId: conv.id, text: 'q', accountId: max.id, modelId: 'gpt-6-sol' }).done).toMatchObject({
       status: 'error',
+      errorText: expect.stringMatching(/is not served by Max 1/),
     });
+    expect([...claudeCli.calls, ...codexCli.calls]).toHaveLength(0);
   });
 });

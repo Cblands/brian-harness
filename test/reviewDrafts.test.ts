@@ -325,7 +325,7 @@ describe('Posting through the autonomy dial', () => {
     expect(notes).toEqual([{ title: 'Done: Post review on o/r#5', tier: 'activity' }]);
   });
 
-  it('expires undecided proposals after their TTL and rejects stay rejected', async () => {
+  it('an undecided proposal expires after its time to live and can no longer be approved', async () => {
     const { repos, reviewer, acct } = setup();
     const r = await reviewer.start('o/r#5', { accountId: acct.id, providerId: 'anthropic', modelId: 'claude-sonnet-5' }).done;
     let t = Date.now();

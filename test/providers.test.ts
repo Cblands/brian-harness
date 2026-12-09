@@ -274,6 +274,8 @@ describe('OpenAI-compatible provider (Chat Completions)', () => {
     expect(events.find((e) => e.type === 'usage')).toMatchObject({ usage: { input: 100, cacheRead: 20, output: 7 } });
     expect(events.at(-1)).toMatchObject({ type: 'done', servedModel: 'mock-large' });
     const req = seen.find((s) => s.path === '/v1/chat/completions')!;
+    // No key is stored: the SDK insists on a value, so a placeholder goes out.
+    expect(req.auth).toBe('Bearer not-needed');
     expect(req.body).toMatchObject({
       model: 'mock-large',
       stream: true,

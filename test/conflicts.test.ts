@@ -11,6 +11,7 @@ import { GhClient } from '../src/main/github/client';
 import { CONFLICT_GIT_TOOLS, ConflictResolver } from '../src/main/github/conflicts';
 import { PrActions } from '../src/main/github/prActions';
 import { PrReviewer } from '../src/main/github/reviews';
+import { recordingAgentTools } from './helpers/agentTools';
 import { FakeBackend } from './helpers/backends';
 import { prRow, testDb } from './helpers/db';
 import { testOrchestrator } from './helpers/orchestrator';
@@ -111,18 +112,14 @@ function setup(localRepos: Record<string, string> = {}) {
   const jobs = new Jobs(repos, () => {});
   const notes: string[] = [];
   const usage: number[] = [];
-  const acct = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max', config: { configDir: null } });
+  repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max', config: { configDir: null } });
   repos.codeRepos.setLocalPaths(localRepos);
-  const toolSessions: { cwd: string; tools: string[]; open: boolean }[] = [];
+  const agentTools = recordingAgentTools();
   const resolver = new ConflictResolver({
     repos,
     gh,
     claude: agent,
-    agentTools: async (checkout, tools) => {
-      const session = { cwd: checkout.cwd, tools, open: true };
-      toolSessions.push(session);
-      return { launch: { url: 'http://127.0.0.1:1/mcp', token: 't', configFile: '/data/mcp-tokens/a.json', tools }, close: () => void (session.open = false) };
-    },
+    agentTools: agentTools.open,
     userDataDir: join(tmp, `ud-${Math.random().toString(36).slice(2)}`),
     shellPath: async () => process.env.PATH ?? '',
     notifier: {
@@ -150,7 +147,7 @@ function setup(localRepos: Record<string, string> = {}) {
   };
   repos.prs.upsert(prRow({ ...base, number: 9, isMine: true }), Date.now());
   repos.prs.upsert(prRow({ ...base, number: 10, isMine: false, authorLogin: 'bob' }), Date.now());
-  return { db, repos, tracker, gh, agent, jobs, resolver, acct, notes, usage, toolSessions };
+  return { db, repos, tracker, gh, agent, jobs, resolver, notes, usage, toolSessions: agentTools.sessions };
 }
 
 describe('merge badge', () => {
@@ -183,7 +180,8 @@ describe('ConflictResolver', () => {
     expect(agent.calls[0]!.tools).toEqual(['Read', 'Edit', 'Write', 'Glob', 'Grep']);
     expect(agent.calls[0]!.allowedTools).toEqual(['Glob', 'Grep']);
     expect(agent.calls[0]!.mcp?.tools).toEqual(CONFLICT_GIT_TOOLS);
-    expect(toolSessions).toEqual([{ cwd: r.worktreePath, tools: CONFLICT_GIT_TOOLS, open: false }]);
+    expect(toolSessions).toHaveLength(1);
+    expect(toolSessions[0]).toMatchObject({ checkout: { cwd: r.worktreePath }, tools: CONFLICT_GIT_TOOLS, open: false });
     expect(agent.calls[0]!.settingsAllow).toEqual(['Read', 'Edit', 'Write'].map((t) => `${t}(/${r.worktreePath}/**)`));
     expect(agent.calls[0]!.settingsDeny).toEqual(expect.arrayContaining(['Read(~/.ssh/**)', 'Edit(~/.aws/**)']));
     expect(agent.calls[0]!.prompt).toContain('- a.txt');

@@ -9,7 +9,6 @@ import { startFakeOpsGenie } from '../e2e/fakes/fake-opsgenie.mjs';
 
 type Fake = Awaited<ReturnType<typeof startFakeOpsGenie>>;
 const ME = 'me@example.com';
-const MY_ID = '5b10a2844c20165700ede21f';
 
 let fake: Fake;
 beforeEach(async () => {
@@ -89,7 +88,6 @@ describe('Jira Service Management Operations client', () => {
     await expect(c.onCall(ME, ['Nope'])).rejects.toThrow(/No schedule named "Nope"/);
     // Schedules are found by my account id.
     expect(fake.state.calls.some((x: { path: string }) => x.path === '/rest/api/3/myself')).toBe(true);
-    expect(MY_ID).toHaveLength(24);
   });
 
   it('a wrong token says to use a classic token; throttling backs off', async () => {

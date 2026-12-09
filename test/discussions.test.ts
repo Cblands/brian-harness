@@ -109,7 +109,6 @@ function setup() {
     tracker,
     onChanged: () => {},
   });
-  let changes = 0;
   const unused = () => {
     throw new Error('not used here');
   };
@@ -127,10 +126,10 @@ function setup() {
     worktree: { detachedWorktree: unused, remove: unused },
     runbooks,
     oncallSettings: settings,
-    onChanged: () => changes++,
+    onChanged: () => {},
   });
   repos.alerts.upsert(alertInput());
-  return { db, repos, backend, acct, investigator, discussions, changes: () => changes };
+  return { repos, backend, acct, investigator, discussions };
 }
 
 describe('discussions', () => {

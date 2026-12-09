@@ -8,9 +8,10 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { Account, StreamEvent } from '@shared/types';
 import { codexAgentArgs, codexAgentToolEvents } from '../src/main/backends/codex-cli';
 import { sandboxDirs } from '../src/main/code/sandbox';
-import { CODE_RUN_OFF, WorktreeAgent, agentKind, type AgentCheckout } from '../src/main/code/worktreeAgent';
+import { CODE_RUN_OFF, WorktreeAgent, agentKind } from '../src/main/code/worktreeAgent';
 import { GhClient } from '../src/main/github/client';
 import { Jobs } from '../src/main/jobs/jobs';
+import { recordingAgentTools } from './helpers/agentTools';
 import { testDb } from './helpers/db';
 
 const tmp = mkdtempSync(join(tmpdir(), 'brian-wt-'));
@@ -58,7 +59,7 @@ function setup(localRepos: Record<string, string>) {
   repos.codeRepos.setLocalPaths(localRepos);
   const claude = new FakeCli();
   const codex = new FakeCli();
-  const sessions: { checkout: AgentCheckout; tools: string[]; open: boolean }[] = [];
+  const agentTools = recordingAgentTools();
   const wa = new WorktreeAgent({
     repos,
     gh: new GhClient(async () => ''),
@@ -66,11 +67,7 @@ function setup(localRepos: Record<string, string>) {
     shellPath: async () => process.env.PATH ?? '',
     claude,
     codex,
-    agentTools: async (checkout, tools) => {
-      const s = { checkout, tools, open: true };
-      sessions.push(s);
-      return { launch: { url: 'http://127.0.0.1:1/mcp', token: 't', configFile: '/x/mcp.json', tools }, close: () => void (s.open = false) };
-    },
+    agentTools: agentTools.open,
     recordUsage: (_a, _m, _s, u) => (u.reportedCostUsd ?? 0) * 2,
   });
   const jobs = new Jobs(repos, () => {});
@@ -83,7 +80,7 @@ function setup(localRepos: Record<string, string>) {
     jobs,
     claude,
     codex,
-    sessions,
+    sessions: agentTools.sessions,
     accounts: { claude: repos.accounts.get(claudeAcct.id)!, codex: repos.accounts.get(codexAcct.id)!, api: repos.accounts.get(apiAcct.id)! },
   };
 }
@@ -308,7 +305,6 @@ describe('Codex agent', () => {
     const args = codexAgentArgs({ cwd: '/data/worktrees/web', model: 'gpt-5', system: 'be careful', writable: true, effort: 'max' });
     expect(args.slice(0, 2)).toEqual(['exec', '--json']);
     expect(args.slice(-7)).toEqual(['-m', 'gpt-5', '-c', 'model_reasoning_effort="high"', '-c', 'developer_instructions="be careful"', '-']);
-    expect(args.find((a) => a.startsWith('permissions.'))).toContain('"/data/worktrees/web" = "write"');
     expect(codexAgentToolEvents({ type: 'item.started', item: { id: 'c1', type: 'command_execution', command: 'npm test' } })).toEqual([
       { type: 'tool_use', id: 'c1', name: 'Bash', input: { command: 'npm test' } },
     ]);

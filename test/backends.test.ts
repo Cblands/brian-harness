@@ -207,7 +207,9 @@ describe('codex stream parser', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
 
+describe('the environment a CLI is started with', () => {
   it('a proxy named in the environment is not put between a CLI and Brian’s own server', () => {
     expect(directLoopback({ HTTPS_PROXY: 'http://proxy.example:3128' })).toMatchObject({ NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' });
     expect(directLoopback({ NO_PROXY: 'internal.example, 127.0.0.1', no_proxy: '*' })).toMatchObject({ NO_PROXY: 'internal.example,127.0.0.1', no_proxy: '*' });

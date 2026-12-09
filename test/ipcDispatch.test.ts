@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CANCELLED } from '@shared/confirm';
 import type { McpToolEntry } from '@shared/mcp';
-import { requestSchemas, type InvokeChannel } from '@shared/ipc';
+import type { InvokeChannel } from '@shared/ipc';
 import { channelsArgument, channelsFromArgv } from '@shared/ipc/allowlist';
 import { dispatch, type Caller, type IpcPolicy } from '../src/main/ipc/dispatch';
 import type { Handlers } from '../src/main/ipc/handlers';
@@ -58,7 +58,6 @@ describe('who may call', () => {
 
   it('the tray popover reaches only the channels its screen uses', async () => {
     const { call, ran } = setup();
-    for (const channel of POPOVER_CHANNELS) expect(channel in requestSchemas, channel).toBe(true);
     // Nothing that changes settings, credentials, repositories or autonomy, and nothing that erases.
     const never: InvokeChannel[] = [
       'autonomy:set',
@@ -99,7 +98,7 @@ describe('who may call', () => {
 
 describe('calls that wait for a yes in a main-process dialog', () => {
   it('raising an autonomy level asks; a no leaves it where it was; lowering never asks', async () => {
-    const { call, ran, dialog } = setup();
+    const { repos, call, ran, dialog } = setup();
     dialog.answer.yes = false;
     expect(await call('main', 'autonomy:set', { kind: 'github.merge', level: 'act_and_report' })).toEqual({ ok: false, error: CANCELLED });
     expect(ran).toEqual([]);
@@ -109,8 +108,10 @@ describe('calls that wait for a yes in a main-process dialog', () => {
     dialog.answer.yes = true;
     expect(await call('main', 'autonomy:set', { kind: 'github.merge', level: 'act_and_report' })).toEqual({ ok: true, value: 'autonomy:set' });
     expect(ran).toHaveLength(1);
-    // The level in the database is still Observe (the stand-in handler stores nothing), so this is not a raise.
-    expect(await call('main', 'autonomy:set', { kind: 'github.merge', level: 'observe' })).toEqual({ ok: true, value: 'autonomy:set' });
+    // The stand-in handler stores nothing, so the test stores the raise. Going down from there, or staying, asks nothing.
+    repos.autonomy.set('github.merge', 'act_and_report');
+    for (const level of ['act_and_report', 'propose', 'observe'])
+      expect(await call('main', 'autonomy:set', { kind: 'github.merge', level })).toEqual({ ok: true, value: 'autonomy:set' });
     expect(dialog.asked).toHaveLength(2);
   });
 

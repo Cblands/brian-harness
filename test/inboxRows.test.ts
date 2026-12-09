@@ -77,11 +77,11 @@ const act = (over: Partial<GhPrActivity> = {}): GhPrActivity => ({
 });
 
 function setup() {
-  const { db, repos } = testDb();
+  const { repos } = testDb();
   const gh = new Gh();
   const monitor = new GitHubPrMonitor({ repos, gh, notifySetup: () => {}, onChanged: () => {}, notifier: { notify: (n) => !!repos.notifications.create(n) } });
   const inbox = new Inbox([new NotificationsSource(repos)], () => {});
-  return { db, repos, gh, monitor, inbox };
+  return { repos, gh, monitor, inbox };
 }
 
 describe('one inbox row per PR', () => {

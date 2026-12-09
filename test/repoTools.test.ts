@@ -110,6 +110,7 @@ describe('repo_log, repo_show and repo_blame', () => {
     expect((await t.blame({ path: '../../etc/passwd' })).isError).toBe(true);
     expect((await t.log({ path: '/etc' })).isError).toBe(true);
     expect((await t.log({ extra: '--output=x' } as never)).isError).toBe(false); // unknown keys are dropped, never passed on
+    expect(existsSync(join(cwd, 'x'))).toBe(false);
     expect(existsSync(out)).toBe(false);
   });
 

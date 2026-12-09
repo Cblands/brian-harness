@@ -6,8 +6,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { Account, StreamEvent } from '@shared/types';
 import { claudeArgs } from '../src/main/backends/claude-cli';
 import { GhClient, type GhPrDetails } from '../src/main/github/client';
-import { PrReviewer, REVIEW_AGENT_TOOLS, REVIEW_GIT_TOOLS, buildReviewPrompt, fileTier, parseReviewDraft, diffLineMap } from '../src/main/github/reviews';
+import { PrReviewer, REVIEW_AGENT_TOOLS, REVIEW_GIT_TOOLS, buildReviewPrompt, fileTier } from '../src/main/github/reviews';
 import { Jobs } from '../src/main/jobs/jobs';
+import { recordingAgentTools } from './helpers/agentTools';
 import { FakeBackend } from './helpers/backends';
 import { prRow, testDb } from './helpers/db';
 import { testOrchestrator } from './helpers/orchestrator';
@@ -156,7 +157,7 @@ const echoCli = () =>
   });
 
 function setup(opts: { withAgent?: boolean } = {}) {
-  const { db, repos, tracker } = testDb();
+  const { repos, tracker } = testDb();
   const details: GhPrDetails = {
     title: 'Use clamp',
     body: '',
@@ -180,7 +181,7 @@ function setup(opts: { withAgent?: boolean } = {}) {
   const fake = new FakeAgent();
   const usage: number[] = [];
   /** Sessions of Brian's git tools: what each was bound to, and whether it was closed. */
-  const gitSessions: { cwd: string; base: string | null; tools: string[]; closed: boolean }[] = [];
+  const agentTools = recordingAgentTools();
   const userDataDir = join(tmp, `ud-${Math.random().toString(36).slice(2)}`);
   const reviewer = new PrReviewer({
     repos,
@@ -198,20 +199,13 @@ function setup(opts: { withAgent?: boolean } = {}) {
             userDataDir,
             shellPath: async () => process.env.PATH ?? '',
             recordUsage: (_a, _m, _s, u) => usage.push(u.reportedCostUsd ?? 0),
-            agentTools: async (checkout, tools) => {
-              const session = { ...checkout, tools, closed: false };
-              gitSessions.push(session);
-              return {
-                launch: { url: 'http://127.0.0.1:1/mcp', token: 't', configFile: '/data/mcp-tokens/a.json', tools },
-                close: () => void (session.closed = true),
-              };
-            },
+            agentTools: agentTools.open,
           },
         }),
   });
   repos.codeRepos.setLocalPaths({ 'o/r': repo.checkout });
-  const a = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max A', config: { configDir: null } });
-  const b = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max B', config: { configDir: null } });
+  repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max A', config: { configDir: null } });
+  repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max B', config: { configDir: null } });
   repos.prs.upsert(
     prRow({
       repo: 'o/r',
@@ -227,7 +221,7 @@ function setup(opts: { withAgent?: boolean } = {}) {
     }),
     Date.now(),
   );
-  return { db, repos, reviewer, fake, echo, usage, gitSessions, a, b, userDataDir };
+  return { repos, reviewer, fake, echo, usage, gitSessions: agentTools.sessions, userDataDir };
 }
 
 describe('review prompt and draft', () => {
@@ -255,14 +249,6 @@ describe('review prompt and draft', () => {
     expect(claude.prompt).toContain('the `repo_diff` tool with {"path": "<path>"}');
     expect(claude.prompt).toContain('`repo_log`, `repo_show` and `repo_blame`');
     expect(claude.prompt).not.toMatch(/git (diff|log|show|blame)/);
-  });
-
-  it('parses line-tied questions as inline comments of kind question', () => {
-    const { draft } = parseReviewDraft(REVIEW, diffLineMap(repo.diff), ['src/pay.ts']);
-    expect(draft.comments.map((c) => [c.kind, c.anchor, c.severity])).toEqual([
-      ['finding', 'line', 'should fix'],
-      ['question', 'line', null],
-    ]);
   });
 
   it('passes --effort to claude when set', () => {
@@ -321,7 +307,11 @@ describe('agent reviews', () => {
     const r = await reviewer.start('o/r#7', { accountId: null, providerId: null, modelId: 'claude-opus-5-5' }).done;
     expect(r).toMatchObject({ status: 'done', mode: 'agent', modelId: 'claude-opus-5-5' });
     expect(r.draft!.event).toBe('REQUEST_CHANGES');
-    expect(r.draft!.comments.map((c) => c.kind)).toEqual(['finding', 'question']);
+    // A question tied to a line is an inline comment like a finding, with no severity.
+    expect(r.draft!.comments.map((c) => [c.kind, c.anchor, c.severity])).toEqual([
+      ['finding', 'line', 'should fix'],
+      ['question', 'line', null],
+    ]);
     const call = fake.calls[0]!;
     // No shell at all: a Bash rule such as `Bash(git log:*)` would also allow `git log --output=<file>`.
     expect(call.tools).toEqual(REVIEW_AGENT_TOOLS);
@@ -333,7 +323,7 @@ describe('agent reviews', () => {
     expect(call.mcp!.tools).toEqual(REVIEW_GIT_TOOLS);
     expect(REVIEW_GIT_TOOLS).toEqual(['repo_diff', 'repo_log', 'repo_show', 'repo_blame']);
     expect(gitSessions).toEqual([
-      { cwd: call.cwd, base: sh(repo.checkout, 'merge-base', 'origin/main', 'origin/feature').trim(), tools: REVIEW_GIT_TOOLS, closed: true },
+      { checkout: { cwd: call.cwd, base: sh(repo.checkout, 'merge-base', 'origin/main', 'origin/feature').trim() }, tools: REVIEW_GIT_TOOLS, open: false },
     ]);
     expect(call.settingsDeny).toEqual(expect.arrayContaining(['Read(~/.aws/**)', 'Read(~/.config/gh/**)']));
     expect(call.effort).toBe('high');

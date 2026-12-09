@@ -36,7 +36,7 @@ function setup(
     teamRepos: async (team: string) => teamRepos[team] ?? [],
   };
   const d = new RepoDiscovery({ repos, gh, shellPath: async () => process.env.PATH ?? '', home, now: () => now });
-  return { repos, d, home, calls, tick: (ms: number) => (now += ms), now: () => now };
+  return { repos, d, home, calls, tick: (ms: number) => (now += ms) };
 }
 
 describe('repo discovery', () => {
@@ -70,7 +70,7 @@ describe('repo discovery', () => {
     const day = 86_400_000;
     const t0 = Date.UTC(2026, 9, 29);
     const { d, tick } = setup(
-      { 'acme/fresh': { defaultBranch: 'main', archived: false }, 'acme/later': { defaultBranch: 'main', archived: false } },
+      { 'acme/fresh': { defaultBranch: 'main', archived: false } },
       {
         'acme/core': [
           { slug: 'acme/fresh', archived: false, pushedAt: t0 - 10 * day },
@@ -122,6 +122,7 @@ describe('repo discovery', () => {
     const slugs = Array.from({ length: 60 }, (_, i) => `acme/r${i}`);
     const out = await gh.repoInfos([...slugs, 'not a slug']);
     expect(seen).toHaveLength(2);
+    expect(seen.join('\n')).not.toContain('not a slug');
     expect(seen[0]).toContain('r49: repository(owner: "acme", name: "r49")');
     expect(out.get('acme/r1')).toEqual({ defaultBranch: 'main', archived: false });
   });

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RootlyClient, parseRootlyQuery, urgencyToPriority } from '../src/main/oncall/providers/rootly';
-import { OPSGENIE_READ_KEY, OnCallMonitor, ROOTLY_TOKEN_KEY, meOf, readOnCallSettings, resolveQuery } from '../src/main/oncall/monitor';
+import { OnCallMonitor, ROOTLY_TOKEN_KEY, meOf, readOnCallSettings, resolveQuery } from '../src/main/oncall/monitor';
 import { OnCall } from '../src/main/oncall/oncall';
 import { OnCallError } from '../src/main/oncall/providers/types';
 import { DEFAULT_ALERT_QUERY, DEFAULT_ROOTLY_QUERY } from '../src/shared/oncall';
@@ -175,8 +175,6 @@ describe('the Rootly connection in settings and the monitor', () => {
     // A team-limited "mine" is kept.
     oncall.setSettings({ connection: 'opsgenie', query: 'status:open AND teams:Growth' });
     expect(oncall.setSettings({ connection: 'rootly' }).query).toBe('status:open AND teams:Growth');
-    // An install with an OpsGenie key and no choice stays on OpsGenie.
-    expect(readOnCallSettings(testDb().repos, { get: (k) => (k === OPSGENIE_READ_KEY ? 'k' : null) }).connection).toBe('opsgenie');
   });
 
   it('polls my alerts and finds me on call through Rootly without a username', async () => {

@@ -2,14 +2,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { menuTemplate, permissionAllowed } from '../src/main/app/browserPolicy';
-import { appFile, APP_PAGE } from '../src/main/lib/appPage';
+import { appFile } from '../src/main/lib/appPage';
 
 const dir = '/Applications/Brian.app/Contents/Resources/app.asar/out/renderer';
 const root = join(__dirname, '..');
 
 describe('the app page', () => {
   it('is served from the built renderer folder only', () => {
-    expect(APP_PAGE).toBe('app://brian/index.html');
     expect(appFile('app://brian/index.html', dir)).toEqual({ path: `${dir}/index.html`, type: 'text/html; charset=utf-8' });
     expect(appFile('app://brian/', dir)?.path).toBe(`${dir}/index.html`);
     expect(appFile('app://brian/index.html?x=1#popover', dir)?.path).toBe(`${dir}/index.html`);

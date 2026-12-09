@@ -59,13 +59,12 @@ describe('runbook matching', () => {
     const { repos } = testDb();
     const generic = repos.runbooks.create(input({ name: 'Any DB', match: { tagsAny: ['db'] } }));
     const specific = repos.runbooks.create(input({ name: 'Orders CPU', match: { message: 'cpu', aliasPrefix: 'db-cpu' } }));
-    const off = repos.runbooks.create(input({ name: 'Disabled', match: {}, enabled: false }));
+    repos.runbooks.create(input({ name: 'Disabled', match: {}, enabled: false }));
     expect(pickRunbook(repos.runbooks.list(), alert())!.id).toBe(generic.id);
     repos.runbooks.move(specific.id, -1);
     expect(repos.runbooks.list().map((r) => r.name)).toEqual(['Orders CPU', 'Any DB', 'Disabled', 'Default']);
     expect(pickRunbook(repos.runbooks.list(), alert())!.id).toBe(specific.id);
     expect(pickRunbook(repos.runbooks.list(), alert({ tags: [], message: 'disk full', alias: null }))!.name).toBe('Default');
-    expect(off.enabled).toBe(false);
     expect(() => repos.runbooks.delete(repos.runbooks.getDefault()!.id)).toThrow(/Default/);
     // The Default can be edited but always matches everything.
     const def = repos.runbooks.update(repos.runbooks.getDefault()!.id, { match: { message: 'x' }, enabled: false, body: 'mine' });
@@ -78,7 +77,7 @@ describe('runbook variables', () => {
     const a = alert();
     const out = renderRunbook(
       '{{alert.message}} / {{ alert.details.cluster }} / {{alert.details.nope}} / {{env}} / {{alert.priority}} / {{alert.oops}}',
-      { ...a, details: a.details },
+      a,
       'prod',
     );
     expect(out).toBe('DB CPU high on orders / orders-db / (no detail "nope") / prod / P2 / {{alert.oops}}');

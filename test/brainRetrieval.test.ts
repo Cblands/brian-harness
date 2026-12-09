@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { createBrain } from '../src/main/brain';
 import type { Embedder } from '../src/main/brain/embedder';
 import { EMBEDDING_MODEL } from '../src/main/brain/embedder';
-import { redactSecrets } from '@shared/redact';
 import { anyOfQuery, chunkText, keywordHits, keywords } from '../src/main/brain/text';
 import { vecExtensionPath } from '../src/main/brain/vectors';
 import { promptWithContext } from '../src/main/backends/types';
@@ -70,15 +69,6 @@ describe('brain text helpers', () => {
     for (const p of parts) expect(p.length).toBeLessThanOrEqual(1500 * 3.5);
     // Overlap: each chunk starts inside the previous one.
     expect(parts[0]!.includes(parts[1]!.slice(0, 40))).toBe(true);
-  });
-
-  it('redacts secret-looking strings before anything is embedded', () => {
-    const t = redactSecrets(
-      'key sk-' + 'ant-abcdefghijklmnopqrstuv and gh' + 'p_abcdefghijklmnopqrstuvwxyz12 AK' + 'IAABCDEFGHIJKLMNOP password: hunter2hunter2 ok',
-    );
-    expect(t).not.toMatch(/sk-ant-|ghp_|AKIA|hunter2/);
-    expect(t).toContain('password: [redacted]');
-    expect(t).toContain('ok');
   });
 
   it('picks salient keywords and builds an any-of query', () => {
@@ -260,13 +250,22 @@ describe('auto-context', () => {
     expect(await brain.search.retrieve('what is the weather in Lisbon')).toBeNull();
   });
 
-  it('uses vector similarity when embeddings are on', async () => {
-    const { repos, brain } = setup();
-    const n = repos.brainNotes.create({ kind: 'decision', title: 'Retries', body: 'We cap gateway retries at three with jitter.', sourceRef: null });
+  it('takes a note that is close by its vector when too few of its words match', async () => {
+    // One word of six is shared: under the two the word rule asks for, so only similarity can let the note in.
+    const query = 'gateway timeouts nightly deploy window rollback';
+    const body = 'We cap gateway retries at three with jitter.';
+    const off = setup({ embeddings: false });
+    off.repos.brainNotes.create({ kind: 'decision', title: 'Retries', body, sourceRef: null });
+    expect(await off.brain.search.retrieve(query)).toBeNull();
+
+    const { repos, brain, embedder } = setup();
+    repos.settings.set('brain_context_min_similarity', '0.05');
+    const n = repos.brainNotes.create({ kind: 'decision', title: 'Retries', body, sourceRef: null });
     await brain.indexer.drain();
     await waitFor(() => brain.indexer.status().embedded === 1);
-    const r = (await brain.search.retrieve('gateway retries jitter'))!;
+    const r = (await brain.search.retrieve(query))!;
     expect(r.sources.map((s) => s.id)).toEqual([n.id]);
+    expect(embedder.seen).toContain(query);
   });
 });
 

@@ -71,6 +71,10 @@ describe('brian-agent tail', () => {
     });
   });
 
+  it('says so when the block is not JSON', () => {
+    expect(parseAgentTail('x\n```brian-agent\nnot json\n```').parseError).toMatch(/Could not read/);
+  });
+
   it('reads a block whose JSON contains a fenced code sample', () => {
     expect(parseAgentTail(`Report\n${block('brian-agent', { needs_attention: false, summary: SAMPLE })}`)).toEqual({
       needsAttention: false,

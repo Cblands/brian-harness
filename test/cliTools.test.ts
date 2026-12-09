@@ -65,43 +65,35 @@ describe('CLI tool versions', () => {
     symlinkSync(join(cask, 'claude'), join(bin, 'claude'));
     writeFileSync(join(bin, 'git'), '#!/bin/sh\necho boom >&2\nexit 3\n');
     chmodSync(join(bin, 'git'), 0o755);
-    const prev = process.env.BRIAN_GH_BIN;
-    delete process.env.BRIAN_GH_BIN;
-    try {
-      const channels = (async (url: string) =>
-        new Response(
-          JSON.stringify(url.includes('claude-code') ? { stable: '2.1.277', latest: '2.1.284' } : { latest: '0.158.0' }),
-        )) as unknown as typeof fetch;
-      const tools = await toolVersions(
-        `${bin}:/bin:/usr/bin`,
-        ['Claude Code 2.1.212 does not support this model; version 2.1.280 or newer is required'],
-        channels,
-      );
-      const by = Object.fromEntries(tools.map((t) => [t.id, t]));
-      expect(by.claude).toMatchObject({
-        path: join(bin, 'claude'),
-        version: '2.1.212',
-        updateCommand: 'brew uninstall --cask claude-code && brew install --cask claude-code@latest',
-        outdated: true,
-        requiredAtLeast: '2.1.280',
-        channel: 'stable',
-        stable: '2.1.277',
-        latest: '2.1.284',
-        newer: '2.1.277',
-      });
-      expect(by.claude!.realPath).toContain('Caskroom');
-      expect(by.git).toMatchObject({ path: join(bin, 'git'), version: null });
-      expect(by.git!.error).toContain('boom');
-      expect(by.codex).toMatchObject({ path: null, error: 'Not found on PATH', install: 'brew install codex' });
-      const fresh = await toolVersions(`${bin}:/bin:/usr/bin`, [], channels);
-      expect(fresh.find((t) => t.id === 'claude')).toMatchObject({
-        outdated: false,
-        requiredAtLeast: null,
-        updateCommand: 'brew upgrade --cask claude-code',
-        note: null,
-      });
-    } finally {
-      if (prev !== undefined) process.env.BRIAN_GH_BIN = prev;
-    }
+    const channels = (async (url: string) =>
+      new Response(JSON.stringify(url.includes('claude-code') ? { stable: '2.1.277', latest: '2.1.284' } : { latest: '0.158.0' }))) as unknown as typeof fetch;
+    const tools = await toolVersions(
+      `${bin}:/bin:/usr/bin`,
+      ['Claude Code 2.1.212 does not support this model; version 2.1.280 or newer is required'],
+      channels,
+    );
+    const by = Object.fromEntries(tools.map((t) => [t.id, t]));
+    expect(by.claude).toMatchObject({
+      path: join(bin, 'claude'),
+      version: '2.1.212',
+      updateCommand: 'brew uninstall --cask claude-code && brew install --cask claude-code@latest',
+      outdated: true,
+      requiredAtLeast: '2.1.280',
+      channel: 'stable',
+      stable: '2.1.277',
+      latest: '2.1.284',
+      newer: '2.1.277',
+    });
+    expect(by.claude!.realPath).toContain('Caskroom');
+    expect(by.git).toMatchObject({ path: join(bin, 'git'), version: null });
+    expect(by.git!.error).toContain('boom');
+    expect(by.codex).toMatchObject({ path: null, error: 'Not found on PATH', install: 'brew install codex' });
+    const fresh = await toolVersions(`${bin}:/bin:/usr/bin`, [], channels);
+    expect(fresh.find((t) => t.id === 'claude')).toMatchObject({
+      outdated: false,
+      requiredAtLeast: null,
+      updateCommand: 'brew upgrade --cask claude-code',
+      note: null,
+    });
   });
 });

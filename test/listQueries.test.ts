@@ -258,38 +258,70 @@ describe('the alerts list', () => {
 });
 
 describe('lookups that used to read a whole table', () => {
-  const plan = (db: ReturnType<typeof openDatabase>, sql: string, ...args: unknown[]) =>
-    (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args) as { detail: string }[]).map((r) => r.detail).join(' | ');
+  /**
+   * The plan SQLite chooses for the statement like `which` that `run` prepares. It is the repository's own
+   * text, so a change to the query is what gets explained; a copy of it here would go on passing.
+   */
+  const planOf = (db: ReturnType<typeof openDatabase>, which: RegExp, run: () => unknown) => {
+    const prepare = db.prepare.bind(db);
+    let asked: { sql: string; args: unknown[] } | undefined;
+    db.prepare = ((sql: string) => {
+      const st = prepare(sql);
+      if (!which.test(sql)) return st;
+      // The values count as well as the text: SQLite plans a range by how much of the table it covers.
+      const keep = (args: unknown[]) => void (asked = { sql, args });
+      return {
+        run: (...a: unknown[]) => (keep(a), st.run(...a)),
+        all: (...a: unknown[]) => (keep(a), st.all(...a)),
+        get: (...a: unknown[]) => (keep(a), st.get(...a)),
+      };
+    }) as typeof db.prepare;
+    run();
+    db.prepare = prepare;
+    if (!asked) throw new Error(`no statement like ${which} was run`);
+    return (prepare(`EXPLAIN QUERY PLAN ${asked.sql}`).all(...asked.args) as { detail: string }[]).map((r) => r.detail).join(' | ');
+  };
 
   it('use an index: unfinished messages, recently closed alerts, unseen agent runs', () => {
-    const { db } = setup();
+    const { db, repos } = setup();
     const ids = JSON.stringify(Array.from({ length: 2000 }, (_, i) => i + 1));
     db.prepare(
       "INSERT INTO alerts (id, message, priority, status, created_at, updated_at, last_seen_at, closed_at) SELECT 'old' || value, 'm', 'P3', 'closed', value, value, value, value FROM json_each(?)",
     ).run(ids);
     db.exec('ANALYZE');
-    expect(plan(db, "UPDATE messages SET status = 'aborted' WHERE status IN ('pending', 'streaming')")).toContain('messages_unfinished');
-    const recent = plan(
-      db,
-      "SELECT * FROM alerts WHERE (status = 'open' AND scope IS NOT NULL) OR closed_at > ? ORDER BY status DESC, priority, created_at DESC LIMIT 500",
-      1990,
-    );
+    expect(planOf(db, /^UPDATE messages SET status = 'aborted'/, () => repos.messages.recoverInterrupted())).toContain('messages_unfinished');
+    const recent = planOf(db, /FROM alerts WHERE .* closed_at > \?/, () => repos.alerts.listRecent());
     expect(recent).toContain('alerts_closed');
     expect(recent).not.toMatch(/SCAN alerts/);
-    expect(
-      plan(
-        db,
-        "SELECT * FROM agent_runs WHERE seen_at IS NULL AND (needs_attention = 1 OR status = 'error') AND status NOT IN ('pending', 'running') ORDER BY started_at DESC LIMIT 200",
-      ),
-    ).toContain('agent_runs_unseen');
+    expect(planOf(db, /FROM agent_runs WHERE seen_at IS NULL/, () => repos.agentRuns.listAttention())).toContain('agent_runs_unseen');
   });
 
   it('proposals are filtered by the columns that were asked for', () => {
     const { db, repos } = setup();
-    expect(repos.proposals.list({ status: 'proposed', sourceKind: 'alert' })).toEqual([]);
-    expect(repos.proposals.list()).toEqual([]);
-    expect(
-      plan(db, 'SELECT * FROM action_proposals WHERE status = ? AND source_kind = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', 'proposed', 'alert', 10),
-    ).toMatch(/USING INDEX action_proposals_/);
+    const add = (sourceKind: string, sourceId: string) =>
+      repos.proposals.create({
+        taskKind: 'github.merge',
+        integration: 'github',
+        title: sourceId,
+        action: {},
+        previewMd: '',
+        sourceKind,
+        sourceId,
+        agentId: null,
+        actor: 'user',
+        expiresAt: null,
+      });
+    const alert = add('alert', 'A1');
+    const decided = add('alert', 'A2');
+    const pr = add('pr', 'acme/web#7');
+    repos.proposals.transition(decided.id, ['proposed'], 'rejected');
+    const ids = (opts?: Parameters<typeof repos.proposals.list>[0]) => repos.proposals.list(opts).map((p) => p.id);
+    expect(ids({ status: 'proposed', sourceKind: 'alert' })).toEqual([alert.id]);
+    expect(ids({ sourceKind: 'alert' }).sort()).toEqual([alert.id, decided.id].sort());
+    expect(ids({ sourceId: 'acme/web#7' })).toEqual([pr.id]);
+    expect(ids()).toHaveLength(3);
+    expect(planOf(db, /FROM action_proposals WHERE status = \? AND source_kind = \?/, () => ids({ status: 'proposed', sourceKind: 'alert' }))).toMatch(
+      /USING INDEX action_proposals_/,
+    );
   });
 });

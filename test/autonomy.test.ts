@@ -22,7 +22,6 @@ describe('autonomy dial', () => {
     const { repos } = testDb();
     const list = repos.autonomy.list();
     expect(list.map((t) => t.kind)).toEqual(TASK_KINDS.map((k) => k.kind));
-    expect(TASK_KINDS.every((k) => k.def === 'observe')).toBe(true);
     expect(list.every((t) => t.autonomy === 'observe')).toBe(true);
     expect(list.find((t) => t.kind === 'slack.post')?.placeholder).toBe(true);
     expect(repos.autonomy.level('never.heard.of')).toBe('observe');

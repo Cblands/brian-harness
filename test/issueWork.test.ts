@@ -97,7 +97,7 @@ function setup(name: string, opts: Opts = {}) {
     defaultBranch: 'main',
     testCommand: opts.testCommand === undefined ? 'sh check.sh' : opts.testCommand,
   });
-  const account = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Claude', config: {} }) as Account;
+  repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Claude', config: {} });
   const agentCalls: { cwd: string; writable: boolean; prompt: string; system: string; tools: string[]; brianTools: string[] }[] = [];
   const agentTools = recordingAgentTools();
   const hold: { planner: Promise<void> | null } = { planner: null };
@@ -175,10 +175,7 @@ function setup(name: string, opts: Opts = {}) {
     db,
     repos,
     origin,
-    checkout,
-    account,
     agentCalls,
-    agentTools,
     prs,
     worker,
     proposals,
@@ -191,7 +188,6 @@ function setup(name: string, opts: Opts = {}) {
     hold,
     opened,
     make,
-    userDataDir,
   };
 }
 
@@ -357,7 +353,7 @@ describe('issue work (real git, scripted agents)', () => {
     expect(repos.issueWork.paths(planned.id)).toEqual({ worktree: null, repoPath: null });
     expect(s.folders()).toEqual([]);
     expect(s.opened.polls).toBe(1);
-    expect([s.db ? eventCount(s.db, 'ticket_picked_up') : 0, eventCount(s.db, 'pr_opened')]).toEqual([1, 1]);
+    expect([eventCount(s.db, 'ticket_picked_up'), eventCount(s.db, 'pr_opened')]).toEqual([1, 1]);
     // An approval the user clicked needs no "Done" row.
     expect(s.rows.map((r) => r.sourceKind)).toEqual(['issue_plan']);
   });

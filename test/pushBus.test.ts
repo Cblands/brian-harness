@@ -68,11 +68,4 @@ describe('pushes to windows', () => {
     bus.windowShown(1);
     expect(main.got).toEqual([]);
   });
-
-  it('show a window that was shown without being hidden nothing extra', () => {
-    const main = fakeWindow(1);
-    const bus = new PushBus(() => [main.win]);
-    bus.windowShown(1);
-    expect(main.got).toEqual([]);
-  });
 });

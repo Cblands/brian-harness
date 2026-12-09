@@ -1,6 +1,10 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { openDatabase } from '../src/main/db/db';
+import { createRepos } from '../src/main/db/repos/index';
 import { MAX_PROFILE_TOKENS, PROFILE_TEMPLATE, estimateTokens, joinProfile, profileForPrompt, splitProfile } from '../src/shared/profile';
-import { testDb } from './helpers/db';
 
 describe('core profile', () => {
   it('splits into sections and joins back', () => {
@@ -31,12 +35,15 @@ describe('core profile', () => {
     expect(out).not.toContain('hint');
   });
 
-  it('seeds the template once and keeps edits', () => {
-    const { repos } = testDb();
-    expect(repos.brainProfile.markdown()).toBe(PROFILE_TEMPLATE);
-    repos.brainProfile.set('');
-    expect(repos.brainProfile.markdown()).toBe('');
-    expect(repos.settings.get('brain_profile_seeded')).toBe('1');
+  it('seeds the template once: a profile that was cleared is still empty after a restart', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'brian-profile-')), 'brian.db');
+    const first = openDatabase(file);
+    expect(createRepos(first).brainProfile.markdown()).toBe(PROFILE_TEMPLATE);
+    createRepos(first).brainProfile.set('');
+    first.close();
+    const again = openDatabase(file);
+    expect(createRepos(again).brainProfile.markdown()).toBe('');
+    again.close();
   });
 
   it('estimates tokens at about four characters each', () => {

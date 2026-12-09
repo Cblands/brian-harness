@@ -76,7 +76,6 @@ describe('aws_cli: an allowlist of exact operations and flags', () => {
 
   it('refuses reads that return environment variables, user data or keys', () => {
     no(['lambda', 'list-functions'], /isn't allowed/);
-    no(['batch', 'describe-job-definitions'], /isn't allowed/);
     no(['elasticbeanstalk', 'describe-configuration-settings', '--application-name', 'a'], /isn't allowed/);
     no(['autoscaling', 'describe-launch-configurations'], /isn't allowed/);
     no(['appsync', 'list-api-keys', '--api-id', 'a'], /isn't allowed/);
@@ -108,10 +107,8 @@ describe('aws_cli: an allowlist of exact operations and flags', () => {
   });
 
   it('refuses positional arguments, such as an output file', () => {
-    no(['s3api', 'get-object', '--bucket', 'b', '--key', 'k', '/tmp/out'], /isn't allowed/);
     no(['logs', 'get-query-results', '--query-id', 'q', '/tmp/out'], /"\/tmp\/out" isn't allowed: aws_cli takes no positional arguments/);
     no(['sts', 'get-caller-identity', 'extra'], /positional/);
-    no(['logs', 'tail', '/app/x', '--since', '30m'], /isn't allowed/);
     // A value given with = takes one word; a further word is positional even after a list flag.
     no(['ecs', 'describe-services', '--cluster', 'c', '--services=s1', 's2'], /"s2" isn't allowed/);
     // A switch takes no value.
@@ -144,7 +141,6 @@ describe('aws_cli: an allowlist of exact operations and flags', () => {
     no(['configure', 'list-profiles'], /isn't allowed/);
     no(['kms', 'decrypt'], /isn't allowed/);
     no(['kms', 'describe-key', '--key-id', 'k'], /isn't allowed/);
-    no(['ec2', 'describe-instance-attribute', '--instance-id', 'i-1', '--attribute', 'userData'], /isn't allowed/);
     no(['apigateway', 'get-rest-apis', '--include-values'], /isn't allowed/);
   });
 

@@ -1,6 +1,7 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { sourceFiles } from './helpers/sources';
 
 const root = join(__dirname, '..');
 const read = (file: string) => readFileSync(join(root, file), 'utf8');
@@ -49,12 +50,7 @@ describe('the packaged app', () => {
   });
 
   it('never starts itself as Node: nothing in the app sets ELECTRON_RUN_AS_NODE or runs its own binary', () => {
-    const walk = (dir: string): string[] =>
-      readdirSync(dir).flatMap((name) => {
-        const path = join(dir, name);
-        return statSync(path).isDirectory() ? walk(path) : /\.tsx?$/.test(name) ? [path] : [];
-      });
-    const found = walk(join(root, 'src'))
+    const found = sourceFiles(join(root, 'src'), /\.tsx?$/)
       .filter((path) => /ELECTRON_RUN_AS_NODE|process\.execPath/.test(readFileSync(path, 'utf8')))
       .map((path) => relative(root, path));
     expect(found).toEqual([]);

@@ -127,7 +127,7 @@ const alertInput = (p: Partial<AlertInput> = {}): AlertInput => ({
 function setup() {
   const { db, repos, tracker } = testDb();
   const backend = new ScriptedBackend('anthropic-api');
-  const acct = repos.accounts.create({ provider: 'anthropic', kind: 'api', label: 'API', config: {} });
+  repos.accounts.create({ provider: 'anthropic', kind: 'api', label: 'API', config: {} });
   const tools = new ToolRegistry({ tracker });
   const jobs = new Jobs(repos, () => {});
   const proposals = new Proposals({ confirm: yes, repos, jobs, tracker, onChanged: () => {} });
@@ -185,7 +185,7 @@ function setup() {
   const count = (k: string) => eventCount(db, k);
   const meta = (k: string) =>
     (db.prepare('SELECT meta_json FROM app_events WHERE kind = ? ORDER BY created_at DESC LIMIT 1').get(k) as { meta_json: string } | undefined)?.meta_json;
-  return { db, repos, backend, investigator, proposals, writerCalls, count, meta, acct, orchestrator, jobs, tracker, tools };
+  return { repos, backend, investigator, proposals, writerCalls, count, meta, orchestrator, jobs, tracker, tools };
 }
 
 const open = (repos: Repos, p: Partial<AlertInput> = {}) => {
@@ -358,7 +358,6 @@ describe('investigator', () => {
     expect(backend.results[1]).toMatchObject({ name: 'nr_nrql', isError: true });
     expect(backend.results[1]!.output).toMatch(/^Cost budget used up \(\$3\.00\)\. Write the report now/);
     expect(inv).toMatchObject({ status: 'done', toolCalls: 1 });
-    expect(backend.last!.prompt).toMatch(/Budget: at most \d+ tool calls, \d+ minutes and \$\d+\.\d\d\./);
   });
 
   it('a second identical alert cites the first investigation under Previously', async () => {

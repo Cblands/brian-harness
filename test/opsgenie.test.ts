@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { BrianEvent } from '@shared/agents';
 import type { Repos } from '../src/main/db/repos/index';
 import { OpsGenieClient } from '../src/main/oncall/providers/opsgenie';
-import { OPSGENIE_READ_KEY, OPSGENIE_WRITE_KEY, OnCallMonitor, alertTier, resolveQuery } from '../src/main/oncall/monitor';
+import { OPSGENIE_READ_KEY, OnCallMonitor, alertTier, resolveQuery } from '../src/main/oncall/monitor';
 import { OnCallError } from '../src/main/oncall/providers/types';
 import { Proposals } from '../src/main/autonomy/proposals';
 import { OnCallWrites, registerOnCallExecutors } from '../src/main/oncall/actions';
@@ -29,32 +29,20 @@ function client(key = 'og-read') {
 
 function setup() {
   const { db, repos, tracker } = testDb();
-  const store = new Map<string, string>([
-    [OPSGENIE_READ_KEY, 'og-read'],
-    [OPSGENIE_WRITE_KEY, 'og-write'],
-  ]);
-  const secrets = {
-    get: (k: string) => store.get(k) ?? null,
-    set: (k: string, v: string) => void store.set(k, v),
-    delete: (k: string) => void store.delete(k),
-  };
   repos.settings.set('opsgenie_username', ME);
   // On call through the switch unless a test says otherwise (off call, nothing acts on alerts).
   repos.settings.set('oncall_mode', 'manual');
   repos.settings.set('oncall_manual', '1');
   const events: BrianEvent[] = [];
   const banners: { title: string; bypassQuiet: boolean }[] = [];
-  const clients = new Map<string, OpsGenieClient>();
+  const reader = new OpsGenieClient({ apiKey: 'og-read', region: 'us', baseUrl: fake.base });
   /** What the monitor told the windows: that alerts changed, or only that a poll ended. */
   const told = { changed: 0, polled: 0 };
   const monitor = new OnCallMonitor({
     repos,
-    secrets,
-    // Like the app: one client per key (it remembers the account name for links).
-    provider: (_s, purpose) => {
-      const key = (purpose === 'write' ? store.get(OPSGENIE_WRITE_KEY) : null) ?? store.get(OPSGENIE_READ_KEY)!;
-      return clients.get(key) ?? clients.set(key, new OpsGenieClient({ apiKey: key, region: 'us', baseUrl: fake.base })).get(key)!;
-    },
+    secrets: { get: (k: string) => (k === OPSGENIE_READ_KEY ? 'og-read' : null) },
+    // Like the app: one client for the key (it remembers the account name for links). The monitor only reads.
+    provider: () => reader,
     tracker,
     banner: (n) => banners.push({ title: n.title, bypassQuiet: n.bypassQuiet }),
     onEvent: (e) => events.push(e),
@@ -62,7 +50,7 @@ function setup() {
     onPolled: () => told.polled++,
   });
   const count = (k: string) => eventCount(db, k);
-  return { db, repos, monitor, events, banners, secrets, tracker, count, told };
+  return { db, repos, monitor, events, banners, tracker, count, told };
 }
 
 /** My open alerts as the On-call view lists them (alerts are not Inbox rows). */
@@ -202,7 +190,7 @@ describe('OpsGenie monitor', () => {
     expect(mineOpen(repos)).toHaveLength(0);
   });
 
-  it('backs off when throttled and keeps the last good state', async () => {
+  it('backs off when throttled: the next poll makes no call', async () => {
     const { monitor } = setup();
     await monitor.poll();
     fake.state.throttleNext = 1;

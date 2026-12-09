@@ -39,13 +39,13 @@ function setup() {
     onChanged: () => {},
     now: () => now,
   });
-  return { db, repos, catalog, notes, tick: (ms: number) => (now += ms), now: () => now };
+  return { db, repos, catalog, notes, tick: (ms: number) => (now += ms) };
 }
 
 describe('price bundle', () => {
   it('prices seed models from prices.json and never overwrites a user-edited price', () => {
     const { db, repos } = setup();
-    expect(repos.models.get('anthropic', 'claude-sonnet-5')).toMatchObject({ inPrice: 2, priceSource: 'bundle', priceAsOf: '2026-06-24' });
+    expect(repos.models.get('anthropic', 'claude-sonnet-5')).toMatchObject({ priceSource: 'bundle', priceAsOf: expect.stringMatching(/^\d{4}-\d\d-\d\d$/) });
     repos.models.update('anthropic', 'claude-sonnet-5', { inPrice: 99 });
     // Enabling or renaming doesn't count as a price edit.
     repos.models.update('anthropic', 'claude-opus-5', { enabled: false, displayName: 'Opus' });

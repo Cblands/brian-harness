@@ -64,11 +64,12 @@ describe('git hooks', () => {
   it('keeps git settings that were already passed through the environment', () => {
     const before = { ...process.env };
     try {
-      Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.hooksPath', GIT_CONFIG_VALUE_0: '.husky' });
+      Object.assign(process.env, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'user.name', GIT_CONFIG_VALUE_0: 'Kept' });
       const env = cliBaseEnv(PATH);
-      const hooksPath = execFileSync('git', ['config', '--get', 'core.hooksPath'], { cwd: tmp, env, encoding: 'utf8' }).trim();
-      expect(env.GIT_CONFIG_KEY_0).toBe('core.hooksPath');
-      expect(hooksPath).toBe('/dev/null');
+      const setting = (key: string) => execFileSync('git', ['config', '--get', key], { cwd: tmp, env, encoding: 'utf8' }).trim();
+      // Brian's settings follow the one that was there; they do not take its place.
+      expect(setting('user.name')).toBe('Kept');
+      expect(setting('core.hooksPath')).toBe('/dev/null');
     } finally {
       for (const k of ['GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0']) {
         if (before[k] === undefined) delete process.env[k];

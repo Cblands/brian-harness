@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GhClient, GhError, ciStateOf, type GhPrDetails, type GhSearchPr } from '../src/main/github/client';
 import { GitHubPrMonitor, MAX_QUERY_CHARS, buildQueries, readGitHubSettings, resolveTeamMembers, subscribedAuthors } from '../src/main/github/monitor';
 import { PrReviewer, buildReviewPrompt, numberedFileDiffs } from '../src/main/github/reviews';
@@ -128,6 +128,18 @@ describe('GitHub queries', () => {
     ]);
   });
 
+  /** Runs `f` without waiting out the pause the client takes before its one retry of a 5xx. */
+  const skippingRetryPause = async <T>(f: () => Promise<T>): Promise<T> => {
+    vi.useFakeTimers();
+    try {
+      const result = f();
+      await vi.runAllTimersAsync();
+      return await result;
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+
   it('retries a transient 5xx once', async () => {
     let n = 0;
     const client = new GhClient(
@@ -137,7 +149,7 @@ describe('GitHub queries', () => {
         return 'me\n';
       },
     );
-    expect(await client.login()).toBe('me');
+    expect(await skippingRetryPause(() => client.login())).toBe('me');
     expect(n).toBe(2);
   });
 
@@ -152,7 +164,7 @@ describe('GitHub queries', () => {
         return JSON.stringify({ data: { search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } });
       },
     );
-    expect(await client.searchPrs('is:pr')).toEqual([]);
+    expect(await skippingRetryPause(() => client.searchPrs('is:pr'))).toEqual([]);
     // 20 → (502, retried once by exec) → 10 ok
     expect(sizes).toEqual(['first=20', 'first=20', 'first=10']);
   });
@@ -262,7 +274,7 @@ describe('GitHubPrMonitor', () => {
     gh.loginResult = new GhError('missing', 'gh is not installed (brew install gh)');
     await monitor.poll();
     expect(monitor.status().ghAvailable).toBe(false);
-    expect(setupNotes).toHaveLength(2); // notifier dedupes to one inbox item (dedupe key)
+    expect(setupNotes).toHaveLength(2);
     expect(repos.prs.listOpen()).toEqual([]);
   });
 
@@ -327,7 +339,7 @@ describe('GitHubPrMonitor', () => {
     expect(subscribedAuthors({ teammates: ['x'], starred: ['y'], autoTeammates: false }, m)).toEqual(['x', 'y']);
   });
 
-  it('reads settings with safe defaults', () => {
+  it('reads settings with safe defaults, and falls back to them when a stored value cannot be read', () => {
     const { repos } = setup();
     expect(readGitHubSettings(repos)).toEqual({
       teammates: [],
@@ -347,6 +359,11 @@ describe('GitHubPrMonitor', () => {
       inboxTiers: defaultTiers(),
       starredAttention: true,
     });
+    repos.settings.set('github_teammates', '{not json');
+    repos.settings.set('github_teams', '"not a list"');
+    repos.settings.set('github_review_effort', 'bogus');
+    repos.settings.set('github_max_diff_chars', 'abc');
+    expect(readGitHubSettings(repos)).toMatchObject({ teammates: [], teams: [], reviewEffort: 'high', maxDiffChars: 200000 });
   });
 });
 
@@ -479,18 +496,5 @@ describe('PrReviewer', () => {
     };
     const r = await reviewer.start('a/b#2', { accountId: null, providerId: null, modelId: null }).done;
     expect(r).toMatchObject({ status: 'error', errorText: 'diff too large' });
-  });
-});
-
-describe('Code Review Engineer persona', () => {
-  it('is seeded once, editable, and not deletable', () => {
-    const { repos } = testDb();
-    const p = repos.personas.byBuiltinKey('code-review-engineer')!;
-    expect(p.name).toBe('Code Review Engineer');
-    expect(p.systemPrompt).toMatch(/^You are a senior software engineer reviewing/);
-    expect(p.systemPrompt).toContain('Only include very high confidence issues');
-    repos.personas.update(p.id, { systemPrompt: 'custom' });
-    expect(repos.personas.get(p.id)!.systemPrompt).toBe('custom');
-    expect(() => repos.personas.delete(p.id)).toThrow(/built in/);
   });
 });

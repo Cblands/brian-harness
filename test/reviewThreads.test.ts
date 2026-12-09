@@ -138,14 +138,11 @@ function setup(settings: Partial<ReviewFollowUpSettings> = {}) {
   };
   return {
     repos,
-    proposals,
     threads,
     st,
     reply,
     checks,
     post,
-    review,
-    pr,
     answer: (a: unknown) => (answer = `Checked.\n\n\`\`\`brian-threads\n${JSON.stringify(a)}\n\`\`\``),
     tick: (ms: number) => (now += ms),
     rows: () => repos.reviewThreads.forPr(pr.id),

@@ -71,6 +71,7 @@ describe('pipelines data', () => {
 
     const sr = repos.stageRuns.create({ runId: run.id, stageIndex: 0, stageKind: 'review', pass: 1, cycle: 0, providerId: 'anthropic', choice: 'default' });
     expect(sr).toMatchObject({ status: 'running', processId: sr.id, findings: null });
+    expect(repos.stageRuns.interrupted().map((s) => s.id)).toEqual([sr.id]); // what a restart would find
     repos.stageRuns.addCost(sr.id, 0.25);
     repos.pipelineRuns.addCost(run.id, 0.25);
     repos.stageRuns.update(sr.id, {

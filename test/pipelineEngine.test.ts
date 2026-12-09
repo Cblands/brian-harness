@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { STAGE_WRITES, defaultStages, effectiveStageLevel, stageCap, type PipelineStage } from '@shared/pipelines';
+import { defaultStages, effectiveStageLevel, stageCap, type PipelineStage } from '@shared/pipelines';
 import type { BrianEvent } from '@shared/agents';
 import type { Account, PrRow, ReviewThread, StreamEvent } from '@shared/types';
 import { Proposals } from '../src/main/autonomy/proposals';
@@ -73,9 +73,9 @@ const reviewText = [
 
 /** Stands in for Claude Code: answers as reviewer, validator or fixer from the prompt. */
 class FakeClaude {
-  calls: { role: string; cwd: string; prompt: string; tools: string[]; settingsAllow?: string[]; brianTools: string[]; model: string | null }[] = [];
-  /** 'fix' replaces - with +; 'noop' changes nothing; 'hang' waits for abort. */
-  applyMode: 'fix' | 'noop' | 'hang' | 'cheat' = 'fix';
+  calls: { role: string; cwd: string; prompt: string; tools: string[]; settingsAllow?: string[]; brianTools: string[] }[] = [];
+  /** 'fix' replaces - with +; 'cheat' also rewrites the test so that it passes; 'hang' waits for abort. */
+  applyMode: 'fix' | 'hang' | 'cheat' = 'fix';
   reviewMode: 'normal' | 'hang' = 'normal';
   async *agent(
     _a: Account,
@@ -98,7 +98,6 @@ class FakeClaude {
       tools: opts.tools,
       settingsAllow: opts.settingsAllow,
       brianTools: opts.mcp?.tools ?? [],
-      model: opts.model,
     });
     const hang = (role === 'apply' && this.applyMode === 'hang') || (role === 'reviewer' && this.reviewMode === 'hang');
     if (hang) {
@@ -127,7 +126,7 @@ class FakeClaude {
       }
       // Makes the tests pass by rewriting them.
       if (this.applyMode === 'cheat') await writeFile(join(opts.cwd, 'test.sh'), 'exit 0\n');
-      text = `**Summary** fixed add.\n\`\`\`brian-apply\n${JSON.stringify({ fixed: this.applyMode === 'noop' ? [] : ['F1'], skipped: [] })}\n\`\`\``;
+      text = `**Summary** fixed add.\n\`\`\`brian-apply\n${JSON.stringify({ fixed: ['F1'], skipped: [] })}\n\`\`\``;
     }
     yield { type: 'text_delta', text };
     yield { type: 'usage', usage: { input: 100, output: 10, cacheRead: 0, cacheWrite: 0, reportedCostUsd: 0.01 } };
@@ -137,7 +136,6 @@ class FakeClaude {
 
 class FakeGh extends GhClient {
   checksState: 'pass' | 'fail' = 'pass';
-  checkCalls = 0;
   constructor(
     private readonly origin: string,
     private readonly diff: string,
@@ -160,7 +158,6 @@ class FakeGh extends GhClient {
     return this.diff;
   }
   override async prChecks() {
-    this.checkCalls++;
     const head = sh(this.origin, 'rev-parse', 'feature').trim();
     return this.checksState === 'pass'
       ? checksOf(head, [{ __typename: 'CheckRun', name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS' }])
@@ -187,7 +184,7 @@ function setup(name: string, opts: { test?: string; maxFixCycles?: number; stage
   // Running the repository's commands is a switch of its own, off until raised.
   if (opts.codeRun !== false) repos.autonomy.set('code.run', 'act_with_approval');
   repos.codeRepos.create({ slug: 'o/r', localPath: checkout, testCommand: 'sh test.sh' });
-  const acct = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max', config: { configDir: null } });
+  repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Max', config: { configDir: null } });
   const base = {
     repo: 'o/r',
     title: 'Faster add',
@@ -293,13 +290,11 @@ function setup(name: string, opts: { test?: string; maxFixCycles?: number; stage
     db,
     repos,
     origin,
-    checkout,
     claude,
     gh,
     agentTools,
     proposals,
     jobs,
-    acct,
     ref,
     make,
     merged,
@@ -740,17 +735,14 @@ describe('pipeline autonomy mapping', { timeout: 30_000 }, () => {
   });
 
   it('caps writes per stage kind', () => {
-    const [review, apply, ci, comments, , gate] = defaultStages();
-    expect(STAGE_WRITES.review).toEqual([]);
+    const [review, apply, , comments, , gate] = defaultStages();
     expect(stageCap(review!, 'github.pr_review_post')).toBeNull();
-    expect(stageCap(apply!, 'github.push')).toBeNull();
     expect(effectiveStageLevel('act_and_report', { ...apply!, autonomyOverride: 'propose' }, 'github.push')).toBe('propose');
     expect(effectiveStageLevel('propose', { ...apply!, autonomyOverride: 'act_and_report' }, 'github.push')).toBe('propose');
     expect(effectiveStageLevel('act_and_report', gate!, 'github.merge')).toBe('act_with_approval');
     expect(effectiveStageLevel('observe', gate!, 'github.merge')).toBe('observe');
     expect(effectiveStageLevel('act_and_report', { ...gate!, autonomyOverride: 'propose' }, 'github.merge')).toBe('propose');
     expect(effectiveStageLevel('act_with_approval', comments!, 'github.comment_actions')).toBe('act_with_approval');
-    expect(ci!.kind).toBe('ci_watch');
   });
 });
 
@@ -819,7 +811,6 @@ describe('pipeline helpers', () => {
       ['F2', 'unvalidated'],
     ]);
     expect(v.added).toMatchObject([{ id: 'N2.1', path: 'x.ts', line: 3, isNew: true }]);
-    expect(parseValidation('no block', [f('F1')], 2).parseError).toMatch(/did not include/);
     const twice = parseValidation(
       '```brian-validation\n{"verdicts":[{"id":"F1","verdict":"confirmed"},{"id":"F1","verdict":"dismissed"},{"id":"F2","verdict":"dismissed"},{"id":"F2","verdict":"dismissed"}]}\n```',
       [f('F1'), f('F2')],

@@ -3,6 +3,7 @@ import type { CheapModel } from '../src/main/brain/cheap';
 import { DIGEST_MAX_CHARS, DIGEST_MIN_INTERVAL_MS, Digests, capDigest } from '../src/main/brain/digests';
 import { Jobs } from '../src/main/jobs/jobs';
 import { buildInvestigationPrompt } from '../src/main/oncall/investigator';
+import { readOnCallSettings } from '../src/main/oncall/monitor';
 import { testDb } from './helpers/db';
 
 // After every real timestamp the repos write (notes use the wall clock).
@@ -62,7 +63,7 @@ function world() {
   db.prepare(
     "INSERT INTO investigations (id, alert_id, runbook_id, status, verdict, confidence, cause, first_action, started_at, finished_at) VALUES ('i1', 'a1', 'rb1', 'done', 'known', 'high', 'log rotation stuck', 'restart logrotate', ?, ?)",
   ).run(T0 - 7_000_000, T0 - 6_900_000);
-  return { db, repos, digests, prompts, pr, agent, setNow: (t: number) => (now = t), tracker };
+  return { db, repos, digests, prompts, pr, agent, setNow: (t: number) => (now = t) };
 }
 
 describe('digests', () => {
@@ -133,7 +134,7 @@ describe('digests', () => {
     expect(capDigest('```markdown\n- a\n```')).toBe('- a');
   });
 
-  it("investigations get their runbook's digest", () => {
+  it('the investigation prompt shows a runbook digest as text from a model, not as fact', () => {
     const text = buildInvestigationPrompt({
       alert: { id: 'a1', message: 'Disk 91%', priority: 'P3', status: 'open', tags: [], details: {}, createdAt: T0 } as never,
       notes: [],
@@ -142,11 +143,7 @@ describe('digests', () => {
       env: null,
       previous: [],
       sources: [],
-      settings: {
-        aws: { environments: [] },
-        newRelic: { accountIds: [] },
-        investigate: { maxToolCalls: 10, maxMinutes: 5, budgetUsd: 1, incidentHours: 12, relatedHours: 24, stormLimit: 3 },
-      } as never,
+      settings: readOnCallSettings(testDb().repos, null),
       now: T0,
       digest: '- log rotation gets stuck on batch hosts',
     });

@@ -7,11 +7,10 @@ import { testDb } from './helpers/db';
 
 const setup = (max = 2) => {
   const { repos } = testDb();
-  let changes = 0;
-  const jobs = new Jobs(repos, () => changes++, max);
+  const jobs = new Jobs(repos, () => {}, max);
   const start = (id: string, queued = true) =>
     jobs.start({ id, kind: 'pr_review', prId: 'o/r#1', title: `Review ${id}`, detail: null, target: null, args: { prId: 'o/r#1' }, queued });
-  return { repos, jobs, start, changes: () => changes };
+  return { repos, jobs, start };
 };
 
 describe('Jobs (processes)', () => {

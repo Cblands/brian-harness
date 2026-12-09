@@ -83,9 +83,12 @@ describe('tool registry', () => {
     expect(await reg.call('brain_put', put, { ...stage, cap: null })).toMatchObject({ isError: false, output: expect.stringMatching(/^Saved brain note/) });
   });
 
-  it('times out slow tools', async () => {
+  it('gives up on a tool that never answers: at its time limit, or at once when the turn is stopped', async () => {
     const reg = new ToolRegistry();
-    reg.register({ name: 'slow', description: 's', inputSchema: z.object({}), readOnly: true, source: 'brian', run: () => new Promise(() => {}) });
+    const never = { description: 's', inputSchema: z.object({}), readOnly: true, source: 'brian' as const, run: () => new Promise<string>(() => {}) };
+    reg.register({ ...never, name: 'slow' });
+    reg.register({ ...never, name: 'limited', timeoutMs: 20 });
+    expect(await reg.call('limited', {}, chat)).toMatchObject({ isError: true, output: expect.stringMatching(/limited timed out after/) });
     const ac = new AbortController();
     const p = reg.call('slow', {}, { ...chat, signal: ac.signal });
     ac.abort();
@@ -94,11 +97,11 @@ describe('tool registry', () => {
 });
 
 describe("Brian's MCP server", () => {
-  const open = async (tools: string[]) => {
+  const open = async (tools: string[], maxCalls?: number) => {
     const { reg, repos } = setup();
     repos.brainNotes.create({ kind: 'note', title: 'Kafka lag runbook', body: 'Restart the consumer group.', sourceRef: null });
     const bridge = new McpBridge({ registry: reg, dir: join(mkdtempSync(join(tmpdir(), 'brian-mcp-')), 'tokens') });
-    const session = await bridge.session(chat, tools);
+    const session = await bridge.session(chat, tools, maxCalls);
     return { bridge, session };
   };
   const connect = async (launch: { url: string; token: string }) => {
@@ -140,8 +143,7 @@ describe("Brian's MCP server", () => {
   }, 20_000);
 
   it('stops a turn’s tool calls at the limit it was opened with', async () => {
-    const { bridge } = await open(['brain_search']);
-    const session = await bridge.session(chat, ['brain_search'], 2);
+    const { bridge, session } = await open(['brain_search'], 2);
     const client = await connect(session.launch);
     const call = async () =>
       (await client.callTool({ name: 'brain_search', arguments: { query: 'kafka' } })) as { isError?: boolean; content: { text: string }[] };

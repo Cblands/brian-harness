@@ -1,10 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { Account, StreamEvent } from '@shared/types';
-import type { Repos } from '../src/main/db/repos/index';
 import { WorktreeAgent } from '../src/main/code/worktreeAgent';
 import { Jobs } from '../src/main/jobs/jobs';
 import { Proposals } from '../src/main/autonomy/proposals';
@@ -68,14 +67,14 @@ const PLAN = (repo = 'acme/orders') =>
   ].join('\n');
 
 function setup(name: string, opts: { applyValue?: string; codeRun?: boolean } = {}) {
-  const { db, repos, tracker } = testDb();
+  const { repos, tracker } = testDb();
   // Ships at Observe; the Open PR button needs Act with approval (its click and confirm are the approval).
   repos.autonomy.set('github.open_pr', 'act_with_approval');
   // Running the repository's commands is a switch of its own, off until raised.
   if (opts.codeRun !== false) repos.autonomy.set('code.run', 'act_with_approval');
   const { origin, checkout } = makeOrders(name);
   repos.codeRepos.create({ slug: 'acme/orders', localPath: checkout, defaultBranch: 'main', testCommand: 'sh test.sh' });
-  const account = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Claude', config: {} }) as Account;
+  repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Claude', config: {} });
   const agentCalls: { cwd: string; model: string | null; writable: boolean; prompt: string; tools: string[]; brianTools: string[] }[] = [];
   const agentTools = recordingAgentTools();
   const claude = {
@@ -178,7 +177,7 @@ function setup(name: string, opts: { applyValue?: string; codeRun?: boolean } = 
     finishedAt: Date.now(),
   });
   repos.incidents.setInvestigation(repos.alerts.get('A1')!.incidentId!, inv.id);
-  return { db, repos, origin, checkout, account, agentCalls, agentTools, prs, fixer, proposals };
+  return { repos, origin, agentCalls, agentTools, prs, fixer, proposals };
 }
 
 const branches = (origin: string) =>
@@ -319,8 +318,7 @@ describe('fixer (real git, scripted coding agent)', () => {
 
   it('a waiting PR proposal is for one commit: after the fix is prepared again it opens nothing', async () => {
     const { repos, origin, prs, fixer, proposals } = setup('stale');
-    // At Propose the commit is prepared and the proposal waits.
-    repos.autonomy.set('github.open_pr', 'propose');
+    // The commit is prepared and its proposal waits.
     const planned = await fixer.plan('A1', 'manual').done;
     const done = await fixer.openPrs(planned.id, null).done;
     expect(done.prs[0]).toMatchObject({ status: 'committed' });
@@ -328,7 +326,6 @@ describe('fixer (real git, scripted coding agent)', () => {
     const action = waiting.action as Record<string, unknown>;
     expect(action.sha).toBe(done.prs[0]!.commit);
     // The same proposal for a commit that is no longer the prepared one is refused, and nothing is pushed.
-    repos.autonomy.set('github.open_pr', 'act_with_approval');
     const stale = { ...action, sha: 'f'.repeat(40) };
     await expect(
       proposals.propose({
@@ -344,13 +341,12 @@ describe('fixer (real git, scripted coding agent)', () => {
     expect(branches(origin)).toEqual(['main']);
   });
 
-  it('refuses without repos or an investigation, and at Observe', async () => {
+  it('refuses at Observe, and with no repos to fix in', async () => {
     const { repos, fixer } = setup('guards');
     repos.autonomy.set('github.open_pr', 'observe');
     const planned = await fixer.plan('A1', 'manual').done;
     expect(() => fixer.openPrs(planned.id, null)).toThrow(/Observe/);
     repos.codeRepos.delete(repos.codeRepos.bySlug('acme/orders')!.id);
-    repos.alertFixes.update(planned.id, { status: 'failed' });
     expect(() => fixer.plan('A1', 'manual')).toThrow(/No repos to fix in/);
   });
 
@@ -426,9 +422,5 @@ describe('which repos a fix may touch', () => {
     });
     expect(fixer.candidates(repos.alerts.get('A2')!)).toEqual([]);
     expect(() => fixer.plan('A2', 'manual')).toThrow(/Couldn't tell which repos/);
-    void alert;
   });
 });
-
-void readFileSync;
-void ({} as Repos);

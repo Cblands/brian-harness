@@ -155,7 +155,7 @@ const strip = (v: unknown): unknown =>
 const asBlocks = (c: unknown) => (typeof c === 'string' ? [{ type: 'text', text: c }] : c);
 
 describe('Anthropic prompt caching through the orchestrator', () => {
-  it('caches system and each prompt, so every turn after the first reads the one before; retrieved notes go after the breakpoint', async () => {
+  it('caches system and each prompt, so every turn after the first reads the one before', async () => {
     const { repos, orchestrator, acct } = setup(null);
     repos.brainProfile.set('## Who I am\nAn engineer.');
     const c = repos.conversations.create({});

@@ -139,6 +139,7 @@ describe('UsageSync', () => {
     readonly kind = 'cli' as const;
     result: PlanUsageResult = { status: 'ok', windows: PLAN_WINDOWS, observedAt: NOW };
     calls = 0;
+    fail: Error | null = null;
     async availability() {
       return { available: true };
     }
@@ -155,7 +156,7 @@ describe('UsageSync', () => {
     async planUsage(_a: unknown, opts?: { probe?: boolean }) {
       this.probes.push(opts?.probe);
       this.calls++;
-      await new Promise((r) => setTimeout(r, 5));
+      if (this.fail) throw this.fail;
       return this.result;
     }
   }
@@ -183,7 +184,7 @@ describe('UsageSync', () => {
   });
 
   it('keeps synced utilisation when a live stream event for the same window has none', () => {
-    const { repos } = setup();
+    const { repos } = testDb();
     const a = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'P', config: {} });
     repos.rateLimits.replaceSynced(a.id, [{ kind: 'five_hour', label: 'Session (5h)', resetsAt: 1000, remaining: 0.7, status: 'allowed' }], NOW);
     repos.rateLimits.upsertFromStream({ accountId: a.id, kind: 'five_hour', resetsAt: 1000, remaining: null, status: 'allowed' });
@@ -218,11 +219,20 @@ describe('UsageSync', () => {
     expect(plan.calls).toBe(2);
   });
 
-  it('records errors and missing data without throwing', async () => {
+  it('stores an error, missing data and an exception from the CLI as the result of the sync, without throwing', async () => {
     const { repos, plan, sync } = setup();
     const a = repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Work', config: {} });
-    plan.result = { status: 'error', detail: 'Not logged in' };
-    expect(await sync.syncAccount(a.id)).toMatchObject({ status: 'error', detail: 'Not logged in' });
+    for (const result of [
+      { status: 'error', detail: 'Not logged in' },
+      { status: 'no_data', detail: 'No usage reported yet' },
+    ] as const) {
+      plan.result = result;
+      expect(await sync.syncAccount(a.id)).toMatchObject(result);
+      expect(repos.usageSync.get(a.id)).toMatchObject(result);
+    }
+    plan.fail = new Error('claude exited with code 1');
+    expect(await sync.syncAccount(a.id)).toMatchObject({ status: 'error', detail: 'claude exited with code 1' });
+    expect(repos.usageSync.get(a.id)).toMatchObject({ status: 'error', detail: 'claude exited with code 1' });
   });
 
   it('fetches organization spend with an admin key (Anthropic, paginated)', async () => {

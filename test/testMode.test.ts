@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs build script
 import { releaseProblems } from '../scripts/check-release.mjs';
 import { testEnv, testing } from '../src/main/platform/testMode';
+import { sourceFiles } from './helpers/sources';
 
 const saved = { ...process.env };
 afterEach(() => {
@@ -35,14 +36,9 @@ describe('test switches', () => {
       'src/main/index.ts': ['BRIAN_USER_DATA'],
       'src/main/platform/testMode.ts': ['BRIAN_TEST'],
     };
-    const walk = (dir: string): string[] =>
-      readdirSync(dir).flatMap((name) => {
-        const path = join(dir, name);
-        return statSync(path).isDirectory() ? walk(path) : /\.tsx?$/.test(name) ? [path] : [];
-      });
     const root = join(__dirname, '..');
     const found: string[] = [];
-    for (const path of walk(join(root, 'src'))) {
+    for (const path of sourceFiles(join(root, 'src'), /\.tsx?$/)) {
       const file = relative(root, path);
       const text = readFileSync(path, 'utf8');
       for (const m of text.matchAll(/process\.env(?:\.|\[['"])(BRIAN_[A-Z0-9_]+|ELECTRON_RENDERER_URL)/g)) {

@@ -17,11 +17,21 @@ describe('Metrics › Brain', () => {
     t.track('episodic_written', { meta: { skipped: true } });
     t.track('digest_refreshed', { meta: {} });
     const acct = repos.accounts.create({ provider: 'anthropic', kind: 'api', label: 'API', config: {} });
-    // Opus 5: $5 in, $0.50 cache read, $6.25 cache write per million.
+    // A model at $5 in, $0.50 cache read and $6.25 cache write per million.
+    repos.models.create({
+      provider: 'anthropic',
+      id: 'priced',
+      displayName: 'Priced',
+      inPrice: 5,
+      outPrice: 25,
+      cacheReadPrice: 0.5,
+      cacheWritePrice: 6.25,
+      contextWindow: null,
+    });
     repos.usage.insert({
       messageId: null,
       accountId: acct.id,
-      modelId: 'claude-opus-5',
+      modelId: 'priced',
       input: 1000,
       output: 10,
       cacheRead: 8000,
@@ -41,10 +51,10 @@ describe('Metrics › Brain', () => {
     });
     expect(m.consolidation).toEqual({ runs: 1, merged: 3, deleted: 1, suggestions: 2 });
     expect(m.cacheHitPct).toBeCloseTo(0.8);
-    expect(m.tokensSavedByCaching).toBe(Math.round(0.9 * 8000 - 0.25 * 1000));
-    const p = repos.models.get('anthropic', 'claude-opus-5')!;
-    const usd = (8000 * (p.inPrice! - (p.cacheReadPrice ?? p.inPrice!)) - 1000 * ((p.cacheWritePrice ?? p.inPrice!) - p.inPrice!)) / 1e6;
-    expect(m.usdSavedByCaching).toBeCloseTo(usd, 8);
+    // 8000 cached reads save nine tenths each; 1000 cache writes cost a quarter more each.
+    expect(m.tokensSavedByCaching).toBe(6950);
+    // 8000 x ($5.00 - $0.50) saved, less 1000 x ($6.25 - $5.00) spent, per million.
+    expect(m.usdSavedByCaching).toBeCloseTo(0.03475, 8);
   });
 
   it('Settings › Brain reads digest, learning and consolidation switches', () => {

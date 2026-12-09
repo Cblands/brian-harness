@@ -94,13 +94,6 @@ beforeAll(async () => {
           created_at: '',
           updated_at: '',
         });
-      if (u.pathname === '/v1/skills' && req.method === 'GET')
-        return json({
-          data: [{ id: 'xlsx', type: 'skill', display_name: 'xlsx', latest_version_id: 'l', source: { type: 'anthropic' }, created_at: '', updated_at: '' }],
-          has_more: false,
-          first_id: null,
-          last_id: null,
-        });
       const ver = /^\/v1\/skills\/([^/]+)\/versions$/.exec(u.pathname);
       if (ver && req.method === 'POST')
         return json({
@@ -147,7 +140,7 @@ function setup() {
   });
   const codex = repos.accounts.create({ provider: 'openai', kind: 'cli', label: 'ChatGPT', config: { configDir: join(userDataDir, 'codex-accounts', 'gpt') } });
   const count = (k: string) => eventCount(db, k);
-  return { db, repos, tracker, skills, userDataDir, api, claude, codex, count };
+  return { repos, tracker, skills, userDataDir, api, claude, codex, count };
 }
 
 const input = {

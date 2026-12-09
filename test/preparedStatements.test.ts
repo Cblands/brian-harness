@@ -1,16 +1,10 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../src/main/db/db';
+import { sourceFiles } from './helpers/sources';
 
 const MAIN = join(__dirname, '..', 'src', 'main');
-
-function sources(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = join(dir, name);
-    return statSync(path).isDirectory() ? sources(path) : /\.ts$/.test(name) ? [path] : [];
-  });
-}
 
 describe('prepared statements', () => {
   it('compiles a statement text once and hands back the same statement after that', () => {
@@ -53,7 +47,7 @@ describe('prepared statements', () => {
   it('is safe to share: no code changes how a statement returns its rows or leaves one open', () => {
     // `pluck`, `raw`, `expand` and `safeIntegers` change a statement for good, and an `iterate` that
     // is not run to its end leaves it busy. Either would reach the next caller of the same text.
-    const uses = sources(MAIN).flatMap((path) =>
+    const uses = sourceFiles(MAIN, /\.ts$/).flatMap((path) =>
       readFileSync(path, 'utf8')
         .split('\n')
         .flatMap((line, n) => (/\.(pluck|raw|expand|safeIntegers|iterate)\(/.test(line) ? [`${relative(MAIN, path)}:${n + 1}`] : [])),

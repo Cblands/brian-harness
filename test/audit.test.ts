@@ -19,7 +19,7 @@ describe('the audit log as the Autonomy page lists it', () => {
     expect(auditWhat('brian.clear_brain', null)).toBe('');
   });
 
-  it('lists the newest rows first, with who asked and how it ended', () => {
+  it('lists each row with who asked, what it did and how it ended', () => {
     const { repos } = testDb();
     repos.audit.record({ actor: 'user', taskKind: 'github.merge', integration: 'github', action: { prId: 'acme/web#7' }, result: 'ok', proposalId: 'P1' });
     repos.audit.record({
