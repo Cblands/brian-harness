@@ -231,6 +231,36 @@ describe('on call or not', () => {
     expect(monitor.onCall).toMatchObject({ onCall: false, source: 'schedule', until: null });
   });
 
+  it('with schedules named in Settings, asks about those and not the ones OpsGenie lists me in', async () => {
+    const { repos, monitor } = setup();
+    repos.settings.set('oncall_mode', 'schedule');
+    fake.setOnCall(ME, true, { schedule: 'Platform Primary' });
+    fake.setOnCall('other@example.com', true, { schedule: 'Data Primary' });
+    // Named in another case, as someone would type it. I am on call in Platform Primary, which is not asked about.
+    repos.settings.set('oncall_schedules', JSON.stringify(['DATA primary ']));
+    await monitor.poll();
+    expect(monitor.onCall).toMatchObject({ onCall: false, source: 'schedule', schedules: [{ name: 'Data Primary', onCall: false }] });
+    const paths = fake.state.calls.map((c: { path: string }) => c.path);
+    expect(paths).toContain('/v2/schedules');
+    expect(paths.some((p: string) => p.startsWith('/v2/users/'))).toBe(false);
+    // The person named there goes off call and I come on: the same named schedule now says so.
+    fake.setOnCall('other@example.com', false, { schedule: 'Data Primary' });
+    fake.setOnCall(ME, true, { schedule: 'Data Primary', hours: 4 });
+    await monitor.poll();
+    expect(monitor.onCall).toMatchObject({ onCall: true, source: 'schedule', schedules: [{ name: 'Data Primary', onCall: true }] });
+    expect(Math.abs(monitor.onCall.until! - (Date.now() + 4 * 3_600_000))).toBeLessThan(60_000);
+  });
+
+  it('a named schedule that does not exist is said by name, and the switch is used', async () => {
+    const { repos, monitor } = setup();
+    repos.settings.set('oncall_mode', 'schedule');
+    fake.setOnCall(ME, true, { schedule: 'Platform Primary' });
+    repos.settings.set('oncall_schedules', JSON.stringify(['Platform Primary', 'Platfrom Secondary']));
+    await monitor.poll();
+    expect(monitor.onCall).toMatchObject({ onCall: true, source: 'fallback', schedules: [] });
+    expect(monitor.onCall.detail).toBe('No OpsGenie schedule named "Platfrom Secondary"; using the manual switch');
+  });
+
   it('falls back to the switch when the key cannot read schedules', async () => {
     const { repos, monitor } = setup();
     repos.settings.set('oncall_mode', 'schedule');

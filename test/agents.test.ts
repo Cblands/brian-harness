@@ -147,6 +147,24 @@ describe('agent runs', () => {
     expect(count('agent_run')).toBe(runs.length);
   }, 10_000);
 
+  it('a cron tick that comes while the last run is still going starts nothing; the next one after it ends does', async () => {
+    const { repos, scheduler, backend, jobs } = setup();
+    backend.hang = true;
+    const a = repos.agents.create({ ...base, name: 'Slow tick', trigger: { kind: 'cron', expr: '* * * * * *', tz: null } });
+    const runs = () => repos.agentRuns.list({ agentId: a.id });
+    scheduler.start();
+    await expect.poll(() => backend.prompts.length, { timeout: 4000, interval: 50 }).toBe(1);
+    // Each tick stores the time of the one after it, so a later value is a tick that came during the run.
+    const seen = new Set<number>();
+    await expect.poll(() => seen.add(repos.agents.get(a.id)!.nextRunAt!).size, { timeout: 6000, interval: 50 }).toBeGreaterThanOrEqual(2);
+    expect(runs()).toHaveLength(1);
+    backend.hang = false;
+    jobs.cancel(runs()[0]!.id);
+    await expect.poll(() => runs().some((r) => r.status === 'done'), { timeout: 4000, interval: 50 }).toBe(true);
+    scheduler.stop();
+    expect(runs().find((r) => r.status !== 'done')).toMatchObject({ status: 'stopped' });
+  }, 15_000);
+
   it('event agents fire on matching bus events once per event; pr_review agents start the review job', async () => {
     const { repos, scheduler, bus, reviews, runner } = setup();
     const matching = repos.agents.create({

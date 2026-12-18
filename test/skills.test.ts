@@ -94,6 +94,18 @@ beforeAll(async () => {
           created_at: '',
           updated_at: '',
         });
+      if (u.pathname === '/v1/skills' && req.method === 'GET') {
+        const skill = (id: string, display_name: string) => ({
+          id,
+          type: 'skill',
+          display_name,
+          latest_version_id: 'l',
+          source: 'anthropic',
+          created_at: '',
+          updated_at: '',
+        });
+        return json({ data: [skill('pdf-forms', 'PDF forms'), skill('untitled', '')], has_more: false, next_page: null });
+      }
       const ver = /^\/v1\/skills\/([^/]+)\/versions$/.exec(u.pathname);
       if (ver && req.method === 'POST')
         return json({
@@ -296,6 +308,26 @@ describe('skill folders Brian did not write', () => {
     expect(edited.syncs[0]!.status).toBe('ok');
     expect(readFileSync(join(dir, 'SKILL.md'), 'utf8')).toContain('Group by component.');
     expect(readdirSync(dir).sort()).toEqual(['.brian-skill', 'SKILL.md']);
+  });
+});
+
+describe("the organisation's Anthropic skills", () => {
+  it('are listed with a built-in API-key account and take the place of the shipped list in the Skills chip', async () => {
+    const { repos, skills, api, claude } = setup();
+    const anthropic = (list = skills.options()) => list.filter((o) => o.runners.includes('anthropic-api') && o.kind === 'builtin').map((o) => [o.id, o.label]);
+    expect(anthropic()).toContainEqual(['builtin:anthropic-api:xlsx', 'xlsx']);
+    const before = calls.length;
+    // A skill with no display name is shown by its id.
+    const listed = [
+      ['builtin:anthropic-api:pdf-forms', 'PDF forms'],
+      ['builtin:anthropic-api:untitled', 'untitled'],
+    ];
+    expect(anthropic(await skills.refreshAnthropic(api.id))).toEqual(listed);
+    const asked = new URL(calls.slice(before).find((c) => c.method === 'GET')!.url, 'http://x');
+    expect([asked.pathname, asked.searchParams.get('source')]).toEqual(['/v1/skills', 'anthropic']);
+    // The list is kept: a service started later offers it without asking again.
+    expect(anthropic(new SkillsService({ repos, ctx: { userDataDir: '' }, apiKey: () => 'k', onChanged: () => {} }).options())).toEqual(listed);
+    await expect(skills.refreshAnthropic(claude.id)).rejects.toThrow(/Pick a built-in Anthropic API-key account/);
   });
 });
 

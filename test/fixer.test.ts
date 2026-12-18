@@ -32,6 +32,8 @@ function makeOrders(name: string): { origin: string; checkout: string } {
   sh(seed, 'init', '-q');
   writeFileSync(join(seed, 'pool.conf'), 'max_connections=2\n');
   writeFileSync(join(seed, 'test.sh'), 'grep -q "max_connections=20" pool.conf || { echo "pool too small"; exit 1; }\n');
+  // What a setup command installs is not part of a change.
+  writeFileSync(join(seed, '.gitignore'), 'deps/\n');
   sh(seed, 'add', '.');
   sh(seed, 'commit', '-qm', 'base');
   sh(seed, 'remote', 'add', 'origin', origin);
@@ -66,14 +68,21 @@ const PLAN = (repo = 'acme/orders') =>
     '```',
   ].join('\n');
 
-function setup(name: string, opts: { applyValue?: string; codeRun?: boolean } = {}) {
+function setup(name: string, opts: { applyValue?: string; codeRun?: boolean; setupCommand?: string; lintCommand?: string } = {}) {
   const { repos, tracker } = testDb();
   // Ships at Observe; the Open PR button needs Act with approval (its click and confirm are the approval).
   repos.autonomy.set('github.open_pr', 'act_with_approval');
   // Running the repository's commands is a switch of its own, off until raised.
   if (opts.codeRun !== false) repos.autonomy.set('code.run', 'act_with_approval');
   const { origin, checkout } = makeOrders(name);
-  repos.codeRepos.create({ slug: 'acme/orders', localPath: checkout, defaultBranch: 'main', testCommand: 'sh test.sh' });
+  repos.codeRepos.create({
+    slug: 'acme/orders',
+    localPath: checkout,
+    defaultBranch: 'main',
+    testCommand: 'sh test.sh',
+    setupCommand: opts.setupCommand,
+    lintCommand: opts.lintCommand,
+  });
   repos.accounts.create({ provider: 'anthropic', kind: 'cli', label: 'Claude', config: {} });
   const agentCalls: { cwd: string; model: string | null; writable: boolean; prompt: string; tools: string[]; brianTools: string[] }[] = [];
   const agentTools = recordingAgentTools();
@@ -186,6 +195,12 @@ const branches = (origin: string) =>
     .map((b) => b.trim())
     .filter(Boolean);
 
+/** The worktrees of a set-up's checkout: the checkout itself, and any a run left behind. */
+const worktrees = (name: string) =>
+  sh(join(tmp, name, 'checkout'), 'worktree', 'list')
+    .trim()
+    .split('\n');
+
 describe('fix plans', () => {
   it('parse the brian-fix block, keeping only repos that were checked out', () => {
     const r = parseFixPlan(PLAN(), ['acme/orders']);
@@ -287,11 +302,7 @@ describe('fixer (real git, scripted coding agent)', () => {
     expect(proposal.previewMd).toContain(prs[0]!.body);
     expect(proposal.previewMd).toContain(pushed.slice(0, 12));
     // Nothing left in the user's checkout's worktree list.
-    expect(
-      sh(join(tmp, 'happy', 'checkout'), 'worktree', 'list')
-        .trim()
-        .split('\n'),
-    ).toHaveLength(1);
+    expect(worktrees('happy')).toHaveLength(1);
   });
 
   it('a change that fails the tests is never committed or pushed', async () => {
@@ -302,6 +313,55 @@ describe('fixer (real git, scripted coding agent)', () => {
     expect(done.prs[0]).toMatchObject({ status: 'failed', error: 'Tests fail with the change (exit 1)' });
     expect(branches(origin)).toEqual(['main']);
     expect(prs).toEqual([]);
+  });
+
+  it('runs setup before the agent, with the network, then lint and the tests without it; the agent may run lint too', async () => {
+    // Setup makes the file that lint prints, so lint's output shows both ran in the worktree that was committed.
+    const { repos, origin, agentCalls, fixer } = setup('commands', { setupCommand: 'mkdir deps && echo ready > deps/state', lintCommand: 'cat deps/state' });
+    const planned = await fixer.plan('A1', 'manual').done;
+    const prepared = await fixer.openPrs(planned.id, null).done;
+    expect(prepared.prs[0]).toMatchObject({ status: 'committed' });
+    expect(agentCalls[1]!.brianTools).toEqual(['repo_log', 'repo_show', 'repo_blame', 'repo_changes', 'run_tests', 'run_lint']);
+    const ran = repos.audit
+      .recent(10)
+      .filter((a) => a.taskKind === 'code.run')
+      .map((a) => a.action as { command: string; network: boolean })
+      .reverse();
+    expect(ran.map((a) => [a.command, a.network])).toEqual([
+      ['mkdir deps && echo ready > deps/state', true],
+      ['cat deps/state', false],
+      ['sh test.sh', false],
+    ]);
+    const { body } = repos.proposals.list({ status: 'proposed' }).find((p) => p.taskKind === 'github.open_pr')!.action as { body: string };
+    expect(body).toContain('## Lint (`cat deps/state`): exit 0\n```\nready\n```\n\n## Tests (`sh test.sh`): passed');
+    expect(branches(origin)).toEqual(['main']);
+  });
+
+  it('a setup command that fails stops the fix before the agent starts', async () => {
+    const { repos, agentCalls, fixer } = setup('no-setup', { setupCommand: 'echo "registry is down"; exit 3' });
+    const planned = await fixer.plan('A1', 'manual').done;
+    const done = await fixer.openPrs(planned.id, null).done;
+    expect(done.status).toBe('failed');
+    expect(done.prs[0]).toMatchObject({ status: 'failed', error: 'The setup command failed (exit 3): registry is down' });
+    // Only the planner ran, and the worktree made for the change is gone.
+    expect(agentCalls).toHaveLength(1);
+    expect(repos.proposals.list({}).filter((p) => p.taskKind === 'github.open_pr')).toEqual([]);
+    expect(worktrees('no-setup')).toHaveLength(1);
+  });
+
+  it('an agent that changes nothing leaves no commit: the tests are not run, and its own account is kept', async () => {
+    // The agent writes the value that is already there. The tests fail on that value, so "no change" is not a test result.
+    const { repos, origin, fixer } = setup('unchanged', { applyValue: '2' });
+    const planned = await fixer.plan('A1', 'manual').done;
+    const done = await fixer.openPrs(planned.id, null).done;
+    expect(done).toMatchObject({ status: 'failed', errorText: 'acme/orders: The agent changed nothing' });
+    expect(done.prs[0]).toMatchObject({ status: 'no_change', error: 'The agent changed nothing' });
+    expect(repos.brainNotes.get(done.prs[0]!.noteId!)).toMatchObject({ kind: 'fix_report', title: 'No change: acme/orders' });
+    expect(repos.brainNotes.get(done.prs[0]!.noteId!)!.body).toContain('## The agent\nRaised max_connections; sh test.sh passes.');
+    expect(repos.audit.recent(10).filter((a) => a.taskKind === 'code.run')).toEqual([]);
+    expect(repos.proposals.list({}).filter((p) => p.taskKind === 'github.open_pr')).toEqual([]);
+    expect(branches(origin)).toEqual(['main']);
+    expect(worktrees('unchanged')).toHaveLength(1);
   });
 
   it('while code.run is at Observe nothing from the repository runs, and the repository is not changed', async () => {
@@ -341,8 +401,14 @@ describe('fixer (real git, scripted coding agent)', () => {
     expect(branches(origin)).toEqual(['main']);
   });
 
-  it('refuses at Observe, and with no repos to fix in', async () => {
+  it('refuses before the alert has a finished investigation, at Observe, and with no repos to fix in', async () => {
     const { repos, fixer } = setup('guards');
+    // An investigation that ended in an error is nothing to plan from.
+    const inv = repos.investigations.forAlert('A1')[0]!;
+    repos.investigations.update(inv.id, { status: 'error' });
+    expect(() => fixer.plan('A1', 'manual')).toThrow(/Investigate the alert first/);
+    expect(repos.alertFixes.forAlert('A1')).toEqual([]);
+    repos.investigations.update(inv.id, { status: 'done' });
     repos.autonomy.set('github.open_pr', 'observe');
     const planned = await fixer.plan('A1', 'manual').done;
     expect(() => fixer.openPrs(planned.id, null)).toThrow(/Observe/);
