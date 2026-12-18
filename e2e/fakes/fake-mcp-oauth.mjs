@@ -1,18 +1,16 @@
-#!/usr/bin/env node
 // A remote (Streamable HTTP) MCP server behind OAuth 2.1, for tests and smoke: RFC 9728
 // protected-resource metadata, RFC 8414 authorization-server metadata, dynamic client
 // registration, PKCE (S256), refresh tokens, and revokeAll() to simulate the server revoking
 // every token. /authorize approves at once (no login page) and redirects back.
 // `authorizationEndpoint` makes the server name another sign-in page than its own, and
 // `stats.bearers` counts the requests to /mcp that carried a token, accepted or not.
-//   node e2e/fakes/fake-mcp-oauth.mjs [port]   → prints the MCP URL
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 
-export async function startFakeOAuthMcp(port = 0, { authorizationEndpoint } = {}) {
+export async function startFakeOAuthMcp({ authorizationEndpoint } = {}) {
   const clients = new Map();
   const codes = new Map();
   const access = new Set();
@@ -134,12 +132,7 @@ export async function startFakeOAuthMcp(port = 0, { authorizationEndpoint } = {}
     }
     json(res, 404, { error: 'not_found' });
   });
-  await new Promise((r) => http.listen(port, '127.0.0.1', r));
+  await new Promise((r) => http.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${http.address().port}`;
   return { url: `${base}/mcp`, base, stats, revokeAll: () => (access.clear(), refresh.clear()), close: () => http.close() };
-}
-
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const s = await startFakeOAuthMcp(Number(process.argv[2] ?? 0));
-  console.log(s.url);
 }

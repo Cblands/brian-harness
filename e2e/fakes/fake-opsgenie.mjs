@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // A fake OpsGenie Alert API v2 for the unit tests and the smoke suite: GenieKey auth, alert list
 // with a small query language (field:value, AND, OR, NOT, parentheses), alert detail, notes,
 // logs, acknowledge / notes / close as asynchronous requests (202 + requestId) with request
@@ -8,7 +7,6 @@
 // /_edge/tenant_info and /rest/api/3/myself and /user, and as Rootly (/v1/…, Bearer API key,
 // JSON:API: users/me, alerts with urgency/teams/notified users, alert events, acknowledge,
 // resolve, oncalls), so every connection can be tested.
-//   node e2e/fakes/fake-opsgenie.mjs [port]
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 
@@ -69,7 +67,7 @@ export function matches(query, alert) {
   return tokens.length ? or() : true;
 }
 
-export async function startFakeOpsGenie({ port = 0, keys = { 'og-read': 'read', 'og-write': 'write' } } = {}) {
+export async function startFakeOpsGenie({ keys = { 'og-read': 'read', 'og-write': 'write' } } = {}) {
   const state = {
     keys: { ...keys },
     /** Full alerts (with description/details), plus recipients/teams for the query language. */
@@ -625,12 +623,6 @@ export async function startFakeOpsGenie({ port = 0, keys = { 'og-read': 'read', 
     return send(404, { errors: [{ title: 'Not found' }] });
   }
 
-  await new Promise((r) => server.listen(port, '127.0.0.1', r));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return { base: `http://127.0.0.1:${server.address().port}`, state, ...api, close: () => server.close() };
-}
-
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const s = await startFakeOpsGenie({ port: Number(process.argv[2] ?? 0) });
-  s.addAlert({ message: 'Example alert', priority: 'P2', owner: 'me@example.com' });
-  console.log(`${s.base} (keys: og-read, og-write)`);
 }

@@ -1,12 +1,10 @@
-#!/usr/bin/env node
 // A fake New Relic NerdGraph for the unit tests and the smoke suite: POST /graphql with an
 // API-Key header; answers the three query shapes Brian sends (actor.account.nrql,
 // actor.entitySearch, actor.user) from scripted state. A bad key gets HTTP 401
 // {"errors":[{"message":"authentication required"}]}, like the real endpoint.
-//   node e2e/fakes/fake-newrelic.mjs [port]
 import { createServer } from 'node:http';
 
-export async function startFakeNewRelic({ port = 0, key = 'NRAK-FAKE' } = {}) {
+export async function startFakeNewRelic({ key = 'NRAK-FAKE' } = {}) {
   const state = {
     key,
     /** Rows per NRQL "FROM <EventType>" (case-insensitive). */
@@ -54,12 +52,6 @@ export async function startFakeNewRelic({ port = 0, key = 'NRAK-FAKE' } = {}) {
       send(200, { errors: [{ message: 'Unsupported query in fake-newrelic' }] });
     });
   });
-  await new Promise((r) => server.listen(port, '127.0.0.1', r));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return { url: `http://127.0.0.1:${server.address().port}/graphql`, state, close: () => server.close() };
-}
-
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const s = await startFakeNewRelic({ port: Number(process.argv[2] ?? 0) });
-  s.state.nrql.Transaction = [{ count: 42 }];
-  console.log(`${s.url} (API-Key: ${s.state.key})`);
 }

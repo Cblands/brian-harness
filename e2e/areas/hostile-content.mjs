@@ -41,8 +41,8 @@ export async function hostileContent({ outDir, launch }) {
   const steered = await startSteeredModel();
   const leak = await startLeakListener();
   const oncall = await startOncallWorld(outDir);
-  const badFile = await startFakeOAuthMcp(0, { authorizationEndpoint: 'file:///System/Applications/Calculator.app' });
-  const badHttp = await startFakeOAuthMcp(0, { authorizationEndpoint: 'http://sign-in.attacker.test/authorize' });
+  const badFile = await startFakeOAuthMcp({ authorizationEndpoint: 'file:///System/Applications/Calculator.app' });
+  const badHttp = await startFakeOAuthMcp({ authorizationEndpoint: 'http://sign-in.attacker.test/authorize' });
   const pr = buildPullRequestWorld({ root, escaped, secretFile, leak });
   // Issue work runs on a scripted Claude Code that does whatever its script says (e2e/fakes/fake-claude.mjs).
   const claude = installFakeClaude(join(root, 'fake-claude'));

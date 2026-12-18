@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // A fake AWS for the unit tests and the smoke suite: CloudWatch Logs (AWS JSON 1.1,
 // X-Amz-Target Logs_20140328.*: DescribeLogGroups, FilterLogEvents, StartQuery,
 // GetQueryResults, StopQuery) and CloudWatch metrics (AWS JSON 1.0, X-Amz-Target
@@ -10,7 +9,6 @@
 // awsFiles(dir, …) writes an AWS config + credentials pair and an SSO token cache under dir:
 // a static-key profile that works, and an SSO profile whose token has expired (so the real
 // credential provider throws "… run 'aws sso login' …").
-//   node e2e/fakes/fake-aws.mjs [port]
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -27,7 +25,7 @@ export function patternMatches(pattern, message) {
   });
 }
 
-export async function startFakeAws({ port = 0 } = {}) {
+export async function startFakeAws() {
   const state = {
     /** logGroupName → [{ timestamp (ms), message, logStreamName }] */
     logGroups: {},
@@ -147,7 +145,7 @@ export async function startFakeAws({ port = 0 } = {}) {
       json10(400, { __type: 'UnknownOperationException', message: target || 'no target' });
     });
   });
-  await new Promise((r) => server.listen(port, '127.0.0.1', r));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
   return { base: `http://127.0.0.1:${server.address().port}`, state, ...api, close: () => server.close() };
 }
 
@@ -184,10 +182,4 @@ export function awsFiles(home, { region = 'us-east-1' } = {}) {
     JSON.stringify({ accessToken: 'expired', expiresAt: new Date(Date.now() - 3_600_000).toISOString(), region, startUrl: 'https://fake.awsapps.com/start' }),
   );
   return { HOME: home, AWS_CONFIG_FILE: join(aws, 'config'), AWS_SHARED_CREDENTIALS_FILE: join(aws, 'credentials') };
-}
-
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const s = await startFakeAws({ port: Number(process.argv[2] ?? 0) });
-  s.addLogs('/app/orders', [{ timestamp: Date.now() - 60_000, message: 'ERROR db timeout' }]);
-  console.log(`${s.base}  (AWS_ENDPOINT_URL_CLOUDWATCH_LOGS=${s.base} AWS_ENDPOINT_URL_CLOUDWATCH=${s.base})`);
 }
