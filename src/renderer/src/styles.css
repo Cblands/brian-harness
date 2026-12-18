@@ -726,23 +726,47 @@ input.price {
 }
 
 /* Inbox + popover */
+/* The actions sit in one row on the title line. When the row is too narrow for the text and the
+   buttons side by side, they wrap below the text instead of squeezing it. */
 .inbox-item {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 16px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
 }
 .inbox-item .body {
-  flex: 1;
+  flex: 1 1 280px;
   min-width: 0;
 }
 .inbox-item .title {
   font-weight: 600;
 }
 .inbox-item .actions {
-  display: flex;
-  gap: 4px;
-  align-items: flex-start;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  /* Centres the buttons on the title's line. */
+  margin-top: -3px;
+}
+/* One size for every button in the row, whichever component drew it. */
+.inbox-item .actions button,
+.inbox-item .actions a.button {
+  padding: 3px 10px;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+/* The main action is filled; the others are quiet until hovered. */
+.inbox-item .actions button:not(.primary),
+.inbox-item .actions a.button {
+  background: transparent;
+}
+.inbox-item .actions button:not(.primary):hover:not(:disabled),
+.inbox-item .actions a.button:hover {
+  background: var(--bg-hover);
 }
 .inbox-item.low {
   opacity: 0.6;
@@ -799,6 +823,10 @@ tr.highlight td {
 }
 .popover .inbox-item {
   padding: 8px 12px;
+}
+/* The popover is narrow: a smaller basis keeps Open and ✓ beside the text where they fit. */
+.popover .inbox-item .body {
+  flex-basis: 200px;
 }
 .popover .inbox-item .title {
   font-size: 12px;
