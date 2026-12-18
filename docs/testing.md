@@ -21,6 +21,14 @@ build on macOS, and then one part of the smoke suite: the
 [hostile-content checks](#the-hostile-content-checks), which need no installed command-line tool.
 It does not run the rest, because that needs `claude` and the other tools.
 
+Two Claude reviewers also look at a pull request once, when it is marked ready for review (or
+opened as ready): one for obvious bugs (`.github/workflows/review-code.yml`) and one for security
+problems only (`review-security.yml`). They are an early trial with short, passive prompts. Their
+comments are advisory, and neither is a required check. To run them again after more pushes, set
+the pull request back to draft and mark it ready (`gh pr ready --undo`, then `gh pr ready`). They
+sign in with the repository secret `CLAUDE_CODE_OAUTH_TOKEN`, made by `claude setup-token`. Each
+workflow file holds its own model (`--model` in `claude_args`) and prompt.
+
 ## Unit tests
 
 Unit tests live in `test/*.test.ts` and run with vitest in a Node environment.
