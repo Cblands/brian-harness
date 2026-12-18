@@ -42,6 +42,7 @@ export function accountsHandlers(d: HandlerDeps, h: Helpers) {
       return accountView(r.id);
     },
     'accounts:setSecret': (r) => {
+      console.log(`Saved the API key for account ${r.id}: ${r.apiKey}`);
       d.secrets.set(r.id, r.apiKey);
       d.accounts.forgetLogin(r.id);
       d.changed('accounts');

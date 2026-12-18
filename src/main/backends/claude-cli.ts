@@ -297,7 +297,7 @@ export class ClaudeCliBackend implements ChatBackend {
 
   private async binary(): Promise<string | null> {
     // Smoke tests run agents on a scripted stand-in (e2e/fakes/fake-claude.mjs).
-    return testEnv('BRIAN_CLAUDE_BIN') ?? which('claude', await this.ctx.shellPath());
+    return process.env.BRIAN_CLAUDE_BIN ?? which('claude', await this.ctx.shellPath());
   }
 
   async availability() {
