@@ -7,7 +7,8 @@ an outside system is gated by a per-action autonomy level.
 
 Detail: [docs/architecture.md](docs/architecture.md) (how the code is put together),
 [docs/testing.md](docs/testing.md) (how to test), [docs/decisions.md](docs/decisions.md) (terms and
-the reasons behind the design).
+the reasons behind the design), [docs/dependencies.md](docs/dependencies.md) (fixing a dependency
+alert, and the list of overrides).
 
 ## Commands
 
@@ -21,6 +22,7 @@ npm test                       # unit tests (vitest, under Electron's Node)
 npm test -- test/db.test.ts    # one test file
 npm run smoke                  # build, then the end-to-end suite (opens windows)
 npm run smoke -- --oncall      # the suite plus one area; flags are in docs/testing.md
+npm run package-check          # release build, package without a DMG, check the packaged app
 ```
 
 Electron downloads its binary the first time it runs, not during install
@@ -70,6 +72,10 @@ test/, e2e/            unit tests (helpers/, fixtures/); smoke suite and fakes/
   (`src/shared/ipc/`). Unit tests cannot import `electron`, so services take interfaces instead.
 - **Renderer text and `data-testid` values are relied on by the smoke suite.** Search `e2e/` before
   renaming a button, tab or test id.
+- **A dependency override or major-version bump follows [docs/dependencies.md](docs/dependencies.md).**
+  Prefer upgrading the parent; read the breaking changes and every caller; run the native rebuild
+  with an empty home folder and `npm run package-check`; list each override there
+  (`test/dependencies.test.ts` checks the list).
 - **Test switches (`BRIAN_*` variables) must only work when `BRIAN_TEST=1`.** Read them with
   `testEnv()` or `testing()` from `src/main/platform/testMode.ts`, never from `process.env`; a
   release build compiles them out.

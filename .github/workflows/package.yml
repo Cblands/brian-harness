@@ -1,0 +1,65 @@
+name: Package
+
+# Packages the app and checks the result (docs/dependencies.md), on pull requests that change the
+# dependencies or how the app is packaged. Neither the unit tests nor the CI build run electron-builder
+# or a native rebuild from an empty cache, so an override that breaks either would otherwise first show
+# up in `npm run dist`. The runner starts with no ~/.electron-gyp, so the rebuild downloads Electron's
+# headers and unpacks them with tar: do not cache that folder here.
+#
+# The token can read the repository and nothing else, no step uses a secret, and actions are pinned
+# to a commit, as in ci.yml.
+on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - package-lock.json
+      - .nvmrc
+      - electron-builder.yml
+      - electron.vite.config.ts
+      - build/**
+      - scripts/check-package.mjs
+      - scripts/check-release.mjs
+      - .github/workflows/package.yml
+  pull_request:
+    paths:
+      - package.json
+      - package-lock.json
+      - .nvmrc
+      - electron-builder.yml
+      - electron.vite.config.ts
+      - build/**
+      - scripts/check-package.mjs
+      - scripts/check-release.mjs
+      - .github/workflows/package.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Cache the Electron binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+      # The postinstall step rebuilds better-sqlite3 for Electron, from an empty header cache.
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      # A release build, packaged into dist/ without a DMG, then scripts/check-package.mjs.
+      - run: npm run package-check

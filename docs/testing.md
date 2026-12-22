@@ -13,13 +13,16 @@ suite needs, and how to add tests. How the code is organised is in
 | `npm run lint` | ESLint and a Prettier format check. |
 | `npm test` | The unit tests in `test/`, with vitest. |
 | `npm run smoke` | Builds the app, then runs the default end-to-end suite against it. Opens real windows and takes several minutes. |
+| `npm run package-check` | Makes a release build, packages it with `electron-builder --mac --dir` and runs `scripts/check-package.mjs` on the result: every built file is in `app.asar`, the packages are exactly the production dependency tree, and native files are unpacked. See [dependencies.md](dependencies.md). |
 
 Run the first three before every commit. Run the smoke suite when a change touches the user
 interface, IPC, startup, or anything the unit tests cannot see, and add the flag for the area you
 changed (see the table below). Continuous integration runs the static checks, the unit tests and a
 build on macOS, and then one part of the smoke suite: the
 [hostile-content checks](#the-hostile-content-checks), which need no installed command-line tool.
-It does not run the rest, because that needs `claude` and the other tools.
+It does not run the rest, because that needs `claude` and the other tools. A second workflow, Package
+(`.github/workflows/package.yml`), runs `npm run package-check` on pull requests that change
+`package.json`, `package-lock.json` or the packaging files, from an empty native-header cache.
 
 Two Claude reviewers also look at a pull request once, when it is marked ready for review (or
 opened as ready): one for obvious bugs (`.github/workflows/review-code.yml`) and one for security
