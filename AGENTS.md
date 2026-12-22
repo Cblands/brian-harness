@@ -12,7 +12,7 @@ the reasons behind the design).
 ## Commands
 
 ```sh
-npm install                    # Node >= 22.12 (see .nvmrc); postinstall rebuilds native modules
+npm install                    # Node ^22.22.2, ^24.15 or >= 26 (see .nvmrc); postinstall rebuilds native modules
 npm run dev                    # run the app in development
 npm run build                  # build to out/
 npm run typecheck              # tsc for main/preload and for the renderer

@@ -49,7 +49,8 @@ Brian is built from source. There is no download, and the app is not signed or n
 You need:
 
 - macOS on Apple Silicon or Intel;
-- Node 22.12 or later (`.nvmrc` pins Node 24);
+- Node 22.22.2 or a later 22.x, Node 24.15.0 or a later 24.x, or Node 26 and up (`.nvmrc` pins
+  Node 24);
 - the Xcode Command Line Tools (`xcode-select --install`), which compile the SQLite module.
 
 Clone this repository, then, from its folder:
