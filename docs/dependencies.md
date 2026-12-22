@@ -19,7 +19,12 @@ ships.
 
 ## Fixing an alert
 
-Use the first of these that works:
+First check that the bug is in the version Brian has. Read the advisory's description, not only its
+range: a range like "< 5.0.1" can cover versions from before the vulnerable code was written. If the
+code is not there, record it under [Advisories that do not apply](#advisories-that-do-not-apply)
+and change nothing.
+
+Otherwise, use the first of these that works:
 
 1. **Refresh the lockfile** when the parent's range already allows the fixed version:
    `npm update <package>`. This needs no override.
@@ -82,3 +87,14 @@ Every entry in `overrides` in `package.json` is listed here, with the reason and
 | `@electron/rebuild > node-gyp` | `@electron/rebuild` asks for `node-gyp ^12.2.0`. `node-gyp` 12 calls `tar.extract()` with no file, which `tar` 8 refuses, and 13 is the release written for `tar` 8. | `@electron/rebuild` asks for `node-gyp` 13 or later. |
 | `tar` | `tar` before 8.0.2 has symlink escapes, header injection and memory exhaustion (Dependabot #3–#19, #24, #25). `app-builder-lib` asks for `tar ^7.5.7`; its `tar.create()` and `tar.extract({ file })` calls are unchanged in 8. | `app-builder-lib` asks for `tar` 8.0.2 or later. |
 | `minimatch@>=7.0.0 <11.0.8` | `minimatch` before 11.0.8 has a denial of service and an escaping bug (Dependabot #1, #2). `app-builder-lib` asks for `^10.2.5` and `@electron/universal` for `^9`. Neither calls the methods 11 removed. Copies before 7 (`glob@7`, `filelist`) have another API and are left alone. | `app-builder-lib` and `@electron/universal` ask for `minimatch` 11.0.8 or later. |
+| `semver@>=7.0.0 <7.8.6` | `semver` before 7.8.6 (and 6.3.2) has a ReDoS in range parsing (GHSA-rfgr-cjwv-66j6). `app-builder-lib` pins `~7.7.3`, and no 7.7.x release is patched; the other 7.x copies only needed the lockfile. 7.8 is a minor release: edge-case fixes for prereleases, build metadata and x-ranges. A packaged build has the same files with it. | `app-builder-lib` asks for `semver` 7.8.6 or later. |
+
+## Advisories that do not apply
+
+An advisory's version range can be wider than the bug. When the vulnerable code is not in the
+version Brian uses, say so here instead of overriding. Dismiss the Dependabot alert, if there is
+one, as "Vulnerable code is not actually used", with a link to this section.
+
+| Advisory | Package and version | Why it does not apply | Check again when |
+| --- | --- | --- | --- |
+| GHSA-rwwr-mcmf-whxp (high) | `plist` 3.1.0, pinned exactly by `app-builder-lib`, through which `@electron/osx-sign` and `@electron/universal` take it too | The bug is in `parseBinary()`, the binary property-list parser. That parser was added in 5.0.0; 3.1.0 has no binary support at all (no `bplist` or `parseBinary` in its source) and reads XML only. Moving to 5 would mean an ESM-only major release that changes how `null` is written, in the code that writes the app's `Info.plist` and entitlements. | `app-builder-lib` moves to `plist` 5 or later; then that version must be 5.0.1 or later. |
