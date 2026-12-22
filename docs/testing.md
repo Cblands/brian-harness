@@ -23,11 +23,28 @@ It does not run the rest, because that needs `claude` and the other tools.
 
 Two Claude reviewers also look at a pull request once, when it is marked ready for review (or
 opened as ready): one for obvious bugs (`.github/workflows/review-code.yml`) and one for security
-problems only (`review-security.yml`). They are an early trial with short, passive prompts. Their
-comments are advisory, and neither is a required check. To run them again after more pushes, set
-the pull request back to draft and mark it ready (`gh pr ready --undo`, then `gh pr ready`). They
-sign in with the repository secret `CLAUDE_CODE_OAUTH_TOKEN`, made by `claude setup-token`. Each
-workflow file holds its own model (`--model` in `claude_args`) and prompt.
+problems only (`review-security.yml`). They are an early trial with short, passive prompts. Each
+posts inline comments and one review that only comments. A reviewer may run
+`gh pr review --comment` and no other kind of review, so it can neither approve nor request
+changes, and neither is a required check. To run them again after more pushes, set the pull request
+back to draft and mark it ready (`gh pr ready --undo`, then `gh pr ready`). They sign in to Claude
+with the repository secret `CLAUDE_CODE_OAUTH_TOKEN`, made by `claude setup-token`. Each workflow
+file holds its own model (`--model` in `claude_args`) and prompt.
+
+Each reviewer posts as its own GitHub App, "Brian Code Reviewer" and "Brian Security Reviewer",
+once the app is set up; until then it posts as `github-actions[bot]`. To set one up:
+
+1. Create a GitHub App (Settings, Developer settings, GitHub Apps, New GitHub App) with that name,
+   no webhook, and the repository permissions Contents: read and Pull requests: read and write.
+   Choose "Only on this account". The name gives the app's login (`brian-code-reviewer[bot]`).
+2. Install it on this repository only.
+3. On the app's page, note the client ID and generate a private key.
+4. In this repository's Actions settings, add the client ID as the variable
+   `CODE_REVIEWER_CLIENT_ID` (or `SECURITY_REVIEWER_CLIENT_ID`) and the whole private key file as
+   the secret `CODE_REVIEWER_PRIVATE_KEY` (or `SECURITY_REVIEWER_PRIVATE_KEY`).
+
+Each run makes a token for the app limited to this repository, Contents: read and Pull requests:
+write, which is revoked when the job ends.
 
 ## Unit tests
 
